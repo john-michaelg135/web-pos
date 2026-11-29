@@ -2,6 +2,8 @@
 // service. api-pos decides the policy and signs references; only JSON metadata goes through the
 // /api/pos proxy, and the image bytes travel only on the signed PUT.
 
+import { putWithProgress, type UploadOutcome } from "@/lib/loading-bar/upload";
+
 export type ProofKind = "delivery" | "refund";
 
 /** Same budget api-pos enforces (its old 3,000,000-character JPEG data-URL limit). */
@@ -109,17 +111,11 @@ export async function uploadProofPhoto(orderId: string, kind: ProofKind, photo: 
   const base = `order-management/orders/${encodeURIComponent(orderId)}/proof-uploads/${kind}`;
   const started = await postJson<Started>(base, { filename: `${kind}-proof.jpg`, contentType: "image/jpeg", size: photo.size }, signal);
 
-  let put: Response;
+  let put: UploadOutcome;
   try {
-    // Straight to storage: no cookies or POS credentials go with the bytes.
-    put = await fetch(started.uploadUrl, {
-      method: "PUT",
-      headers: { "content-type": "image/jpeg" },
-      body: photo,
-      credentials: "omit",
-      cache: "no-store",
-      signal,
-    });
+    // Straight to storage: no cookies or POS credentials go with the bytes. The top loading bar
+    // follows the bytes sent.
+    put = await putWithProgress(started.uploadUrl, photo, { contentType: "image/jpeg", signal });
   } catch {
     throw new ProofUploadError("The photo didn't upload. Check the connection and attach it again.");
   }
