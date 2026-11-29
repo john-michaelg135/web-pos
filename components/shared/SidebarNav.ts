@@ -30,8 +30,6 @@ export interface SystemItem {
   /** Where the entry opens; absent for POS, which is already open. */
   url?: string;
   active: boolean;
-  /** The Enterprise Portal entry shows the returning card before leaving. */
-  isPortal?: boolean;
   /** The name the Portal knows this System by; the Enterprise Portal entry has none. */
   portalName?: string;
 }
@@ -76,7 +74,6 @@ export const systems: SystemItem[] = [
     icon: LayoutGrid,
     url: process.env.NEXT_PUBLIC_PORTAL_URL || "https://br-auth-three.vercel.app",
     active: false,
-    isPortal: true,
   },
   {
     fullName: "Customer Relation and Ecommerce Ordering Management System",
