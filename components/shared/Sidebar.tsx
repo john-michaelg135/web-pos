@@ -29,7 +29,6 @@ import {
 import { absoluteUrl, groupNavItems, navItemsFor } from "./SidebarNav";
 import { useVisibleSystems } from "./use-visible-systems";
 import { leaveForSystem } from "@/lib/loading-bar/store";
-import { ReturningToPortalCard } from "./ReturningToPortalCard";
 import { SidebarProfileFooter } from "./SidebarProfileFooter";
 import { useAuth } from "@/context/AuthContext";
 import { MODULES } from "@/lib/portal/modules";
@@ -42,7 +41,6 @@ export function Sidebar() {
     useSidebar();
   const [mounted, setMounted] = useState(false);
   const visibleSystems = useVisibleSystems();
-  const [returning, setReturning] = useState<string | null>(null);
 
   React.useEffect(() => {
     setMounted(true);
@@ -69,7 +67,6 @@ export function Sidebar() {
 
   return (
     <>
-      {returning && <ReturningToPortalCard portalUrl={returning} />}
       {isMobile && (
         <div
           onClick={toggleSidebar}
@@ -105,8 +102,7 @@ export function Sidebar() {
                         onSelect={() => {
                           if (sys.active || !sys.url) return;
                           const url = absoluteUrl(sys.url);
-                          // The Portal goes through its "Returning…" card, which then leaves.
-                          leaveForSystem(url, sys.isPortal ? setReturning : undefined);
+                          leaveForSystem(url);
                         }}
                         className={`cursor-pointer flex items-center justify-between px-2.5 py-2 rounded-lg transition-colors gap-3 ${
                           sys.active

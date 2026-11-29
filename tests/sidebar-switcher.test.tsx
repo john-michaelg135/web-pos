@@ -61,13 +61,13 @@ describe("system switcher, rendered", () => {
     expect(menu.textContent).not.toContain("E-Commerce");
   });
 
-  it("shows the returning card when the Enterprise Portal is opened", async () => {
+  it("shows no loading card when the Enterprise Portal is opened", async () => {
     const { user, menu } = await openSwitcher();
 
-    expect(screen.queryByRole("status")).toBeNull();
     await user.click(within(menu).getByText("Enterprise Portal"));
 
-    expect((await screen.findByRole("status")).textContent).toContain("Returning to the Enterprise Portal");
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(document.body.textContent).not.toContain("Returning to the Enterprise Portal");
   });
 });
 
