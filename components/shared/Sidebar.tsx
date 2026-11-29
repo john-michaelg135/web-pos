@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { absoluteUrl, groupNavItems, navItemsFor } from "./SidebarNav";
 import { useVisibleSystems } from "./use-visible-systems";
+import { leaveForSystem } from "@/lib/loading-bar/store";
 import { ReturningToPortalCard } from "./ReturningToPortalCard";
 import { SidebarProfileFooter } from "./SidebarProfileFooter";
 import { useAuth } from "@/context/AuthContext";
@@ -104,8 +105,8 @@ export function Sidebar() {
                         onSelect={() => {
                           if (sys.active || !sys.url) return;
                           const url = absoluteUrl(sys.url);
-                          if (sys.isPortal) setReturning(url);
-                          else window.location.assign(url);
+                          // The Portal goes through its "Returning…" card, which then leaves.
+                          leaveForSystem(url, sys.isPortal ? setReturning : undefined);
                         }}
                         className={`cursor-pointer flex items-center justify-between px-2.5 py-2 rounded-lg transition-colors gap-3 ${
                           sys.active
