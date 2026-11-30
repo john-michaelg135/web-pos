@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Fraunces, Inter, Geist_Mono } from "next/font/google";
+import { TopLoadingBar } from "@/components/loading-bar/top-loading-bar";
 import "@/app/globals.css";
 import LayoutProvider from "@/providers/LayoutProvider";
 import { headers } from "next/headers";
@@ -41,6 +42,7 @@ const RootLayout = async ({
       suppressHydrationWarning
     >
       <body className="min-h-screen bg-background text-foreground font-sans antialiased">
+        <TopLoadingBar />
         <StaffProvider staff={validated?.staff ?? null} modules={validated?.modules ?? []}>
           <LayoutProvider>{children}</LayoutProvider>
         </StaffProvider>

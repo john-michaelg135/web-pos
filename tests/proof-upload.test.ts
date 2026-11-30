@@ -46,7 +46,7 @@ describe("uploadProofPhoto", () => {
     expect(calls[1].init.method).toBe("PUT");
     expect(calls[1].init.credentials).toBe("omit");
     expect(calls[1].init.body).toBe(photo);
-    expect((calls[1].init.headers as Record<string, string>)["content-type"]).toBe("image/jpeg");
+    expect(new Headers(calls[1].init.headers).get("content-type")).toBe("image/jpeg");
 
     expect(calls[2].url).toBe("/api/pos/order-management/orders/4821/proof-uploads/refund/confirm");
     expect(JSON.parse(calls[2].init.body as string)).toEqual({ pendingReference: "v1.pending.sig" });

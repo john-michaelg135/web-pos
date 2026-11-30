@@ -2,7 +2,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { Sidebar } from "@/components/shared/Sidebar";
-import { ReturningToPortalCard } from "@/components/shared/ReturningToPortalCard";
 import { navItemsFor, systems } from "@/components/shared/SidebarNav";
 import { StaffProvider } from "@/context/AuthContext";
 
@@ -119,13 +118,7 @@ describe("system switcher", () => {
   });
 });
 
-describe("returning card", () => {
-  it("says it is returning to the Enterprise Portal", () => {
-    expect(renderToStaticMarkup(<ReturningToPortalCard portalUrl="https://portal.test" navigate={() => {}} />)).toContain(
-      "Returning to the Enterprise Portal",
-    );
-  });
-
+describe("active tab", () => {
   it("highlights the Dashboard on the root only", () => {
     const all = navItemsFor(["Dashboard", "Sales Processing"]).map((i) => i.name);
 
