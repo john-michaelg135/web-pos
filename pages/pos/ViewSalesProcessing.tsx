@@ -82,11 +82,13 @@ const toTitleCase = (str: string) => {
 };
 
 const getVariationWeightKg = (variationName: string): number | null => {
-  const match = variationName.match(/(\d+(?:[.,]\d+)?)\s*(kg|g)\b/i);
+  // Mirrors the API: volume sizes (e.g. "301 ML") count 1 mL as 1 g, so 1 L = 1 kg.
+  const match = variationName.match(/(\d+(?:[.,]\d+)?)\s*(kg|g|ml|l)\b/i);
   if (!match) return null;
   const value = Number(match[1].replace(",", "."));
   if (!Number.isFinite(value) || value <= 0) return null;
-  return match[2].toLowerCase() === "kg" ? value : value / 1000;
+  const unit = match[2].toLowerCase();
+  return unit === "kg" || unit === "l" ? value : value / 1000;
 };
 
 export default function ViewSalesProcessing() {
