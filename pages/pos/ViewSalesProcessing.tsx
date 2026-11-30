@@ -193,6 +193,12 @@ export default function ViewSalesProcessing() {
     }
   };
 
+  const [showClearCartConfirm, setShowClearCartConfirm] = useState(false);
+  const confirmClearCart = () => {
+    setCart([]);
+    setShowClearCartConfirm(false);
+  };
+
   const [isInstitutional, setIsInstitutional] = useState(false);
   const [isPreOrder, setIsPreOrder] = useState(false);
   const [notes, setNotes] = useState("");
@@ -712,60 +718,9 @@ export default function ViewSalesProcessing() {
   };
 
 
-  const renderCart = (
-    <Card className={cn("shadow-none border-border overflow-hidden flex flex-col", isMobile ? "h-full rounded-none rounded-t-2xl" : "rounded-2xl h-full min-h-0")}>
-      {/* Cart Header */}
-      <CardHeader className={cn("flex flex-row items-center justify-between border-b border-border bg-muted/50 px-4 py-3 shrink-0", isMobile && "px-4 py-3")}>
-        <h2 className="text-title-lg font-bold text-foreground">Cart</h2>
-        <div className="flex items-center gap-3">
-          {isMobile && (
-            <ModalCloseButton onClick={() => setShowMobileCart(false)} />
-          )}
-
-          {/* Order Type Dropdown */}
-          <div ref={orderTypeDropdownRef} className="relative">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setShowOrderTypeDropdown(!showOrderTypeDropdown)}
-              className="gap-1.5 rounded-lg text-xs font-semibold"
-            >
-              {isPreOrder ? "Pre-order" : isInstitutional ? "Institutional" : "Walk-in"}
-              <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
-            </Button>
-            {showOrderTypeDropdown && (
-              <div className="absolute top-full right-0 mt-1.5 bg-card border border-border rounded-xl shadow-lg z-[1000] min-w-[160px] overflow-hidden p-1">
-                {/* Same look as CustomSelect: selected row tinted, check on the right. */}
-                {([
-                  { label: "Walk-in", selected: !isInstitutional && !isPreOrder, institutional: false },
-                  { label: "Institutional", selected: isInstitutional, institutional: true },
-                ] as const).map((opt) => (
-                  <button
-                    key={opt.label}
-                    onClick={() => {
-                      setIsInstitutional(opt.institutional);
-                      setIsPreOrder(false);
-                      setShowOrderTypeDropdown(false);
-                    }}
-                    className={cn(
-                      "w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-left text-xs font-medium text-foreground border-none cursor-pointer transition-colors",
-                      opt.selected ? "bg-primary/10" : "bg-transparent hover:bg-muted"
-                    )}
-                  >
-                    {opt.label}
-                    {opt.selected && <Check className="h-3.5 w-3.5 text-primary shrink-0" />}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      </CardHeader>
-
-      <div className={cn("flex flex-col flex-1 min-h-0 overflow-y-auto custom-scrollbar")}>
-        {/* Order Mode Info Panel */}
-        {(isPreOrder || isInstitutional) && (
-          <div className={cn("border-b border-border/40 bg-muted/30", isMobile ? "p-3" : "p-4")}>
+  // Institutional weight / details bar and pre-order banner, pinned under the cart header.
+  const renderOrderModePanel = (isPreOrder || isInstitutional) ? (
+    <div className="flex flex-col gap-2">
             {isInstitutional && (
               // Extended bar: |weight indicator|   |Add details|
               <div className="flex items-stretch gap-2">
@@ -802,19 +757,87 @@ export default function ViewSalesProcessing() {
                 </div>
               </div>
             )}
+    </div>
+  ) : null;
+
+  const renderCart = (
+    <Card className={cn("shadow-none border-border overflow-hidden flex flex-col", isMobile ? "h-full rounded-none rounded-t-2xl" : "rounded-2xl h-full min-h-0")}>
+      {/* Cart Header */}
+      <CardHeader className={cn("flex flex-row items-center justify-between border-b border-border bg-muted/50 px-4 py-3 shrink-0", isMobile && "px-4 py-3")}>
+        <h2 className="text-title-lg font-bold text-foreground">Cart</h2>
+        <div className="flex items-center gap-2">
+          {isMobile && (
+            <ModalCloseButton onClick={() => setShowMobileCart(false)} />
+          )}
+
+          {/* Clear Cart */}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowClearCartConfirm(true)}
+            disabled={cart.length === 0}
+            title="Clear cart"
+            aria-label="Clear cart"
+            className="gap-1.5 rounded-lg text-xs font-semibold text-destructive hover:text-destructive"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Clear
+          </Button>
+
+          {/* Order Type Dropdown (fixed width so switching labels doesn't resize it) */}
+          <div ref={orderTypeDropdownRef} className="relative">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowOrderTypeDropdown(!showOrderTypeDropdown)}
+              className="w-[124px] justify-between gap-1.5 rounded-lg text-xs font-semibold"
+            >
+              {isPreOrder ? "Pre-order" : isInstitutional ? "Institutional" : "Walk-in"}
+              <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+            </Button>
+            {showOrderTypeDropdown && (
+              <div className="absolute top-full right-0 mt-1.5 bg-card border border-border rounded-xl shadow-lg z-[1000] min-w-[160px] overflow-hidden p-1">
+                {/* Same look as CustomSelect: selected row tinted, check on the right. */}
+                {([
+                  { label: "Walk-in", selected: !isInstitutional && !isPreOrder, institutional: false },
+                  { label: "Institutional", selected: isInstitutional, institutional: true },
+                ] as const).map((opt) => (
+                  <button
+                    key={opt.label}
+                    onClick={() => {
+                      setIsInstitutional(opt.institutional);
+                      setIsPreOrder(false);
+                      setShowOrderTypeDropdown(false);
+                    }}
+                    className={cn(
+                      "w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-left text-xs font-medium text-foreground border-none cursor-pointer transition-colors",
+                      opt.selected ? "bg-primary/10" : "bg-transparent hover:bg-muted"
+                    )}
+                  >
+                    {opt.label}
+                    {opt.selected && <Check className="h-3.5 w-3.5 text-primary shrink-0" />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </CardHeader>
+
+      {/* Cart body. The empty state is centered on this whole area (not just the
+          list below the order-mode panel) so it doesn't jump when the panel appears. */}
+      <div className="relative flex flex-col flex-1 min-h-0">
+        {/* Order Mode Info Panel — pinned above the scrolling cart list */}
+        {renderOrderModePanel && (
+          <div className={cn("shrink-0 border-b border-border/40 bg-muted/30", isMobile ? "p-3" : "p-4")}>
+            {renderOrderModePanel}
           </div>
         )}
 
+      <div className={cn("flex flex-col flex-1 min-h-0 overflow-y-auto custom-scrollbar")}>
         {/* Cart Items */}
-        <div className={cn(cart.length === 0 && "flex-1 flex flex-col justify-center", isMobile ? "p-3" : "p-4")}>
-          {cart.length === 0 ? (
-            <div className="text-center py-6">
-              <div className="w-20 h-20 rounded-3xl bg-muted/50 border border-border/30 flex items-center justify-center mx-auto mb-4">
-                <Package className="h-8 w-8 text-muted-foreground/20" />
-              </div>
-              <h3 className="text-xs font-bold uppercase tracking-[0.2em] text-foreground/25">Cart is empty</h3>
-            </div>
-          ) : (
+        <div className={cn(isMobile ? "p-3" : "p-4")}>
+          {cart.length === 0 ? null : (
             <div className="flex flex-col gap-2.5">
               {cart.map((item) => (
                 <div key={item.id} className="flex items-center gap-3">
@@ -868,6 +891,18 @@ export default function ViewSalesProcessing() {
             </div>
           )}
         </div>
+      </div>
+
+        {cart.length === 0 && (
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+            <div className="text-center py-6">
+              <div className="w-20 h-20 rounded-3xl bg-muted/50 border border-border/30 flex items-center justify-center mx-auto mb-4">
+                <Package className="h-8 w-8 text-muted-foreground/20" />
+              </div>
+              <h3 className="text-xs font-bold uppercase tracking-[0.2em] text-foreground/25">Cart is empty</h3>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Cart Footer */}
@@ -1133,6 +1168,14 @@ export default function ViewSalesProcessing() {
         onConfirm={confirmRemoveItem}
         title="Remove Item"
         message={`Are you sure you want to remove ${itemToRemove?.name || "this item"} from the cart?`}
+      />
+
+      <DeleteConfirmDialog
+        isOpen={showClearCartConfirm}
+        onClose={() => setShowClearCartConfirm(false)}
+        onConfirm={confirmClearCart}
+        title="Clear Cart"
+        message="Are you sure you want to remove all items from the cart?"
       />
 
       {/* Checkout Dialog */}
