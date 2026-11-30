@@ -67,6 +67,9 @@ type Product = {
 
 type CartItem = Product & { quantity: number };
 
+// Senior/PWD discount entry is hidden for now; set to true to show the Apply control again.
+const SHOW_SENIOR_PWD = false;
+
 const mockProducts: Product[] = [];
 
 const toTitleCase = (str: string) => {
@@ -762,29 +765,27 @@ export default function ViewSalesProcessing() {
         {(isPreOrder || isInstitutional) && (
           <div className={cn("border-b border-border/40 bg-muted/30", isMobile ? "p-3" : "p-4")}>
             {isInstitutional && (
-              <div className="p-3 bg-primary/5 border border-primary/10 rounded-2xl flex flex-col gap-2">
-                <div className="flex justify-between items-center">
-                  <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-lg bg-background flex items-center justify-center">
-                      <FileText className="h-4 w-4 text-primary" />
-                    </div>
-                    <p className="text-[10px] font-bold text-primary uppercase tracking-widest">Institutional Order</p>
-                  </div>
-                  <button
-                    onClick={() => setShowInstitutionalModal(true)}
-                    className="bg-transparent border-none text-primary text-xs font-bold cursor-pointer underline p-0"
-                  >
-                    {contactPerson ? "Edit Details" : "Add Details"}
-                  </button>
+              // Extended bar: |weight indicator|   |Add details|
+              <div className="flex items-stretch gap-2">
+                <div
+                  className={cn(
+                    "flex-1 min-w-0 flex items-center rounded-lg border px-3 h-9 text-[11px] font-bold whitespace-nowrap",
+                    institutionalWeightKg >= 20
+                      ? "border-emerald-500/30 bg-emerald-500/5 text-emerald-700"
+                      : "border-amber-500/30 bg-amber-500/5 text-amber-700"
+                  )}
+                >
+                  {institutionalWeightKg.toFixed(3).replace(/\.?0+$/, "")} kg / 20 kg min
                 </div>
-                {contactPerson ? (
-                  <div className="text-xs text-foreground flex flex-col gap-1 mt-1 min-w-0 break-words [overflow-wrap:anywhere]">
-                    <p className="m-0"><strong>{isOrg ? "Organization:" : "Contact Name:"}</strong> {contactPerson}</p>
-                    {contactNumber && <p className="m-0"><strong>Contact Number:</strong> {contactNumber}</p>}
-                  </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground mt-1 m-0">No details added yet.</p>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setShowInstitutionalModal(true)}
+                  title={contactPerson ? `${isOrg ? "Organization" : "Contact"}: ${contactPerson}${contactNumber ? ` · ${contactNumber}` : ""}` : undefined}
+                  className="flex-1 min-w-0 flex items-center justify-center gap-1.5 rounded-lg border border-primary/20 bg-primary/10 hover:bg-primary/20 px-3 h-9 text-xs font-bold text-primary cursor-pointer transition-colors"
+                >
+                  <FileText className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{contactPerson ? contactPerson : "Add Details"}</span>
+                </button>
               </div>
             )}
 
@@ -869,7 +870,8 @@ export default function ViewSalesProcessing() {
 
       {/* Cart Footer */}
       <div className={cn("border-t border-border bg-muted/30 flex flex-col gap-2 shrink-0", isMobile ? "p-3" : "px-4 py-2.5")}>
-        {/* Senior/PWD Toggle */}
+        {/* Senior/PWD Toggle — hidden for now (flip SHOW_SENIOR_PWD to bring it back) */}
+        {SHOW_SENIOR_PWD && (
         <div className="flex items-center justify-between px-3 h-9 rounded-lg border border-border bg-card">
           <span className="text-xs font-bold text-foreground">Senior/PWD</span>
           <div className="flex items-center gap-2">
@@ -908,19 +910,10 @@ export default function ViewSalesProcessing() {
             </Button>
           </div>
         </div>
+        )}
 
         {/* Totals */}
         <div>
-          {isInstitutional && (
-            <div className={cn(
-              "mb-2 rounded-lg border px-3 py-2 text-[10px] font-bold",
-              institutionalWeightKg >= 20
-                ? "border-emerald-500/30 bg-emerald-500/5 text-emerald-700"
-                : "border-amber-500/30 bg-amber-500/5 text-amber-700"
-            )}>
-              Institutional weight: {institutionalWeightKg.toFixed(3).replace(/\.?0+$/, "")} kg / 20 kg minimum
-            </div>
-          )}
           <div className="flex justify-between text-[10px] font-bold uppercase tracking-[0.15em] text-muted-foreground/60 mb-1">
             <span>Subtotal</span>
             <span className="text-foreground">₱{subtotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>

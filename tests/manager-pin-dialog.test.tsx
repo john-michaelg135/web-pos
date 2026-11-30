@@ -53,7 +53,13 @@ it("shows Verifying… once and reveals the PIN after a correct password", async
 
   await act(async () => finish({ ok: true, pinCode: "482913" }));
   expect(screen.getByRole("heading", { name: "Manager PIN" })).toBeTruthy();
-  expect(screen.getByText("482913")).toBeTruthy();
+  // Masked in six blocks until the manager presses Show.
+  expect(screen.getByRole("group", { name: "PIN hidden" })).toBeTruthy();
+  expect(screen.queryByText("4")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show" }));
+  expect(screen.getByRole("group", { name: "PIN 4 8 2 9 1 3" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Hide" }));
+  expect(screen.getByRole("group", { name: "PIN hidden" })).toBeTruthy();
 });
 
 it("keeps the PIN hidden, clears the field and lets the manager retry after a wrong password", async () => {
@@ -85,20 +91,20 @@ it("never shows a PIN that arrives after the dialog was cancelled", async () => 
   expect(signal.aborted).toBe(true);
 
   await act(async () => finish({ ok: true, pinCode: "482913" }));
-  expect(screen.queryByText("482913")).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Manager PIN" })).toBeNull();
 });
 
 it("requires a fresh password each time it opens", async () => {
   const reveal = vi.fn(async (): Promise<PinRevealOutcome> => ({ ok: true, pinCode: "482913" }));
   const { unmount } = render(<ManagerPinDialog onClose={() => {}} reveal={reveal} />);
   typeAndSubmit("secret");
-  await waitFor(() => expect(screen.getByText("482913")).toBeTruthy());
+  await waitFor(() => expect(screen.getByRole("heading", { name: "Manager PIN" })).toBeTruthy());
   unmount();
 
   render(<ManagerPinDialog onClose={() => {}} reveal={reveal} />);
   expect(screen.getByRole("heading", { name: "Confirm your password" })).toBeTruthy();
   expect(passwordField().value).toBe("");
-  expect(screen.queryByText("482913")).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Manager PIN" })).toBeNull();
 });
 
 it("posts the password in the body only and maps server answers", async () => {

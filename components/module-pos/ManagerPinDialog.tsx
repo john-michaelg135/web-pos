@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
+import { Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ModalCloseButton } from "@/components/ui/modal-close-button";
@@ -66,6 +67,7 @@ type ManagerPinDialogProps = {
 export default function ManagerPinDialog({ onClose, reveal = revealManagerPin }: ManagerPinDialogProps) {
   const [password, setPassword] = useState("");
   const [pin, setPin] = useState<string | null>(null);
+  const [pinVisible, setPinVisible] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
   const inFlight = useRef<AbortController | null>(null);
@@ -82,6 +84,7 @@ export default function ManagerPinDialog({ onClose, reveal = revealManagerPin }:
     inFlight.current = null;
     setPassword("");
     setPin(null);
+    setPinVisible(false);
     onClose();
   };
 
@@ -194,10 +197,21 @@ export default function ManagerPinDialog({ onClose, reveal = revealManagerPin }:
               <p id={descriptionId} className="text-sm text-gray-500 dark:text-gray-400 mb-6">
                 Use this PIN to approve Void and Refund requests. Keep this secure!
               </p>
-              <div className="py-4 px-6 bg-gray-100 dark:bg-gray-800 rounded-xl mb-6">
-                <span className="text-3xl font-mono font-bold tracking-[0.2em] text-gray-900 dark:text-white">
-                  {pin}
-                </span>
+              {/* Six separate blocks; digits stay masked until the manager presses Show. */}
+              <div
+                className="flex justify-center gap-2 mb-6"
+                role="group"
+                aria-label={pinVisible ? `PIN ${pin.split("").join(" ")}` : "PIN hidden"}
+              >
+                {Array.from({ length: Math.max(6, pin.length) }, (_, i) => (
+                  <div
+                    key={i}
+                    aria-hidden
+                    className="w-11 h-14 rounded-xl border border-gray-200 bg-gray-100 dark:border-gray-700 dark:bg-gray-800 flex items-center justify-center text-2xl font-mono font-bold text-gray-900 dark:text-white"
+                  >
+                    {pinVisible ? pin[i] ?? "" : pin[i] ? "•" : ""}
+                  </div>
+                ))}
               </div>
             </div>
             <div
@@ -206,6 +220,17 @@ export default function ManagerPinDialog({ onClose, reveal = revealManagerPin }:
             >
               <Button type="button" variant="outline" className="rounded-lg border-border" onClick={close}>
                 Close
+              </Button>
+              {/* Brand purple, fixed like the rest of this always-light dialog. */}
+              <Button
+                type="button"
+                // Fixed width so swapping "Show" ↔ "Hide" (and the eye icons) doesn't resize the button.
+                className="w-24 justify-center rounded-lg gap-1.5 bg-[#5b2a86] text-white hover:bg-[#4a2270]"
+                onClick={() => setPinVisible((v) => !v)}
+                aria-pressed={pinVisible}
+              >
+                {pinVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                {pinVisible ? "Hide" : "Show"}
               </Button>
             </div>
           </>
