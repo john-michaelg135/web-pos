@@ -227,7 +227,9 @@ export default function ViewOrderManagement() {
     // Only actual rejection/cancellation reasons belong in "Remarks / Reason".
     // Customization notes are surfaced separately via customVariationNotes.
     remarks: dto.rejectionRemarks || "",
-    paymentUrl: dto.payments?.find(p => p.gatewayReferenceNumber)?.gatewayReferenceNumber || null,
+    // No Xendit links: a payment's gateway reference now holds the GCash transaction reference
+    // (issue #28), which is shown under "GCash payments", never as a link or QR code.
+    paymentUrl: null,
     deliveryAddress: dto.deliveryAddress || "",
     amountTendered: (dto as any).amountTendered,
     changeAmount: (dto as any).changeAmount,

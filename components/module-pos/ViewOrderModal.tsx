@@ -15,6 +15,12 @@ import { idTypeLabel, maskId, peso2 } from "./seniorPwdDiscount";
 import { GcashWalletCheckFields, useGcashWalletCheck } from "./GcashWalletCheck";
 import type { GcashEvidence, GcashRefusal } from "./gcashReference";
 
+/**
+ * Xendit payment links are not part of the current workflow: GCash is checked by hand in the
+ * company wallet, with a reference number and receipt. Kept off until Xendit is used again.
+ */
+const XENDIT_ENABLED = false;
+
 /** Sent with the remaining-payment confirmation (issue #28). */
 export type CompletePaymentEvidence = GcashEvidence & { attemptId: string };
 export type CompletePaymentOutcome = { ok: true } | { ok: false; refusal: GcashRefusal };
@@ -285,8 +291,8 @@ onRejectVoid,
             </div>
           </div>
 
-          {/* Xendit Payment Details */}
-          {order.paymentUrl && (
+          {/* Xendit Payment Details: off. GCash is checked by hand in the company wallet (issue #28). */}
+          {XENDIT_ENABLED && order.paymentUrl && (
             <div
               className="p-5 rounded-xl border mb-8 flex flex-col sm:flex-row items-center justify-between gap-6"
               style={{ borderColor: border, background: `linear-gradient(135deg, ${primary}0A, ${primary}15)` }}
@@ -940,7 +946,7 @@ onRejectVoid,
                 </div>
               </div>
 
-              {order.paymentUrl && order.paymentStatus?.toLowerCase() !== "paid" && (
+              {XENDIT_ENABLED && order.paymentUrl && order.paymentStatus?.toLowerCase() !== "paid" && (
                 <div className="flex flex-col items-center border border-black p-3 bg-white rounded-xl shadow-sm">
                   <img
                     src={`https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(order.paymentUrl)}`}
