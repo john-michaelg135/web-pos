@@ -97,6 +97,12 @@ const getVariationWeightKg = (variationName: string): number | null => {
   return unit === "kg" || unit === "l" ? value : value / 1000;
 };
 
+const configuredMinimumKg = process.env.NEXT_PUBLIC_INSTITUTIONAL_MIN_WEIGHT_KG?.trim() ?? "";
+const minimumInstitutionalWeightKg =
+  /^\d+$/.test(configuredMinimumKg) && Number(configuredMinimumKg) > 0 && Number(configuredMinimumKg) <= 2147483647
+    ? Number(configuredMinimumKg)
+    : 20;
+
 export default function ViewSalesProcessing() {
   const { user: authUser, isLoading: authLoading, canRead } = useAuth();
   const { scope, locations: myLocations, isLoading: locationsLoading } = useMyLocations();
@@ -380,7 +386,7 @@ export default function ViewSalesProcessing() {
     }, 0) / 1_000_000,
     [cart]
   );
-  const isInstitutional = institutionalSelected || (!isPreOrder && institutionalWeightKg >= 20);
+  const isInstitutional = institutionalSelected || (!isPreOrder && institutionalWeightKg >= minimumInstitutionalWeightKg);
 
   // Issue #17: the Senior/PWD preview comes from api-pos, which prices the saved sale the same way.
   const pwdItems = useMemo(
@@ -488,8 +494,8 @@ export default function ViewSalesProcessing() {
 
     const newErrors: Record<string, string> = {};
     if (isInstitutional) {
-      if (institutionalWeightKg < 20) {
-        newErrors.institutionalWeight = `Institutional orders require at least 20 kg. Current order: ${institutionalWeightKg.toFixed(3).replace(/\.?0+$/, "")} kg.`;
+      if (institutionalWeightKg < minimumInstitutionalWeightKg) {
+        newErrors.institutionalWeight = `Institutional orders require at least ${minimumInstitutionalWeightKg} kg. Current order: ${institutionalWeightKg.toFixed(3).replace(/\.?0+$/, "")} kg.`;
       }
       const resolvedContact = isOrg ? toTitleCase(orgName).trim() : toTitleCase(contactPerson).trim();
       const normStreet = toTitleCase(street);
@@ -789,12 +795,12 @@ export default function ViewSalesProcessing() {
                 <div
                   className={cn(
                     "flex-1 min-w-0 flex items-center rounded-lg border px-3 h-9 text-[11px] font-bold whitespace-nowrap",
-                    institutionalWeightKg >= 20
+                    institutionalWeightKg >= minimumInstitutionalWeightKg
                       ? "border-emerald-500/30 bg-emerald-500/5 text-emerald-700"
                       : "border-amber-500/30 bg-amber-500/5 text-amber-700"
                   )}
                 >
-                  {institutionalWeightKg.toFixed(3).replace(/\.?0+$/, "")} kg / 20 kg min
+                  {institutionalWeightKg.toFixed(3).replace(/\.?0+$/, "")} kg / {minimumInstitutionalWeightKg} kg min
                 </div>
                 <button
                   type="button"
@@ -1033,7 +1039,7 @@ export default function ViewSalesProcessing() {
 
         {isMobile && <Button variant="outline" onClick={() => setShowMobileCart(false)}>Cancel</Button>}
         <Button
-          disabled={cart.length === 0 || salesLocked || (isInstitutional && institutionalWeightKg < 20)}
+          disabled={cart.length === 0 || salesLocked || (isInstitutional && institutionalWeightKg < minimumInstitutionalWeightKg)}
           onClick={handleCheckout}
           className="w-full h-10 rounded-xl text-sm font-bold uppercase tracking-[0.1em]"
         >
@@ -1569,9 +1575,9 @@ export default function ViewSalesProcessing() {
             </DialogTitle>
             <p className={cn(
               "text-xs font-semibold",
-              institutionalWeightKg >= 20 ? "text-emerald-700" : "text-amber-700"
+              institutionalWeightKg >= minimumInstitutionalWeightKg ? "text-emerald-700" : "text-amber-700"
             )}>
-              Product weight: {institutionalWeightKg.toFixed(3).replace(/\.?0+$/, "")} kg / 20 kg minimum
+              Product weight: {institutionalWeightKg.toFixed(3).replace(/\.?0+$/, "")} kg / {minimumInstitutionalWeightKg} kg minimum
             </p>
             {errors.institutionalWeight && (
               <p className="text-xs font-semibold text-destructive">{errors.institutionalWeight}</p>
@@ -1811,8 +1817,8 @@ export default function ViewSalesProcessing() {
               onClick={() => {
                 let isValid = true;
                 const newErrors: any = {};
-                if (institutionalWeightKg < 20) {
-                  newErrors.institutionalWeight = `Institutional orders require at least 20 kg. Current order: ${institutionalWeightKg.toFixed(3).replace(/\.?0+$/, "")} kg.`;
+                if (institutionalWeightKg < minimumInstitutionalWeightKg) {
+                  newErrors.institutionalWeight = `Institutional orders require at least ${minimumInstitutionalWeightKg} kg. Current order: ${institutionalWeightKg.toFixed(3).replace(/\.?0+$/, "")} kg.`;
                   isValid = false;
                 }
                 const normOrg = toTitleCase(orgName).trim();

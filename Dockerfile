@@ -5,6 +5,7 @@ COPY package*.json ./
 RUN npm ci
 
 COPY . .
+ARG NEXT_PUBLIC_INSTITUTIONAL_MIN_WEIGHT_KG=20
 RUN npm run build
 
 FROM node:20-alpine AS runner
