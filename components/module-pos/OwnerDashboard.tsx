@@ -186,7 +186,8 @@ function InfoTip({ label, children }: { label: string; children: ReactNode }) {
         <TooltipContent
           side="bottom"
           align="start"
-          className="max-w-sm border border-border bg-popover px-4 py-3 text-xs leading-relaxed text-muted-foreground shadow-lg normal-case tracking-normal font-normal"
+          collisionPadding={16}
+          className="w-[22rem] max-w-[calc(100vw-2rem)] whitespace-normal break-normal border border-border bg-popover px-4 py-3 text-xs leading-relaxed text-muted-foreground shadow-lg normal-case tracking-normal font-normal"
         >
           {children}
         </TooltipContent>
