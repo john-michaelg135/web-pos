@@ -32,20 +32,30 @@ interface OwnerDashboard {
   previousDateTo: string | null;
   granularity: Granularity;
   generatedAt: string;
-  /** Money collected (cash basis): payments received minus refunds paid out. */
-  sales: Kpi;
-  /** Net sales, the same figure as the Sales Report (refunds deducted when approved). */
-  netSales?: Kpi;
-  /** Refund requests waiting for a manager at the end of the period. */
-  refundsPending?: { amount: number; count: number; asOf: string };
-  orders: Kpi;
-  averageSale: Kpi;
-  itemsSold: Kpi;
-  trend: { label: string; sales: number; previousSales: number; isFuture: boolean }[];
-  salesByBranch: { locationId: number; name: string; sales: number; netSales?: number; refundsPending?: number; orders: number }[];
-  topProducts: { productName: string; variationName: string; unitsSold: number; sales: number }[];
-  salesByChannel: { channel: string; sales: number; orders: number }[];
-  branchesToday: { locationId: number; name: string; shiftStatus: string; salesToday: number; cashOverShort: number | null }[];
+  /** Gross sales − discounts − returns: the same figure as the Sales Report. */
+  netSales: Kpi;
+  grossSales: number;
+  discounts: number;
+  returns: number;
+  /** Forfeited downpayments on cancelled orders: other income, not sales. */
+  otherIncome: Kpi;
+  /** Money received: successful payments minus approved refunds. */
+  collections: Kpi;
+  /** Refund requests waiting for a manager at the end of the period. Never deducted from sales. */
+  refundsPending: { amount: number; count: number; asOf: string };
+  transactions: Kpi;
+  /** Gross sales less discounts, over transactions. */
+  averageSaleValue: Kpi;
+  unitsSold: Kpi;
+  /** Stock losses at selling price: disclosed, never deducted from net sales. */
+  stockLosses: Kpi;
+  unitsLost: number;
+  /** Collections over the period. */
+  trend: { label: string; collections: number; previousCollections: number; isFuture: boolean }[];
+  salesByBranch: { locationId: number; name: string; netSales: number; otherIncome: number; collections: number; refundsPending: number; transactions: number }[];
+  topProducts: { productName: string; variationName: string; unitsSold: number; netSales: number }[];
+  salesByChannel: { channel: string; netSales: number; otherIncome: number; collections: number; transactions: number }[];
+  branchesToday: { locationId: number; name: string; shiftStatus: string; collectionsToday: number; cashOverShort: number | null }[];
 }
 
 // The Sales Report's periods, plus "Today" for a quick look at the day so far (compared with yesterday).
@@ -79,8 +89,10 @@ function formatRange(from: string, to: string) {
 }
 
 const CHANNEL_COLORS: Record<string, string> = {
-  "Walk-in": "var(--primary)",
+  "Store/Walk-in": "var(--primary)",
   Institutional: "var(--chart-2)",
+  Bazaar: "var(--chart-3)",
+  Online: "var(--chart-4)",
 };
 
 // ── Formatting ──────────────────────────────────────────────────────
@@ -137,7 +149,10 @@ function Panel({ title, subtitle, action, children, className }: {
   );
 }
 
-function Change({ kpi, compareTo }: { kpi: Kpi; compareTo: string | null }) {
+/** Whether a rise is good for the business (sales) or bad (losses). */
+type GoodWhen = "up" | "down";
+
+function Change({ kpi, compareTo, goodWhen = "up" }: { kpi: Kpi; compareTo: string | null; goodWhen?: GoodWhen }) {
   if (!compareTo) {
     return <p className="text-xs text-muted-foreground m-0">All recorded sales</p>;
   }
@@ -153,12 +168,13 @@ function Change({ kpi, compareTo }: { kpi: Kpi; compareTo: string | null }) {
     return <p className="text-xs text-muted-foreground m-0">No change vs {compareTo}</p>;
   }
   const up = change > 0;
+  const good = up === (goodWhen === "up");
   const Icon = up ? ArrowUpRight : ArrowDownRight;
   return (
     <p className="text-xs text-muted-foreground m-0 flex items-center gap-1 flex-wrap">
       <span
         className="inline-flex items-center gap-0.5 font-semibold"
-        style={{ color: up ? "var(--metric-positive)" : "var(--metric-negative)" }}
+        style={{ color: good ? "var(--metric-positive)" : "var(--metric-negative)" }}
       >
         <Icon className="h-3.5 w-3.5" aria-hidden />
         {Math.abs(change).toFixed(Math.abs(change) < 10 ? 1 : 0)}%
@@ -262,24 +278,26 @@ function RefundsPendingCard({ owed }: { owed: { amount: number; count: number } 
 const KPI_GRID = "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[1fr_1fr_0.8fr] gap-4";
 
 /** Supporting figures: smaller cards in the same columns as the headline row. */
-function SecondaryStats({ items, compareTo }: {
-  items: { label: string; value: string; kpi: Kpi; hint: string }[];
+function SecondaryStats({ items, compareTo, grid = KPI_GRID }: {
+  items: { label: string; value: string; kpi: Kpi; hint: string; note?: string; goodWhen?: GoodWhen }[];
   compareTo: string | null;
+  grid?: string;
 }) {
   return (
-    <div className={KPI_GRID}>
+    <div className={grid}>
       {items.map((item, i) => (
         <div
           key={item.label}
           className={cn(
             "rounded-2xl border border-border bg-card px-5 py-4 sm:px-6 flex flex-col gap-1 min-w-0",
-            i === items.length - 1 && "md:col-span-2 xl:col-span-1"
+            grid === KPI_GRID && i === items.length - 1 && "md:col-span-2 xl:col-span-1"
           )}
           title={item.hint}
         >
           <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground m-0">{item.label}</p>
           <p className="text-xl font-bold text-foreground m-0 tabular-nums truncate">{item.value}</p>
-          <Change kpi={item.kpi} compareTo={compareTo} />
+          {item.note && <p className="text-xs text-muted-foreground m-0">{item.note}</p>}
+          <Change kpi={item.kpi} compareTo={compareTo} goodWhen={item.goodWhen} />
         </div>
       ))}
     </div>
@@ -318,7 +336,7 @@ function SalesTrend({ data, compareTo }: { data: OwnerDashboard["trend"]; compar
   const width = 1000;
   const height = 240;
 
-  const values = data.flatMap((p) => [p.isFuture ? 0 : p.sales, compareTo ? p.previousSales : 0]);
+  const values = data.flatMap((p) => [p.isFuture ? 0 : p.collections, compareTo ? p.previousCollections : 0]);
   const rawMax = Math.max(0, ...values);
   const rawMin = Math.min(0, ...values);
   // Round the top of the scale to a tidy number so the gridlines read cleanly.
@@ -331,8 +349,8 @@ function SalesTrend({ data, compareTo }: { data: OwnerDashboard["trend"]; compar
   const y = (v: number) => height - ((v - min) / span) * height;
 
   const pastPoints = data.map((p, i) => ({ ...p, i })).filter((p) => !p.isFuture);
-  const currentLine = pastPoints.map((p) => `${x(p.i)},${y(p.sales)}`).join(" ");
-  const previousLine = data.map((p, i) => `${x(i)},${y(p.previousSales)}`).join(" ");
+  const currentLine = pastPoints.map((p) => `${x(p.i)},${y(p.collections)}`).join(" ");
+  const previousLine = data.map((p, i) => `${x(i)},${y(p.previousCollections)}`).join(" ");
   const area = pastPoints.length
     ? `M${x(pastPoints[0].i)},${y(0)} L${currentLine.replaceAll(" ", " L")} L${x(pastPoints[pastPoints.length - 1].i)},${y(0)} Z`
     : "";
@@ -396,7 +414,7 @@ function SalesTrend({ data, compareTo }: { data: OwnerDashboard["trend"]; compar
           {hovered && !hovered.isFuture && hover != null && (
             <span
               className="absolute h-2.5 w-2.5 rounded-full border-2 border-card -translate-x-1/2 -translate-y-1/2 pointer-events-none"
-              style={{ left: `${(x(hover) / width) * 100}%`, top: `${(y(hovered.sales) / height) * 100}%`, background: "var(--primary)" }}
+              style={{ left: `${(x(hover) / width) * 100}%`, top: `${(y(hovered.collections) / height) * 100}%`, background: "var(--primary)" }}
             />
           )}
           {/* Hover targets, one per point */}
@@ -414,8 +432,8 @@ function SalesTrend({ data, compareTo }: { data: OwnerDashboard["trend"]; compar
               }}
             >
               <p className="font-semibold text-foreground m-0 mb-1">{hovered.label}</p>
-              <p className="m-0 text-foreground tabular-nums">{hovered.isFuture ? "Not yet" : peso(hovered.sales)}</p>
-              {compareTo && <p className="m-0 text-muted-foreground tabular-nums">{peso(hovered.previousSales)} {compareTo}</p>}
+              <p className="m-0 text-foreground tabular-nums">{hovered.isFuture ? "Not yet" : peso(hovered.collections)}</p>
+              {compareTo && <p className="m-0 text-muted-foreground tabular-nums">{peso(hovered.previousCollections)} {compareTo}</p>}
             </div>
           )}
         </div>
@@ -638,11 +656,14 @@ export default function OwnerDashboard() {
       ? data.dateFrom === today ? "yesterday" : "the day before"
       : compareTo;
 
-  // The POS sells walk-in and institutional only; online orders belong to the e-commerce system.
-  const channels = useMemo(() => (data ? data.salesByChannel.filter((c) => c.channel !== "Online") : []), [data]);
-  const channelTotal = useMemo(() => channels.reduce((sum, c) => sum + Math.max(0, c.sales), 0), [channels]);
+  // Online orders belong to the e-commerce system; the channel shows only if the POS has any.
+  const channels = useMemo(
+    () => (data ? data.salesByChannel.filter((c) => c.channel !== "Online" || c.netSales !== 0 || c.collections !== 0) : []),
+    [data],
+  );
+  const channelTotal = useMemo(() => channels.reduce((sum, c) => sum + Math.max(0, c.netSales), 0), [channels]);
   const branchMax = useMemo(
-    () => (data ? Math.max(0, ...data.salesByBranch.map((b) => b.sales)) : 0),
+    () => (data ? Math.max(0, ...data.salesByBranch.map((b) => b.netSales)) : 0),
     [data],
   );
 
@@ -735,54 +756,72 @@ export default function OwnerDashboard() {
           {/* Headline numbers */}
           <div className={KPI_GRID}>
             <PrimaryKpiCard
-              label="Money collected"
-              basis="Cash basis"
-              value={data.sales.current}
-              kpi={data.sales}
+              label="Net sales"
+              basis="Same as the Sales Report"
+              value={data.netSales.current}
+              kpi={data.netSales}
               compareTo={compareLabel}
-              hint="Payments received from customers, minus refunds paid out"
-              note={data.sales.current < 0 ? "Refunds paid out were more than the payments received" : undefined}
+              hint="Gross sales less discounts and approved returns"
+              note={`${peso(data.grossSales)} gross − ${peso(data.discounts)} discounts − ${peso(data.returns)} returns`}
               info={
                 <>
-                  <span className="font-semibold text-foreground">Money collected</span> is cash: payments on the day they are received,
-                  including downpayments, minus refunds on the day they are paid back.{" "}
                   <span className="font-semibold text-foreground">Net sales</span> is the{" "}
                   <Link href="/manager/reports" className="font-semibold text-primary underline-offset-2 hover:underline">Sales Report</Link>&apos;s
-                  figure: completed orders on the day they were placed, less refunds on the day they were approved.{" "}
+                  figure: gross sales of orders completed in the period, less Senior/PWD discounts, less refunds approved in the period.{" "}
+                  <span className="font-semibold text-foreground">Collections</span> is money received: payments on the day they are received,
+                  including downpayments, minus refunds on the day they are approved.{" "}
                   <span className="font-semibold text-foreground">Refunds pending</span> are requests still waiting for a manager; they are
-                  not deducted until approved. The totals differ when downpayments or paid orders are not yet completed, or a refund
+                  not deducted until approved. The two totals differ when downpayments or paid orders are not yet completed, or a refund
                   approved now is for a sale from an earlier period.
                 </>
               }
             />
-            {data.netSales && (
-              <PrimaryKpiCard
-                label="Net sales"
-                basis="Same as the Sales Report"
-                value={data.netSales.current}
-                kpi={data.netSales}
-                compareTo={compareLabel}
-                hint="Completed sales less refunds approved in the period"
-              />
-            )}
-            {data.refundsPending && (
-              <div className="md:col-span-2 xl:col-span-1 min-w-0 flex flex-col">
-                <RefundsPendingCard owed={data.refundsPending} />
-              </div>
-            )}
+            <PrimaryKpiCard
+              label="Collections"
+              basis="Money received"
+              value={data.collections.current}
+              kpi={data.collections}
+              compareTo={compareLabel}
+              hint="Payments received from customers, minus approved refunds"
+              note={data.collections.current < 0 ? "Refunds approved were more than the payments received" : undefined}
+            />
+            <div className="md:col-span-2 xl:col-span-1 min-w-0 flex flex-col">
+              <RefundsPendingCard owed={data.refundsPending} />
+            </div>
           </div>
           <SecondaryStats
             compareTo={compareLabel}
             items={[
-              { label: "Orders", value: count(data.orders.current), kpi: data.orders, hint: "Number of paid sales" },
-              { label: "Average sale", value: peso(data.averageSale.current), kpi: data.averageSale, hint: "Typical amount per order" },
-              { label: "Items sold", value: count(data.itemsSold.current), kpi: data.itemsSold, hint: "Units that left the store" },
+              { label: "Transactions", value: count(data.transactions.current), kpi: data.transactions, hint: "Sales completed in the period" },
+              { label: "Average sale value", value: peso(data.averageSaleValue.current), kpi: data.averageSaleValue, hint: "Gross sales less discounts, per transaction" },
+              { label: "Units sold", value: count(data.unitsSold.current), kpi: data.unitsSold, hint: "Units in sales completed in the period" },
+            ]}
+          />
+          <SecondaryStats
+            compareTo={compareLabel}
+            grid="grid grid-cols-1 md:grid-cols-2 gap-4"
+            items={[
+              {
+                label: "Other income: forfeited deposits",
+                value: peso(data.otherIncome.current),
+                kpi: data.otherIncome,
+                hint: "Downpayments kept on cancelled orders. Not part of net sales.",
+                note: "Not part of net sales",
+              },
+              {
+                label: "Stock losses (at selling price)",
+                value: peso(data.stockLosses.current),
+                kpi: data.stockLosses,
+                hint: "Stock written off, refunded as unsellable or damaged on delivery. Shown for information; never deducted from net sales.",
+                note: `${count(data.unitsLost)} ${data.unitsLost === 1 ? "unit" : "units"} · not deducted from net sales`,
+                goodWhen: "down",
+              },
             ]}
           />
 
           {/* Trend */}
           <Panel
-            title="Money collected over time"
+            title="Collections over time"
             subtitle={`${periodLabel} · by the ${data.granularity}`}
             action={compareLabel ? <PreviousToggle checked={showPrevious} onChange={setShowPrevious} /> : undefined}
           >
@@ -791,7 +830,7 @@ export default function OwnerDashboard() {
 
           {/* Branches, products, channels */}
           <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
-            <Panel title="Money collected by branch" subtitle={periodLabel}>
+            <Panel title="Net sales by branch" subtitle={periodLabel}>
               {data.salesByBranch.length === 0 ? (
                 <p className="text-sm text-muted-foreground m-0">No branches to show.</p>
               ) : (
@@ -800,17 +839,18 @@ export default function OwnerDashboard() {
                     <li key={b.locationId} className="min-w-0">
                       <div className="flex items-baseline justify-between gap-3 text-sm">
                         <span className="truncate text-foreground">{b.name}</span>
-                        <span className="shrink-0 font-semibold text-foreground tabular-nums">{peso(b.sales)}</span>
+                        <span className="shrink-0 font-semibold text-foreground tabular-nums">{peso(b.netSales)}</span>
                       </div>
                       <div className="mt-1.5 h-2 rounded-full bg-muted overflow-hidden">
                         <div
                           className="h-full rounded-full"
-                          style={{ width: `${branchMax > 0 ? Math.max(0, (b.sales / branchMax) * 100) : 0}%`, background: "var(--primary)" }}
+                          style={{ width: `${branchMax > 0 ? Math.max(0, (b.netSales / branchMax) * 100) : 0}%`, background: "var(--primary)" }}
                         />
                       </div>
                       <p className="text-[11px] text-muted-foreground m-0 mt-1 flex flex-wrap gap-x-2">
-                        <span>{count(b.orders)} {b.orders === 1 ? "order" : "orders"}</span>
-                        {b.netSales !== undefined && <span>· Net sales {peso(b.netSales)}</span>}
+                        <span>{count(b.transactions)} {b.transactions === 1 ? "transaction" : "transactions"}</span>
+                        <span>· Collections {peso(b.collections)}</span>
+                        {!!b.otherIncome && <span>· Other income {peso(b.otherIncome)}</span>}
                         {!!b.refundsPending && (
                           <span className="text-amber-700 dark:text-amber-400">· Refunds pending {peso(b.refundsPending)}</span>
                         )}
@@ -821,7 +861,7 @@ export default function OwnerDashboard() {
               )}
             </Panel>
 
-            <Panel title="Best sellers" subtitle={`By value of paid orders · ${periodLabel}`}>
+            <Panel title="Best sellers" subtitle={`By net sales · ${periodLabel}`}>
               {data.topProducts.length === 0 ? (
                 <p className="text-sm text-muted-foreground m-0">No products sold yet.</p>
               ) : (
@@ -837,23 +877,23 @@ export default function OwnerDashboard() {
                           {[describeVariation(p.variationName), `${count(p.unitsSold)} sold`].filter(Boolean).join(" · ")}
                         </span>
                       </span>
-                      <span className="shrink-0 text-sm font-semibold text-foreground tabular-nums">{peso(p.sales)}</span>
+                      <span className="shrink-0 text-sm font-semibold text-foreground tabular-nums">{peso(p.netSales)}</span>
                     </li>
                   ))}
                 </ol>
               )}
             </Panel>
 
-            <Panel title="Where the money comes from" subtitle={periodLabel} className="lg:col-span-2 xl:col-span-1">
+            <Panel title="Net sales by channel" subtitle={periodLabel} className="lg:col-span-2 xl:col-span-1">
               {channelTotal <= 0 ? (
                 <p className="text-sm text-muted-foreground m-0">No sales yet.</p>
               ) : (
                 <>
                   <div className="flex h-3 rounded-full overflow-hidden bg-muted gap-0.5" aria-hidden>
                     {channels
-                      .filter((c) => c.sales > 0)
+                      .filter((c) => c.netSales > 0)
                       .map((c) => (
-                        <div key={c.channel} style={{ width: `${(c.sales / channelTotal) * 100}%`, background: CHANNEL_COLORS[c.channel] }} />
+                        <div key={c.channel} style={{ width: `${(c.netSales / channelTotal) * 100}%`, background: CHANNEL_COLORS[c.channel] }} />
                       ))}
                   </div>
                   <ul className="flex flex-col gap-3 m-0 mt-5 p-0 list-none">
@@ -862,9 +902,9 @@ export default function OwnerDashboard() {
                         <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: CHANNEL_COLORS[c.channel] }} />
                         <span className="flex-1 text-foreground">{c.channel}</span>
                         <span className="text-muted-foreground tabular-nums">
-                          {channelTotal > 0 ? Math.round((Math.max(0, c.sales) / channelTotal) * 100) : 0}%
+                          {channelTotal > 0 ? Math.round((Math.max(0, c.netSales) / channelTotal) * 100) : 0}%
                         </span>
-                        <span className="w-28 text-right font-semibold text-foreground tabular-nums">{peso(c.sales)}</span>
+                        <span className="w-28 text-right font-semibold text-foreground tabular-nums">{peso(c.netSales)}</span>
                       </li>
                     ))}
                   </ul>
@@ -874,7 +914,7 @@ export default function OwnerDashboard() {
           </div>
 
           {/* Branches today */}
-          <Panel title="Branches today" subtitle="Who is open, what they've sold, and whether the cash count matched">
+          <Panel title="Branches today" subtitle="Who is open, what they've collected, and whether the cash count matched">
             {data.branchesToday.length === 0 ? (
               <p className="text-sm text-muted-foreground m-0">No branches to show.</p>
             ) : (
@@ -893,7 +933,7 @@ export default function OwnerDashboard() {
                       <tr key={b.locationId} className={TR}>
                         <td className={`${TD} font-medium text-muted-foreground`}>{b.name}</td>
                         <td className={TD}><ShiftPill status={b.shiftStatus} /></td>
-                        <td className={`${TD} font-semibold text-foreground tabular-nums`}>{peso(b.salesToday)}</td>
+                        <td className={`${TD} font-semibold text-foreground tabular-nums`}>{peso(b.collectionsToday)}</td>
                         <td className={`${TD} tabular-nums`}><CashCount value={b.cashOverShort} /></td>
                       </tr>
                     ))}
