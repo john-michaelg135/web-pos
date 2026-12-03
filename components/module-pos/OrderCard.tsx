@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { OrderStatusBadge } from "./OrderStatusBadge";
-import { ViewOrderModal } from "./ViewOrderModal";
+import { ViewOrderModal, type CompletePaymentEvidence, type CompletePaymentOutcome } from "./ViewOrderModal";
 
 import { CalenderIcon } from "@/icons/index";
 import { DeliveryConfirmationInput, SubmitOutcome, Order, OrderStatus, STATUS_LABELS, STATUS_PIPELINE } from "@/components/module-pos/types";
@@ -27,7 +27,7 @@ interface OrderCardProps {
   inputBg: string;
 
   onStatusUpdate?: (status: OrderStatus, shipmentCourierReference?: string) => Promise<boolean | void>;
-  onCompletePayment?: () => Promise<boolean | void>;
+  onCompletePayment?: (evidence: CompletePaymentEvidence) => Promise<CompletePaymentOutcome>;
   onConfirmDelivery?: (details: DeliveryConfirmationInput) => Promise<SubmitOutcome>;
   onRequestRefund?: () => void;
 onRequestVoid?: () => void;

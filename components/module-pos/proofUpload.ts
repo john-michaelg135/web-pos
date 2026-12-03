@@ -4,7 +4,7 @@
 
 import { putWithProgress, type UploadOutcome } from "@/lib/loading-bar/upload";
 
-export type ProofKind = "delivery" | "refund";
+export type ProofKind = "delivery" | "refund" | "gcash-receipt";
 
 /** Same budget api-pos enforces (its old 3,000,000-character JPEG data-URL limit). */
 export const PROOF_MAX_BYTES = 2_249_982;
@@ -105,11 +105,27 @@ async function postJson<T>(path: string, body: unknown, signal?: AbortSignal): P
 
 /**
  * Request an upload, PUT the JPEG to the signed address, confirm. Returns the ready reference to
- * send as `proofReference` with the delivery confirmation or refund request.
+ * send as `proofReference` with the delivery confirmation or refund request, or as
+ * `gcashReceiptReference` with a GCash payment.
+ *
+ * A GCash receipt also names its payment attempt (`attemptId`). At checkout the sale doesn't exist
+ * yet: pass no order id and the upload goes through order-entry, bound to the checkout attempt.
  */
-export async function uploadProofPhoto(orderId: string, kind: ProofKind, photo: Blob, signal?: AbortSignal): Promise<UploadedProof> {
-  const base = `order-management/orders/${encodeURIComponent(orderId)}/proof-uploads/${kind}`;
-  const started = await postJson<Started>(base, { filename: `${kind}-proof.jpg`, contentType: "image/jpeg", size: photo.size }, signal);
+export async function uploadProofPhoto(
+  orderId: string | undefined,
+  kind: ProofKind,
+  photo: Blob,
+  signal?: AbortSignal,
+  attemptId?: string,
+): Promise<UploadedProof> {
+  const base = orderId
+    ? `order-management/orders/${encodeURIComponent(orderId)}/proof-uploads/${kind}`
+    : kind === "gcash-receipt"
+    ? "order-entry/gcash-receipt-uploads"
+    : null;
+  if (!base) throw new ProofUploadError("This photo needs an order.", false);
+  const filename = kind === "gcash-receipt" ? "gcash-receipt.jpg" : `${kind}-proof.jpg`;
+  const started = await postJson<Started>(base, { filename, contentType: "image/jpeg", size: photo.size, attemptId }, signal);
 
   let put: UploadOutcome;
   try {
@@ -121,7 +137,7 @@ export async function uploadProofPhoto(orderId: string, kind: ProofKind, photo: 
   }
   if (!put.ok) throw new ProofUploadError("The photo didn't upload. Attach it again.");
 
-  const ready = await postJson<Ready>(`${base}/confirm`, { pendingReference: started.pendingReference }, signal);
+  const ready = await postJson<Ready>(`${base}/confirm`, { pendingReference: started.pendingReference, attemptId }, signal);
   return {
     proofReference: ready.proofReference,
     expiresAt: Date.now() + ready.proofReferenceExpiresInSeconds * 1000,

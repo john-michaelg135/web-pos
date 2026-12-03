@@ -49,6 +49,8 @@ import {
   type SeniorPwdQuote,
 } from "@/components/module-pos/seniorPwdDiscount";
 import StartingCashGate from "@/components/module-pos/StartingCashGate";
+import { GcashWalletCheckFields, useGcashWalletCheck } from "@/components/module-pos/GcashWalletCheck";
+import { gcashRefusalOf, type GcashEvidence, type GcashRefusal } from "@/components/module-pos/gcashReference";
 import { cn } from "@/lib/utils";
 import { isSuperUser, probeRoleFor } from "@/lib/portal/roles";
 
@@ -268,6 +270,18 @@ export default function ViewSalesProcessing() {
   const [pwdQuote, setPwdQuote] = useState<{ key: string; quote: SeniorPwdQuote | null; error: string | null } | null>(null);
   // One id per checkout attempt, so a retried submit can't make (or charge) a second sale.
   const checkoutRequestId = useRef<string | null>(null);
+  // The same id as state, for the GCash receipt picker (it is bound to this attempt).
+  const [checkoutAttempt, setCheckoutAttempt] = useState<string | null>(null);
+  const startCheckoutAttempt = (id: string | null) => {
+    checkoutRequestId.current = id;
+    setCheckoutAttempt(id);
+  };
+  // Issue #28: the GCash wallet check needs the transfer's reference and receipt, tied to this attempt.
+  const [confirmingGcash, setConfirmingGcash] = useState(false);
+  const gcashCheck = useGcashWalletCheck({
+    active: showGcashConfirm && showCheckoutDialog,
+    attemptId: checkoutAttempt ?? undefined,
+  });
   const [idNumber, setIdNumber] = useState("");
   const [pwdFirstName, setPwdFirstName] = useState("");
   const [pwdMiddleName, setPwdMiddleName] = useState("");
@@ -577,7 +591,7 @@ export default function ViewSalesProcessing() {
     if (validate()) {
       // Each sale starts with an empty Amount Paid, not the last customer's cash.
       setAmountPaid("");
-      checkoutRequestId.current = crypto.randomUUID();
+      startCheckoutAttempt(crypto.randomUUID());
       setShowCheckoutDialog(true);
     } else {
       if (isInstitutional) {
@@ -604,22 +618,29 @@ export default function ViewSalesProcessing() {
   const isKeepingChange = keepChange && !isInstitutional && paymentMethod === "cash" && cashChange > 0;
   const gcashAmountDue = isGcashDownpayment ? Math.round(total * 50) / 100 : total;
 
-  const confirmSale = async () => {
+  // Outcome for the GCash prompt: keep it open with the input to fix, or close it.
+  type SaleOutcome = { ok: true } | { ok: false; refusal?: GcashRefusal; closePrompt?: boolean };
+
+  const confirmSale = async (gcash?: GcashEvidence): Promise<SaleOutcome> => {
     if (shiftClosed) {
       toast.error("This shift has ended. Sales are disabled.");
-      return;
+      return { ok: false, closePrompt: true };
     }
     if (cart.length === 0 || total <= 0) {
       toast.error("Error: There is no product item selected.");
-      return;
+      return { ok: false, closePrompt: true };
     }
 
     if (paymentMethod === "cash") {
       const parsedAmount = parseFloat(amountPaid) || 0;
       if (amountPaid.trim() === "" || parsedAmount < total) {
         toast.error("Error: Amount paid is not enough.");
-        return;
+        return { ok: false };
       }
+    }
+    if (paymentMethod === "gcash" && !gcash) {
+      // Never recorded without a checked reference and an uploaded receipt.
+      return { ok: false };
     }
 
     try {
@@ -679,6 +700,9 @@ export default function ViewSalesProcessing() {
             customVariationNotes: notes,
             paymentMethod: paymentMethod === "cash" ? "Cash" : "GCash",
             isPartialPayment: isGcashDownpayment,
+            clientRequestId: checkoutRequestId.current,
+            gcashReference: gcash?.gcashReference ?? null,
+            gcashReceiptReference: gcash?.gcashReceiptReference ?? null,
             submittedBy: 1,
             items: items,
             amountTendered: paymentMethod === "cash" && amountPaid.trim() !== "" ? parseFloat(amountPaid) : null,
@@ -697,6 +721,8 @@ export default function ViewSalesProcessing() {
             seniorPwdVariationId: isSeniorPWD ? seniorQuote?.variationId ?? null : null,
             expectedTotal: total,
             clientRequestId: checkoutRequestId.current,
+            gcashReference: gcash?.gcashReference ?? null,
+            gcashReceiptReference: gcash?.gcashReceiptReference ?? null,
             items: items,
             amountTendered: !isInstitutional && paymentMethod === "cash" && amountPaid.trim() !== "" ? parseFloat(amountPaid) : null,
             changeAmount: !isInstitutional && paymentMethod === "cash" && amountPaid.trim() !== "" ? (isKeepingChange ? 0 : Math.max(0, parseFloat(amountPaid) - total)) : null,
@@ -721,11 +747,14 @@ export default function ViewSalesProcessing() {
         if (moved) {
           // Show the new total and let the cashier confirm it with the customer; nothing was charged.
           setPwdQuote({ key: pwdQuoteKey ?? "", quote: moved.quote, error: null });
-          checkoutRequestId.current = crypto.randomUUID();
+          startCheckoutAttempt(crypto.randomUUID());
           toast.error(moved.message);
-          return;
+          return { ok: false, closePrompt: true };
         }
         const data = axios.isAxiosError(err) ? err.response?.data : undefined;
+        // A GCash refusal names the input to fix; the prompt stays open with the rest kept.
+        const refusal = paymentMethod === "gcash" ? gcashRefusalOf(data) : null;
+        if (refusal?.field) return { ok: false, refusal };
         const message =
           (typeof data === "string" && data.trim()) ||
           (typeof data?.message === "string" && data.message) ||
@@ -734,7 +763,7 @@ export default function ViewSalesProcessing() {
           setShiftClosed(true);
         }
         toast.error(message);
-        return;
+        return { ok: false, refusal: refusal ?? undefined };
       }
 
       if (isPrintingReceipt) {
@@ -777,11 +806,27 @@ export default function ViewSalesProcessing() {
       setAmountPaid("");
       setIsPreOrder(false);
       clearSeniorPwd();
-      checkoutRequestId.current = null;
+      startCheckoutAttempt(null);
       setShowCheckoutDialog(false);
+      return { ok: true };
     } catch (error) {
       console.error("Checkout failed:", error);
       toast.error("The sale could not be completed. Please try again.");
+      return { ok: false };
+    }
+  };
+
+  // GCash prompt: record the sale only with the checked reference and the uploaded receipt.
+  const confirmGcashSale = async () => {
+    const evidence = gcashCheck.evidence();
+    if (!evidence || confirmingGcash) return;
+    setConfirmingGcash(true);
+    try {
+      const outcome = await confirmSale(evidence);
+      if (outcome.ok || outcome.closePrompt) setShowGcashConfirm(false);
+      else if (outcome.refusal) gcashCheck.applyRefusal(outcome.refusal);
+    } finally {
+      setConfirmingGcash(false);
     }
   };
 
@@ -1507,11 +1552,11 @@ export default function ViewSalesProcessing() {
         document.body
       )}
 
-      {/* GCash wallet check before completing an institutional sale */}
+      {/* GCash wallet check before completing a sale (issue #28: reference and receipt required) */}
       {showGcashConfirm && showCheckoutDialog && typeof document !== "undefined" && createPortal(
         <>
           <div
-            onClick={() => setShowGcashConfirm(false)}
+            onClick={() => { if (!confirmingGcash) setShowGcashConfirm(false); }}
             style={{ position: "fixed", inset: 0, zIndex: 100000, backgroundColor: "rgba(0, 0, 0, 0.6)" }}
           />
           <div
@@ -1526,7 +1571,10 @@ export default function ViewSalesProcessing() {
               transform: "translate(-50%, -50%)",
               zIndex: 100001,
               width: "calc(100% - 32px)",
-              maxWidth: 440,
+              maxWidth: 480,
+              maxHeight: "calc(100vh - 32px)",
+              display: "flex",
+              flexDirection: "column",
               borderRadius: "var(--modal-top-radius, 1rem) var(--modal-top-radius, 1rem) var(--modal-bottom-radius, 1rem) var(--modal-bottom-radius, 1rem)",
               boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
               overflow: "hidden",
@@ -1537,28 +1585,27 @@ export default function ViewSalesProcessing() {
                 <h2 id="gcash-confirm-title" className="text-lg font-semibold m-0">Confirm GCash Payment</h2>
               </div>
             </div>
-            <div className="px-6 py-5 flex flex-col gap-3 text-sm text-muted-foreground">
+            <div className="px-6 py-5 flex flex-col gap-4 text-sm text-muted-foreground overflow-y-auto">
+              <GcashWalletCheckFields
+                check={gcashCheck}
+                stage={isGcashDownpayment ? "Downpayment (50%)" : "Full payment"}
+                amount={gcashAmountDue}
+                disabled={confirmingGcash}
+                idPrefix="checkout"
+              />
               <p className="m-0">
-                Have you checked the company GCash wallet and confirmed that the customer&apos;s{" "}
-                {isGcashDownpayment ? "50% downpayment" : "full payment"} of{" "}
-                <span className="font-bold text-foreground">₱{gcashAmountDue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>{" "}
-                has reflected in the balance?
+                Check the company GCash wallet: confirm only after this amount has arrived.
               </p>
               {isGcashDownpayment && (
                 <p className="m-0 text-xs">
-                  The order will stay in Active until the remaining ₱{(total - gcashAmountDue).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} is confirmed.
+                  The order will stay in Active until the remaining ₱{(total - gcashAmountDue).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} is confirmed with its own reference and receipt.
                 </p>
               )}
             </div>
             <div className="px-6 py-3 border-t border-border bg-muted/40 flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setShowGcashConfirm(false)}>Not Yet</Button>
-              <Button
-                onClick={() => {
-                  setShowGcashConfirm(false);
-                  confirmSale();
-                }}
-              >
-                Yes, Payment Reflected
+              <Button variant="outline" disabled={confirmingGcash} onClick={() => setShowGcashConfirm(false)}>Cancel</Button>
+              <Button disabled={!gcashCheck.ready || confirmingGcash} onClick={confirmGcashSale}>
+                {confirmingGcash ? "Confirming…" : "Confirm payment"}
               </Button>
             </div>
           </div>
