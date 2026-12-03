@@ -15,7 +15,7 @@ const BELL_ACTION = /^notifications\/(\d{1,18}\/read|read-all|live-ticket)$/;
 export function isAllowedPosEndpoint(method: PosProxyMethod, endpoint: string): boolean {
   switch (method) {
     case "GET":
-      return PROOF_READ.test(endpoint) || BELL_READ.test(endpoint) || STOCK_LOSS_SIGNATURE.test(endpoint);
+      return /^inventory\/stock\/[1-9]\d{0,9}\/signers$/.test(endpoint) || PROOF_READ.test(endpoint) || BELL_READ.test(endpoint) || STOCK_LOSS_SIGNATURE.test(endpoint);
     case "PUT":
       return ORDER_ACTION.test(endpoint);
     case "POST":

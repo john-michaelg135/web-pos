@@ -10,7 +10,7 @@ export interface CustomSelectOption {
   label: React.ReactNode;
 }
 
-export interface CustomSelectProps {
+export interface CustomSelectProps extends Pick<React.ButtonHTMLAttributes<HTMLButtonElement>, "id" | "aria-label" | "aria-invalid" | "aria-describedby"> {
   value: string;
   onChange: (value: string) => void;
   options: CustomSelectOption[];
@@ -30,6 +30,7 @@ export function CustomSelect({
   style = {},
   className = "",
   placeholder = "Select...",
+  ...triggerProps
 }: CustomSelectProps) {
   const { theme } = useTheme();
   const dark = theme === "dark";
@@ -107,6 +108,7 @@ export function CustomSelect({
   return (
     <div ref={dropdownRef} style={{ position: "relative", width: compact ? "max-content" : "100%", minWidth: compact ? 0 : 180, ...style }} className={className}>
       <button
+        {...triggerProps}
         ref={buttonRef}
         type="button"
         disabled={disabled}

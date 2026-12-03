@@ -60,7 +60,8 @@ describe("signer role follows the reason", () => {
 
 const stock = { variationId: "11", productName: "Ube Halaya", variationName: "UH-300|Jar|300g", location: "Makati Branch", locationId: 8, quantity: 10, lowStockThreshold: 2 };
 
-function renderForm(onRecordLoss: (loss: StockLossInput) => Promise<boolean | object>) {
+async function renderForm(onRecordLoss: (loss: StockLossInput) => Promise<boolean | object>) {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(["Ben Santos"]));
   render(
     <StockAdjustmentFormDialog
       isOpen
@@ -76,11 +77,19 @@ function renderForm(onRecordLoss: (loss: StockLossInput) => Promise<boolean | ob
     />,
   );
   fireEvent.click(screen.getByRole("tab", { name: "Record loss" }));
+  await waitFor(() => expect(screen.getByLabelText(/^Verified by/).hasAttribute("disabled")).toBe(false));
+  expect(fetch).toHaveBeenCalledWith("/api/pos/inventory/stock/8/signers", expect.anything());
+  expect(isAllowedPosEndpoint("GET", "inventory/stock/8/signers")).toBe(true);
   fireEvent.change(screen.getByLabelText(/Units lost/), { target: { value: "3" } });
 }
 
 const recordButton = () => screen.getByRole("button", { name: "Record loss" });
 const pad = () => screen.getByRole("img", { name: /^Signature of/ });
+
+function selectEmployee() {
+  fireEvent.click(screen.getByLabelText(/^(Verified by|Person responsible)/));
+  fireEvent.click(screen.getByRole("button", { name: "Ben Santos" }));
+}
 
 function sign() {
   const canvas = pad();
@@ -94,8 +103,8 @@ function choose(reason: string) {
 }
 
 describe("Record a loss form", () => {
-  it("labels the signer by reason and switches immediately when the reason changes", () => {
-    renderForm(vi.fn());
+  it("labels the signer by reason and switches immediately when the reason changes", async () => {
+    await renderForm(vi.fn());
     choose("Damaged");
     expect(screen.getByLabelText(/^Person responsible/)).toBeTruthy();
     expect(pad().getAttribute("aria-label")).toBe("Signature of the person responsible");
@@ -106,11 +115,10 @@ describe("Record a loss form", () => {
     expect(screen.queryByLabelText(/^Person responsible/)).toBeNull();
   });
 
-  it("points at a whitespace-only name and an untouched signature, and saves nothing", () => {
+  it("points at a missing selection and an untouched signature, and saves nothing", async () => {
     const record = vi.fn();
-    renderForm(record);
+    await renderForm(record);
     choose("Damaged");
-    fireEvent.change(screen.getByLabelText(/^Person responsible/), { target: { value: "   " } });
 
     fireEvent.click(recordButton());
 
@@ -120,11 +128,11 @@ describe("Record a loss form", () => {
     expect(record).not.toHaveBeenCalled();
   });
 
-  it("treats a signature cleared after signing as missing", () => {
+  it("treats a signature cleared after signing as missing", async () => {
     const record = vi.fn();
-    renderForm(record);
+    await renderForm(record);
     choose("Expired");
-    fireEvent.change(screen.getByLabelText(/^Verified by/), { target: { value: "Ben Santos" } });
+    selectEmployee();
     sign();
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
 
@@ -136,9 +144,9 @@ describe("Record a loss form", () => {
 
   it("sends the signer with the loss after confirming, with the role of the final reason", async () => {
     const record = vi.fn(async () => true);
-    renderForm(record);
+    await renderForm(record);
     choose("Damaged");
-    fireEvent.change(screen.getByLabelText(/^Person responsible/), { target: { value: "  Ben Santos " } });
+    selectEmployee();
     sign();
     choose("Spoiled"); // draft switched before submitting
 
@@ -152,13 +160,13 @@ describe("Record a loss form", () => {
       quantity: 3, lossReason: "Spoiled", notes: "", signerName: "Ben Santos", signature: SIGNED_PNG,
     });
     // Saved: the signer fields start empty again.
-    expect((screen.getByLabelText(/^Verified by/) as HTMLInputElement).value).toBe("");
+    expect(screen.getByLabelText(/^Verified by/).textContent).toContain("Select an employee");
   });
 
   it("shows the API's refusal on the field it names", async () => {
-    renderForm(vi.fn(async () => ({ signature: "The signature is blank. Sign in the box before saving." })));
+    await renderForm(vi.fn(async () => ({ signature: "The signature is blank. Sign in the box before saving." })));
     choose("Damaged");
-    fireEvent.change(screen.getByLabelText(/^Person responsible/), { target: { value: "Ben Santos" } });
+    selectEmployee();
     sign();
     fireEvent.click(recordButton());
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Confirm" })));
