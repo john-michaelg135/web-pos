@@ -20,10 +20,10 @@ import { ReportSkeleton } from "@/components/shared/PageSkeleton";
 export interface SalesTotals {
   grossSales: number;
   discounts: number;
-  /** Refund requests filed in the period (approved, pending or later rejected). */
+  /** Refunds approved in the period. */
   returns: number;
-  /** Refund requests rejected in the period, added back to sales. */
-  returnsReversed?: number;
+  /** Part of returns that refunds sales made before the period started (summary totals only). */
+  returnsOfEarlierSales?: number;
   /** Misc. sales: forfeited (non-refundable) downpayments on cancelled orders. */
   miscSales?: number;
   netSales: number;
@@ -64,7 +64,6 @@ export interface SalesProductLine {
   grossSales: number;
   discounts: number;
   returns: number;
-  returnsReversed?: number;
   netSales: number;
   unitsLost: number;
   systemLosses: number;
@@ -86,7 +85,7 @@ export interface SalesReportData {
   byProduct: SalesProductLine[];
   byLossReason: SalesLossLine[];
   /** Money owed back to customers, rolled forward over the period. */
-  refundsPayable?: RefundsPayable;
+  pendingRefunds?: PendingRefunds;
   trendGranularity: "day" | "month";
   trend: SalesLine[];
 }
@@ -101,12 +100,12 @@ export interface OpenRefund {
   amount: number;
 }
 
-/** Owed at the start + requests filed − paid out − rejected = owed at the end. */
-export interface RefundsPayable {
+/** Refund requests waiting for a decision: pending at the start + filed − approved − rejected = pending at the end. */
+export interface PendingRefunds {
   asOf: string;
   opening: number;
   newRequests: number;
-  paidOut: number;
+  approved: number;
   rejected: number;
   closing: number;
   openRequests: OpenRefund[];
@@ -124,8 +123,8 @@ export interface SalesReportMeta {
 export const SALES_REPORT_NOTES = [
   "All amounts are in Philippine pesos (₱). Amounts in parentheses are deductions or decreases.",
   "Sales are recognised on the date the order was placed and include orders marked Completed, including ones later refunded. Pending, cancelled and voided orders are excluded.",
-  "Sales returns are recognised on the date the refund was requested (accrual basis), in the same period as the request, whether it is later approved or not. Until a manager decides, the amount is a refund payable owed to the customer (see Refunds payable).",
-  "A refund request rejected in a later period is added back to sales in the period it was rejected, so the figures of a period already reported never change.",
+  "Sales returns are recognised on the date the refund was approved, when the refund became certain. A refund approved in this period for a sale made in an earlier period is shown on its own line under returns.",
+  "Refund requests still waiting for a manager's decision are not deducted from sales, since they may be rejected; they are disclosed under Refund requests pending. A rejected request never changes sales, so the figures of a period already reported never change.",
   "Senior Citizen / PWD discounts are the 20% discount and the 12% VAT exemption given at checkout, shown against the regular selling price.",
   "Misc. sales are downpayments kept when a client cancelled an institutional order (non-refundable), on the date it was cancelled. In the branch, channel, payment and daily tables they are included in gross sales.",
   "System losses are stock that can no longer be sold, valued at the selling price: stock a manager wrote off (expired, damaged or mishandled) on the date recorded; refunded goods that were unsellable, on the date the refund was approved; and units reported damaged when a delivery was received. They are not sales or returns, so net sales are shown before them; net sales after system losses deducts them.",
@@ -160,12 +159,11 @@ export const peso = (n: number) => (n < 0 ? `(₱${pesoFmt.format(-n)})` : `₱$
 /** A deduction line (discounts, returns) shown as a negative. */
 const deduction = (n: number) => (n === 0 ? peso(0) : `(₱${pesoFmt.format(n)})`);
 const count = (n: number) => n.toLocaleString("en-PH");
-/** Returns less rejected requests added back; positive lowers net sales. */
-const netReturns = (t: { returns: number; returnsReversed?: number }) => t.returns - (t.returnsReversed ?? 0);
-/** Net returns as a deduction: (₱310.00), or a plain amount when rejections outweigh returns. */
+/** Approved returns; positive lowers net sales. */
+const netReturns = (t: { returns: number }) => t.returns;
 /** Gross sales with misc. sales folded in, for the breakdown and daily tables. */
 const grossWithMisc = (t: { grossSales: number; miscSales?: number }) => t.grossSales + (t.miscSales ?? 0);
-const returnsCell = (t: { returns: number; returnsReversed?: number }) => peso(-netReturns(t));
+const returnsCell = (t: { returns: number }) => deduction(t.returns);
 const pct = (n: number) => `${n.toFixed(1)}%`;
 
 const manilaDate = (iso: string, opts: Intl.DateTimeFormatOptions) =>
@@ -189,10 +187,18 @@ function change(current: number, previous: number | undefined) {
   return { diff, percent };
 }
 
-function ChangeText({ current, previous, money = true }: { current: number; previous?: number; money?: boolean }) {
+/**
+ * Whether a rise in a line is good for the business. Sign and arrow always follow the line itself
+ * (returns fell → ↘); the colour says whether that is good (green) or bad (orange).
+ */
+type GoodWhen = "up" | "down";
+const toneOf = (diff: number, goodWhen: GoodWhen) =>
+  diff === 0 ? undefined : (diff > 0) === (goodWhen === "up") ? "var(--metric-positive)" : "var(--metric-negative)";
+
+function ChangeText({ current, previous, money = true, goodWhen = "up" }: { current: number; previous?: number; money?: boolean; goodWhen?: GoodWhen }) {
   const c = change(current, previous);
   if (!c) return <span className="text-muted-foreground">—</span>;
-  const tone = c.diff > 0 ? "var(--metric-positive)" : c.diff < 0 ? "var(--metric-negative)" : undefined;
+  const tone = toneOf(c.diff, goodWhen);
   const sign = c.diff > 0 ? "+" : "";
   return (
     <span className="font-semibold" style={{ color: tone }}>
@@ -201,10 +207,10 @@ function ChangeText({ current, previous, money = true }: { current: number; prev
   );
 }
 
-function PercentChange({ current, previous }: { current: number; previous?: number }) {
+function PercentChange({ current, previous, goodWhen = "up" }: { current: number; previous?: number; goodWhen?: GoodWhen }) {
   const c = change(current, previous);
   if (!c || c.percent === null) return <span className="text-muted-foreground">—</span>;
-  const tone = c.diff > 0 ? "var(--metric-positive)" : c.diff < 0 ? "var(--metric-negative)" : undefined;
+  const tone = toneOf(c.diff, goodWhen);
   // Same arrows as the owner's dashboard.
   const Icon = c.percent > 0 ? ArrowUpRight : c.percent < 0 ? ArrowDownRight : null;
   return (
@@ -274,14 +280,14 @@ function groupLosses(lines: SalesLossLine[]) {
   return groups;
 }
 
-/** Refunds payable roll-forward, then the requests still waiting for a manager. */
-function RefundsPayableTable({ payable }: { payable: RefundsPayable }) {
+/** Pending refund requests rolled forward, then the requests still waiting for a manager. */
+function PendingRefundsTable({ payable }: { payable: PendingRefunds }) {
   const lines: { label: string; value: string; strong?: boolean; indent?: boolean }[] = [
-    { label: "Owed at the start of the period", value: peso(payable.opening) },
+    { label: "Pending at the start of the period", value: peso(payable.opening) },
     { label: "Add: Refund requests filed", value: peso(payable.newRequests), indent: true },
-    { label: "Less: Refunds paid out", value: deduction(payable.paidOut), indent: true },
-    { label: "Less: Requests rejected", value: deduction(payable.rejected), indent: true },
-    { label: "Owed at the end of the period", value: peso(payable.closing), strong: true },
+    { label: "Less: Approved (recorded as sales returns)", value: deduction(payable.approved), indent: true },
+    { label: "Less: Rejected (sale stands)", value: deduction(payable.rejected), indent: true },
+    { label: "Pending at the end of the period", value: peso(payable.closing), strong: true },
   ];
   return (
     <div className="space-y-5">
@@ -690,11 +696,11 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
   let n = 0;
   const next = () => ++n;
 
-  const summaryRows: { label: string; current: number; previous?: number; kind: "money" | "deduction" | "count"; strong?: boolean; indent?: boolean }[] = [
+  const summaryRows: { label: string; current: number; previous?: number; kind: "money" | "deduction" | "count"; strong?: boolean; indent?: boolean; detail?: boolean }[] = [
     { label: "Gross sales", current: cur.grossSales, previous: prev?.grossSales, kind: "money" },
-    { label: "Less: Sales returns and refunds (requested)", current: cur.returns, previous: prev?.returns, kind: "deduction", indent: true },
-    ...(cur.returnsReversed || prev?.returnsReversed
-      ? [{ label: "Add: Rejected refund requests reversed", current: cur.returnsReversed ?? 0, previous: prev ? prev.returnsReversed ?? 0 : undefined, kind: "money" as const, indent: true }]
+    { label: "Less: Sales returns and refunds (approved)", current: cur.returns, previous: prev?.returns, kind: "deduction", indent: true },
+    ...(cur.returnsOfEarlierSales || prev?.returnsOfEarlierSales
+      ? [{ label: "of which: refunds of sales from earlier periods", current: cur.returnsOfEarlierSales ?? 0, previous: prev ? prev.returnsOfEarlierSales ?? 0 : undefined, kind: "deduction" as const, detail: true }]
       : []),
     { label: "Less: Senior Citizen / PWD discounts", current: cur.discounts, previous: prev?.discounts, kind: "deduction", indent: true },
     { label: "Add: Misc. sales (forfeited downpayments)", current: cur.miscSales ?? 0, previous: prev ? prev.miscSales ?? 0 : undefined, kind: "money", indent: true },
@@ -702,11 +708,11 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
     { label: "Less: System losses (stock written off)", current: cur.systemLosses ?? 0, previous: prev?.systemLosses, kind: "deduction", indent: true },
     { label: "Net sales after system losses", current: cur.netAfterLosses ?? cur.netSales, previous: prev?.netAfterLosses, kind: "money", strong: true },
   ];
-  const statRows: { label: string; current: number; previous?: number; money: boolean }[] = [
+  const statRows: { label: string; current: number; previous?: number; money: boolean; goodWhen?: GoodWhen }[] = [
     { label: "Number of transactions", current: cur.transactions, previous: prev?.transactions, money: false },
     { label: "Units sold", current: cur.unitsSold, previous: prev?.unitsSold, money: false },
-    { label: "Refund requests filed", current: cur.refundCount, previous: prev?.refundCount, money: false },
-    { label: "Units written off (system losses)", current: cur.unitsLost ?? 0, previous: prev?.unitsLost, money: false },
+    { label: "Refunds approved", current: cur.refundCount, previous: prev?.refundCount, money: false, goodWhen: "down" },
+    { label: "Units written off (system losses)", current: cur.unitsLost ?? 0, previous: prev?.unitsLost, money: false, goodWhen: "down" },
     { label: "Average transaction value", current: cur.averageTransaction, previous: prev?.averageTransaction, money: true },
   ];
 
@@ -722,7 +728,7 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
   const hasLosses = (cur.systemLosses ?? 0) > 0;
   const lossReasons = data.byLossReason ?? [];
   const lossGroups = groupLosses(lossReasons);
-  const payable = data.refundsPayable;
+  const payable = data.pendingRefunds;
 
   return (
     <ReportPrintFrame title="Sales Report" periodLabel={periodLabel} branchLabel={branchLabel}>
@@ -784,8 +790,8 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
                 <tbody>
                   {summaryRows.map((r) => {
                     const fmt = (v?: number) => (v === undefined ? "—" : r.kind === "deduction" ? deduction(v) : peso(v));
-                    // A rise in a deduction lowers net sales, so its change is shown against net.
-                    const sign = r.kind === "deduction" ? -1 : 1;
+                    // Sign and arrow follow the line itself; a deduction that falls is good for the business.
+                    const goodWhen: GoodWhen = r.kind === "deduction" ? "down" : "up";
                     return (
                       <tr
                         key={r.label}
@@ -793,14 +799,23 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
                           r.strong ? "border-t-2 border-border bg-primary/5 font-bold text-foreground" : TR
                         )}
                       >
-                        <td className={cn(TD, r.indent && "pl-9", r.strong ? "text-foreground" : "text-muted-foreground font-medium")}>{r.label}</td>
-                        <td className={cn(TD, NUM, r.strong && "underline decoration-double underline-offset-4")}>{fmt(r.current)}</td>
-                        <td className={cn(TD, NUM, "text-muted-foreground")}>{fmt(r.previous)}</td>
-                        <td className={cn(TD, NUM)}>
-                          <ChangeText current={sign * r.current} previous={r.previous === undefined ? undefined : sign * r.previous} />
+                        <td
+                          className={cn(
+                            TD,
+                            r.indent && "pl-9",
+                            r.detail && "pl-14 italic text-xs",
+                            r.strong ? "text-foreground" : "text-muted-foreground font-medium"
+                          )}
+                        >
+                          {r.label}
                         </td>
-                        <td className={cn(TD, NUM)}>
-                          <PercentChange current={sign * r.current} previous={r.previous === undefined ? undefined : sign * r.previous} />
+                        <td className={cn(TD, NUM, r.strong && "underline decoration-double underline-offset-4", r.detail && "text-xs text-muted-foreground")}>{fmt(r.current)}</td>
+                        <td className={cn(TD, NUM, "text-muted-foreground", r.detail && "text-xs")}>{fmt(r.previous)}</td>
+                        <td className={cn(TD, NUM, r.detail && "text-xs")}>
+                          <ChangeText current={r.current} previous={r.previous} goodWhen={goodWhen} />
+                        </td>
+                        <td className={cn(TD, NUM, r.detail && "text-xs")}>
+                          <PercentChange current={r.current} previous={r.previous} goodWhen={goodWhen} />
                         </td>
                       </tr>
                     );
@@ -817,8 +832,8 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
                       <td className={cn(TD, NUM, "text-muted-foreground")}>
                         {r.previous === undefined ? "—" : r.money ? peso(r.previous) : count(r.previous)}
                       </td>
-                      <td className={cn(TD, NUM)}><ChangeText current={r.current} previous={r.previous} money={r.money} /></td>
-                      <td className={cn(TD, NUM)}><PercentChange current={r.current} previous={r.previous} /></td>
+                      <td className={cn(TD, NUM)}><ChangeText current={r.current} previous={r.previous} money={r.money} goodWhen={r.goodWhen} /></td>
+                      <td className={cn(TD, NUM)}><PercentChange current={r.current} previous={r.previous} goodWhen={r.goodWhen} /></td>
                     </tr>
                   ))}
                 </tbody>
@@ -828,10 +843,10 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
             {payable && (
               <Section
                 number={next()}
-                title="Refunds payable"
-                subtitle={`Money owed back to customers for refund requests not yet decided, as of ${manilaDate(payable.asOf, { month: "long", day: "numeric", year: "numeric" })}`}
+                title="Refund requests pending"
+                subtitle={`Requests waiting for a manager's decision as of ${manilaDate(payable.asOf, { month: "long", day: "numeric", year: "numeric" })}. Not deducted from sales until approved.`}
               >
-                <RefundsPayableTable payable={payable} />
+                <PendingRefundsTable payable={payable} />
               </Section>
             )}
 
@@ -991,7 +1006,7 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
                   </thead>
                   <tbody>
                     {data.trend.map((d) => {
-                      const idle = grossWithMisc(d) === 0 && netReturns(d) === 0 && d.returns === 0;
+                      const idle = grossWithMisc(d) === 0 && d.returns === 0;
                       const dash = <span className="text-muted-foreground/60">—</span>;
                       return (
                         <tr key={d.label} className={cn(TR, idle && "text-muted-foreground")}>
@@ -1055,9 +1070,9 @@ export function salesReportXlsx(data: SalesReportData, meta: SalesReportMeta): B
   section("Sales summary", 3);
   rows.push(header("Particulars", "This period", "Previous period"));
   rows.push(["Gross sales", money(data.current.grossSales), prev ? money(prev.grossSales) : null]);
-  rows.push(["Less: Sales returns and refunds (requested)", less(data.current.returns), prev ? less(prev.returns) : null]);
-  if (data.current.returnsReversed || prev?.returnsReversed)
-    rows.push(["Add: Rejected refund requests reversed", money(data.current.returnsReversed ?? 0), prev ? money(prev.returnsReversed ?? 0) : null]);
+  rows.push(["Less: Sales returns and refunds (approved)", less(data.current.returns), prev ? less(prev.returns) : null]);
+  if (data.current.returnsOfEarlierSales || prev?.returnsOfEarlierSales)
+    rows.push(["    of which: refunds of sales from earlier periods", less(data.current.returnsOfEarlierSales ?? 0), prev ? less(prev.returnsOfEarlierSales ?? 0) : null]);
   rows.push(["Less: Senior Citizen / PWD discounts", less(data.current.discounts), prev ? less(prev.discounts) : null]);
   rows.push(["Add: Misc. sales (forfeited downpayments)", money(data.current.miscSales ?? 0), prev ? money(prev.miscSales ?? 0) : null]);
   rows.push([
@@ -1073,20 +1088,20 @@ export function salesReportXlsx(data: SalesReportData, meta: SalesReportMeta): B
   ]);
   rows.push(["Number of transactions", data.current.transactions, prev?.transactions ?? null]);
   rows.push(["Units sold", data.current.unitsSold, prev?.unitsSold ?? null]);
-  rows.push(["Refund requests filed", data.current.refundCount, prev?.refundCount ?? null]);
+  rows.push(["Refunds approved", data.current.refundCount, prev?.refundCount ?? null]);
   rows.push(["Units written off (system losses)", data.current.unitsLost ?? 0, prev?.unitsLost ?? null]);
   rows.push(["Average transaction value", money(data.current.averageTransaction), prev ? money(prev.averageTransaction) : null]);
   blank();
 
-  const rp = data.refundsPayable;
+  const rp = data.pendingRefunds;
   if (rp) {
-    section("Refunds payable", 3);
+    section("Refund requests pending (not deducted from sales)", 3);
     rows.push(header("Particulars", "Amount", ""));
-    rows.push(["Owed at the start of the period", money(rp.opening), null]);
+    rows.push(["Pending at the start of the period", money(rp.opening), null]);
     rows.push(["Add: Refund requests filed", money(rp.newRequests), null]);
-    rows.push(["Less: Refunds paid out", less(rp.paidOut), null]);
-    rows.push(["Less: Requests rejected", less(rp.rejected), null]);
-    rows.push([{ v: "Owed at the end of the period", s: "totalLabel" }, { v: rp.closing, s: "totalMoney" }, { v: null, s: "totalMoney" }]);
+    rows.push(["Less: Approved (recorded as sales returns)", less(rp.approved), null]);
+    rows.push(["Less: Rejected (sale stands)", less(rp.rejected), null]);
+    rows.push([{ v: "Pending at the end of the period", s: "totalLabel" }, { v: rp.closing, s: "totalMoney" }, { v: null, s: "totalMoney" }]);
     if (rp.openRequests.length > 0) {
       blank();
       section("Refund requests still open", 6);
@@ -1215,8 +1230,8 @@ export function salesReportXlsx(data: SalesReportData, meta: SalesReportMeta): B
   section("Notes", 8);
   [
     "Amounts in Philippine pesos; amounts in parentheses are deductions or decreases.",
-    "Sales are recognised on the date the order was placed; returns on the date the refund was requested (accrual basis). Requests not yet decided are refunds payable.",
-    "A refund request rejected in a later period is added back to sales in the period it was rejected; reported periods never change.",
+    "Sales are recognised on the date the order was placed; returns on the date the refund was approved.",
+    "Refund requests waiting for a decision are disclosed under Refund requests pending, not deducted; a rejected request never changes sales.",
     "Misc. sales are non-refundable downpayments kept on cancelled orders. The branch, channel, payment and daily tables include them in gross sales.",
     "System losses are stock that can no longer be sold, at selling price: write-offs recorded by a manager, unsellable refunded goods (on the approval date) and units damaged on delivery (on the receiving date). They are not sales or returns; net sales after system losses deducts them.",
     `${COMPANY_NAME} is not VAT-registered; no output VAT is included in these amounts.`,

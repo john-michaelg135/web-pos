@@ -34,15 +34,15 @@ interface OwnerDashboard {
   generatedAt: string;
   /** Money collected (cash basis): payments received minus refunds paid out. */
   sales: Kpi;
-  /** Net sales (accrual basis), the same figure as the Sales Report. */
+  /** Net sales, the same figure as the Sales Report (refunds deducted when approved). */
   netSales?: Kpi;
   /** Refund requests waiting for a manager at the end of the period. */
-  refundsOwed?: { amount: number; count: number; asOf: string };
+  refundsPending?: { amount: number; count: number; asOf: string };
   orders: Kpi;
   averageSale: Kpi;
   itemsSold: Kpi;
   trend: { label: string; sales: number; previousSales: number; isFuture: boolean }[];
-  salesByBranch: { locationId: number; name: string; sales: number; netSales?: number; refundsOwed?: number; orders: number }[];
+  salesByBranch: { locationId: number; name: string; sales: number; netSales?: number; refundsPending?: number; orders: number }[];
   topProducts: { productName: string; variationName: string; unitsSold: number; sales: number }[];
   salesByChannel: { channel: string; sales: number; orders: number }[];
   branchesToday: { locationId: number; name: string; shiftStatus: string; salesToday: number; cashOverShort: number | null }[];
@@ -234,7 +234,7 @@ function PrimaryKpiCard({ label, basis, value, kpi, compareTo, hint, note, info 
 }
 
 /** Needs-attention figure beside the headline totals. */
-function RefundsOwedCard({ owed }: { owed: { amount: number; count: number } }) {
+function RefundsPendingCard({ owed }: { owed: { amount: number; count: number } }) {
   const none = owed.count === 0;
   return (
     <div
@@ -242,11 +242,11 @@ function RefundsOwedCard({ owed }: { owed: { amount: number; count: number } }) 
         "h-full rounded-2xl border p-5 sm:p-6 flex flex-col gap-2 min-w-0",
         none ? "border-border bg-card" : "border-amber-300 bg-amber-50/60 dark:border-amber-700 dark:bg-amber-950/20"
       )}
-      title="Refunds customers have asked for that a manager hasn't approved or rejected yet. Owed to customers until decided."
+      title="Refunds customers have asked for that a manager hasn't approved or rejected yet. Not deducted from net sales until approved."
     >
       <div className="flex items-baseline justify-between gap-3">
-        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0">Refunds owed</p>
-        <p className="text-[11px] text-muted-foreground m-0 truncate">Waiting for a decision</p>
+        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0">Refunds pending</p>
+        <p className="text-[11px] text-muted-foreground m-0 truncate">Not yet deducted</p>
       </div>
       <p className="text-2xl sm:text-[28px] font-bold text-foreground m-0 tabular-nums truncate">{peso(owed.amount)}</p>
       <p className={cn("text-xs m-0", none ? "text-muted-foreground" : "text-amber-800 dark:text-amber-300 font-medium")}>
@@ -748,9 +748,10 @@ export default function OwnerDashboard() {
                   including downpayments, minus refunds on the day they are paid back.{" "}
                   <span className="font-semibold text-foreground">Net sales</span> is the{" "}
                   <Link href="/manager/reports" className="font-semibold text-primary underline-offset-2 hover:underline">Sales Report</Link>&apos;s
-                  figure: completed orders on the day they were placed, less refunds on the day they were requested.{" "}
-                  <span className="font-semibold text-foreground">Refunds owed</span> are requests still waiting for a manager. The totals
-                  differ when downpayments or paid orders are not yet completed, or a refund is requested in one period and paid in the next.
+                  figure: completed orders on the day they were placed, less refunds on the day they were approved.{" "}
+                  <span className="font-semibold text-foreground">Refunds pending</span> are requests still waiting for a manager; they are
+                  not deducted until approved. The totals differ when downpayments or paid orders are not yet completed, or a refund
+                  approved now is for a sale from an earlier period.
                 </>
               }
             />
@@ -761,12 +762,12 @@ export default function OwnerDashboard() {
                 value={data.netSales.current}
                 kpi={data.netSales}
                 compareTo={compareLabel}
-                hint="Accrual basis: completed sales less refunds requested in the period"
+                hint="Completed sales less refunds approved in the period"
               />
             )}
-            {data.refundsOwed && (
+            {data.refundsPending && (
               <div className="md:col-span-2 xl:col-span-1 min-w-0 flex flex-col">
-                <RefundsOwedCard owed={data.refundsOwed} />
+                <RefundsPendingCard owed={data.refundsPending} />
               </div>
             )}
           </div>
@@ -810,8 +811,8 @@ export default function OwnerDashboard() {
                       <p className="text-[11px] text-muted-foreground m-0 mt-1 flex flex-wrap gap-x-2">
                         <span>{count(b.orders)} {b.orders === 1 ? "order" : "orders"}</span>
                         {b.netSales !== undefined && <span>· Net sales {peso(b.netSales)}</span>}
-                        {!!b.refundsOwed && (
-                          <span className="text-amber-700 dark:text-amber-400">· Refunds owed {peso(b.refundsOwed)}</span>
+                        {!!b.refundsPending && (
+                          <span className="text-amber-700 dark:text-amber-400">· Refunds pending {peso(b.refundsPending)}</span>
                         )}
                       </p>
                     </li>

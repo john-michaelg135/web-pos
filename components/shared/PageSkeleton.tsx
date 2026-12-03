@@ -562,6 +562,79 @@ export function SalesProcessingSkeleton() {
 // ── Sales Report ────────────────────────────────────────────────────
 
 /** Sales Report body: letterhead, key figures, the summary table and a chart section. */
+/**
+ * The Sales summary while it loads: the same rows as the live table (summary lines, the two
+ * bold totals, then the sales statistics), with placeholders where the figures go.
+ */
+const SUMMARY_SKELETON_ROWS: { label: string; indent?: boolean; strong?: boolean }[] = [
+  { label: "Gross sales" },
+  { label: "Less: Sales returns and refunds (approved)", indent: true },
+  { label: "Less: Senior Citizen / PWD discounts", indent: true },
+  { label: "Add: Misc. sales (forfeited downpayments)", indent: true },
+  { label: "Net sales", strong: true },
+  { label: "Less: System losses (stock written off)", indent: true },
+  { label: "Net sales after system losses", strong: true },
+];
+const STATS_SKELETON_ROWS = [
+  "Number of transactions",
+  "Units sold",
+  "Refunds approved",
+  "Units written off (system losses)",
+  "Average transaction value",
+];
+
+function SalesSummarySkeleton() {
+  const TH = "px-5 py-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider whitespace-nowrap";
+  const TD = "px-5 py-3.5 text-sm align-middle";
+  const figures = (strong?: boolean) =>
+    [24, 24, 20, 14].map((w, i) => (
+      <td key={i} className={TD}>
+        <Bone className={cn("ml-auto rounded-md", strong ? "h-4" : "h-3.5")} style={{ width: `${w * 4}px` }} />
+      </td>
+    ));
+  return (
+    <div className="overflow-hidden rounded-xl border border-border">
+      <div className="overflow-x-auto">
+        <table className="w-full text-left border-collapse" style={{ minWidth: 680 }}>
+          <thead>
+            <tr className="border-b border-border bg-muted/30">
+              <th className={cn(TH, "w-[36%]")}>Particulars</th>
+              <th className={cn(TH, "!text-right")}>This period</th>
+              <th className={cn(TH, "!text-right")}>Previous period</th>
+              <th className={cn(TH, "!text-right")}>Change</th>
+              <th className={cn(TH, "!text-right")}>% Change</th>
+            </tr>
+          </thead>
+          <tbody>
+            {SUMMARY_SKELETON_ROWS.map((r) => (
+              <tr
+                key={r.label}
+                className={r.strong ? "border-t-2 border-border bg-primary/5" : "border-b border-border last:border-b-0"}
+              >
+                <td className={cn(TD, r.indent && "pl-9", r.strong ? "font-bold text-foreground" : "font-medium text-muted-foreground")}>
+                  {r.label}
+                </td>
+                {figures(r.strong)}
+              </tr>
+            ))}
+            <tr>
+              <td colSpan={5} className="px-5 pt-5 pb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground border-t border-border">
+                Sales statistics
+              </td>
+            </tr>
+            {STATS_SKELETON_ROWS.map((label) => (
+              <tr key={label} className="border-b border-border last:border-b-0">
+                <td className={cn(TD, "font-medium text-muted-foreground")}>{label}</td>
+                {figures()}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 export function ReportSkeleton() {
   return (
     <div aria-hidden className="space-y-6">
@@ -598,18 +671,7 @@ export function ReportSkeleton() {
         <p className="text-base font-semibold text-foreground m-0">
           <span className="text-primary mr-2">1.</span>Sales summary
         </p>
-        <SkeletonTable
-          frameClassName="rounded-xl border border-border"
-          minWidth={680}
-          rows={4}
-          columns={[
-            { label: "Particulars", kind: "text", className: "w-[36%]" },
-            { label: "This period", kind: "num", align: "right" },
-            { label: "Previous period", kind: "num", align: "right" },
-            { label: "Change", kind: "num", align: "right" },
-            { label: "% Change", kind: "num", align: "right" },
-          ]}
-        />
+        <SalesSummarySkeleton />
       </div>
 
       <div className="rounded-2xl border border-border bg-card p-6 space-y-5">
