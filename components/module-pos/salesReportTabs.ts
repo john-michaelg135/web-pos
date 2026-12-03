@@ -2,7 +2,7 @@
 
 import { useAuth } from "@/context/AuthContext";
 import { POS_MODULES } from "@/lib/permissions";
-import { isManager, seesOnlineSales } from "@/lib/portal/roles";
+import { isGeneralManager, isManager, seesOnlineSales } from "@/lib/portal/roles";
 
 export type ReportTab = "analytics" | "money-audit" | "online";
 
@@ -20,5 +20,6 @@ export function useSalesReportTabs() {
     ...(canMoneyAudit ? [{ value: "money-audit" as const, label: "Money Audit" }] : []),
     ...(canOnlineSales ? [{ value: "online" as const, label: "Online Sales" }] : []),
   ];
-  return { tabs, canMoneyAudit, canOnlineSales };
+  const canSubmitReport = isManager(user?.role) || isGeneralManager(user?.role);
+  return { tabs, canMoneyAudit, canOnlineSales, canSubmitReport };
 }

@@ -8,7 +8,7 @@ import { Download, Info, Printer, Send, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
 import { POS_MODULES } from "@/lib/permissions";
-import { isGeneralManager, isManager } from "@/lib/portal/roles";
+import { isManager } from "@/lib/portal/roles";
 import { useSalesReportTabs } from "@/components/module-pos/salesReportTabs";
 import { useMyLocations } from "@/lib/useMyLocations";
 import { apiClient } from "@/components/module-pos/api";
@@ -75,8 +75,7 @@ export function ViewSalesAnalytics() {
   const [moneyAuditRecords, setMoneyAuditRecords] = useState<StartingCashRecord[]>([]);
 
   const isManagerUser = isManager(authUser?.role);
-  const canSubmitReport = isManagerUser || isGeneralManager(authUser?.role);
-  const { tabs, canMoneyAudit, canOnlineSales } = useSalesReportTabs();
+  const { tabs, canMoneyAudit, canOnlineSales, canSubmitReport } = useSalesReportTabs();
   const activeTab = useUrlTab(tabs.map(tab => tab.value), "analytics");
 
   const submission = useSalesReportSubmission({

@@ -892,8 +892,9 @@ export function ReportSkeleton({ showBranches = true, daily = true }: { showBran
 
 /** Draws the tabs this Staff member will get: Online Sales for the General Manager and Owner, never for branch Managers. */
 export function SalesReportPageSkeleton() {
-  const { tabs } = useSalesReportTabs();
-  const online = useUrlTab(tabs.map(tab => tab.value), "analytics") === "online";
+  const { tabs, canSubmitReport } = useSalesReportTabs();
+  const activeTab = useUrlTab(tabs.map(tab => tab.value), "analytics");
+  const online = activeTab === "online";
   return (
     <Shell label="Loading sales report">
       <div className="flex flex-col gap-5">
@@ -904,7 +905,8 @@ export function SalesReportPageSkeleton() {
             <Bone className="h-10 w-[180px] rounded-xl" />
           </div>
           {!online && <div className="flex gap-3">
-            <Bone className="h-9 w-24 rounded-md" />
+            <Bone className="h-9 w-[92px] rounded-md" />
+            {activeTab === "analytics" && canSubmitReport && <Bone className="h-9 w-[104px] rounded-md" />}
             <Bone className="h-9 w-32 rounded-md" />
           </div>}
         </div>
