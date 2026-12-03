@@ -1022,8 +1022,8 @@ export function OwnerDashboardBodySkeleton() {
 
       <DashboardPanelSkeleton title="Collections over time">
         <div className="flex items-center gap-4 mb-3">
-          <Bone className="h-3 w-20 rounded-md" />
-          <Bone className="h-3 w-28 rounded-md" />
+          <Bone className="h-3 w-44 rounded-md" />
+          <Bone className="h-3 w-44 rounded-md" />
         </div>
         <div className="flex gap-2">
           <div className="h-60 w-12 shrink-0 flex flex-col justify-between items-end">
@@ -1038,9 +1038,13 @@ export function OwnerDashboardBodySkeleton() {
             <Bone className="absolute inset-x-0 bottom-0 h-2/3 rounded-none rounded-t-xl" />
           </div>
         </div>
+        {/* This period's dates, and the previous period's under them (shown by default). */}
         <div className="ml-14 mt-2 flex justify-between">
           {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
-            <Bone key={i} className="h-2.5 w-8 rounded-md" />
+            <div key={i} className="flex flex-col gap-1">
+              <Bone className="h-2.5 w-8 rounded-md" />
+              <Bone className="h-2.5 w-8 rounded-md opacity-60" />
+            </div>
           ))}
         </div>
       </DashboardPanelSkeleton>

@@ -349,22 +349,47 @@ function PreviousToggle({ checked, onChange }: { checked: boolean; onChange: (ne
   );
 }
 
-function SalesTrend({ data, compareTo }: { data: OwnerDashboard["trend"]; compareTo: string | null }) {
+/** Gridline step: 1, 2, 2.5 or 5 × a power of ten, so four steps always reach the data. */
+function niceStep(raw: number) {
+  if (raw <= 0) return 100;
+  const power = Math.pow(10, Math.floor(Math.log10(raw)));
+  return [1, 2, 2.5, 5, 10].find((m) => m * power >= raw)! * power;
+}
+
+function SalesTrend({ data, current, previous }: {
+  data: OwnerDashboard["trend"];
+  /** This period's dates, for the legend. */
+  current: string;
+  /** The previous period's dates, or null when it is hidden or there is none. */
+  previous: string | null;
+}) {
   const [hover, setHover] = useState<number | null>(null);
+  const [fitCurrent, setFitCurrent] = useState(false);
   const width = 1000;
   const height = 240;
+  const showPrevious = previous != null;
 
-  const values = data.flatMap((p) => [p.isFuture ? 0 : p.collections, compareTo ? p.previousCollections : 0]);
-  const rawMax = Math.max(0, ...values);
-  const rawMin = Math.min(0, ...values);
-  // Round the top of the scale to a tidy number so the gridlines read cleanly.
-  const step = rawMax <= 0 ? 100 : Math.pow(10, Math.floor(Math.log10(rawMax)));
-  const max = rawMax <= 0 ? 400 : Math.ceil(rawMax / step) * step;
-  const min = rawMin < 0 ? -Math.ceil(-rawMin / step) * step : 0;
+  // The current line stops at now; later slots haven't happened.
+  const currentValues = data.filter((p) => !p.isFuture).map((p) => p.collections);
+  const previousValues = showPrevious ? data.map((p) => p.previousCollections) : [];
+  const currentMax = Math.max(0, ...currentValues);
+  const previousMax = Math.max(0, ...previousValues);
+  // One big day in the previous period can flatten this period to a line along the bottom.
+  const outlier = showPrevious && currentMax > 0 && previousMax > currentMax * 3;
+  const scaleToCurrent = outlier && fitCurrent;
+  const scaled = scaleToCurrent ? currentValues : [...currentValues, ...previousValues];
+  const rawMax = Math.max(0, ...scaled);
+  const rawMin = Math.min(0, ...scaled);
+  const step = niceStep((rawMax - rawMin) / 4);
+  const max = rawMax <= 0 && rawMin >= 0 ? step * 4 : Math.ceil(rawMax / step) * step;
+  const min = Math.floor(rawMin / step) * step;
   const span = max - min || 1;
+  const ticks: number[] = [];
+  for (let v = max; v >= min - step / 2; v -= step) ticks.push(v);
 
   const x = (i: number) => (data.length <= 1 ? width / 2 : (i / (data.length - 1)) * width);
-  const y = (v: number) => height - ((v - min) / span) * height;
+  // Every point stays inside the plot; anything past the scale is pinned to the top and marked.
+  const y = (v: number) => height - ((Math.min(max, Math.max(min, v)) - min) / span) * height;
 
   const pastPoints = data.map((p, i) => ({ ...p, i })).filter((p) => !p.isFuture);
   const currentLine = pastPoints.map((p) => `${x(p.i)},${y(p.collections)}`).join(" ");
@@ -372,44 +397,57 @@ function SalesTrend({ data, compareTo }: { data: OwnerDashboard["trend"]; compar
   const area = pastPoints.length
     ? `M${x(pastPoints[0].i)},${y(0)} L${currentLine.replaceAll(" ", " L")} L${x(pastPoints[pastPoints.length - 1].i)},${y(0)} Z`
     : "";
+  const offScale = showPrevious ? data.map((p, i) => ({ ...p, i })).filter((p) => p.previousCollections > max) : [];
 
   // About eight axis labels whatever the length (24 hours, a month of days, a year of months).
   const labelEvery = Math.max(1, Math.ceil(data.length / 8));
-  const gridValues = [max, max - span / 4, max - span / 2, max - (span * 3) / 4, min];
   const hovered = hover != null ? data[hover] : null;
+  const total = currentValues.reduce((sum, v) => sum + v, 0);
+  // The end labels sit inside the plot so they never push the page wider.
+  const anchor = (i: number) => (i === 0 ? "translate-x-0" : i === data.length - 1 ? "-translate-x-full" : "-translate-x-1/2");
 
   return (
-    <div>
-      <div className="flex items-center gap-4 text-xs text-muted-foreground mb-3">
+    <div role="img" aria-label={`Collections, ${current}: ${peso(total)} in all${showPrevious ? `, drawn against ${previous}` : ""}.`}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground mb-3">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-0.5 w-4 rounded-full" style={{ background: "var(--primary)" }} /> This period
+          <span className="h-0.5 w-4 rounded-full" style={{ background: "var(--primary)" }} /> This period · {current}
         </span>
-        {compareTo && (
+        {showPrevious && (
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-0 w-4 border-t-2 border-dashed border-muted-foreground/50" /> {compareTo.charAt(0).toUpperCase() + compareTo.slice(1)}
+            <span className="h-0 w-4 border-t-2 border-dashed border-muted-foreground" /> Previous · {previous}
           </span>
+        )}
+        {outlier && (
+          <button
+            type="button"
+            aria-pressed={fitCurrent}
+            onClick={() => setFitCurrent((v) => !v)}
+            className="ml-auto inline-flex min-h-11 items-center rounded-lg border border-border px-3 font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {fitCurrent ? "Fit both periods" : "Fit to this period"}
+          </button>
         )}
       </div>
       <div className="flex gap-2">
         {/* Y axis */}
-        <div className="relative h-60 w-12 shrink-0 text-[10px] text-muted-foreground tabular-nums">
-          {gridValues.map((v, i) => (
-            <span key={i} className="absolute right-0 -translate-y-1/2" style={{ top: `${(i / 4) * 100}%` }}>
+        <div className="relative h-60 w-12 shrink-0 text-[10px] text-muted-foreground tabular-nums" aria-hidden>
+          {ticks.map((v) => (
+            <span key={v} className="absolute right-0 -translate-y-1/2" style={{ top: `${(y(v) / height) * 100}%` }}>
               {pesoShort(v)}
             </span>
           ))}
         </div>
         <div className="relative h-60 flex-1 min-w-0">
-          {gridValues.map((_, i) => (
-            <div key={i} className="absolute inset-x-0 border-t border-dashed border-border" style={{ top: `${(i / 4) * 100}%` }} />
+          {ticks.map((v) => (
+            <div key={v} className="absolute inset-x-0 border-t border-dashed border-border" style={{ top: `${(y(v) / height) * 100}%` }} />
           ))}
-          <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible" aria-hidden>
-            {compareTo && (
+          <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden>
+            {showPrevious && (
               <polyline
                 points={previousLine}
                 fill="none"
                 stroke="var(--muted-foreground)"
-                strokeOpacity={0.45}
+                strokeOpacity={0.7}
                 strokeWidth={1.5}
                 strokeDasharray="5 5"
                 vectorEffect="non-scaling-stroke"
@@ -429,6 +467,17 @@ function SalesTrend({ data, compareTo }: { data: OwnerDashboard["trend"]; compar
               <line x1={x(hover)} x2={x(hover)} y1={0} y2={height} stroke="var(--border)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
             )}
           </svg>
+          {/* Previous-period points past the scale: pinned to the top edge and marked with their value. */}
+          {offScale.map((p) => (
+            <span
+              key={p.label}
+              className="absolute top-1 -translate-x-1/2 rounded bg-card/90 px-1 text-[10px] font-semibold text-muted-foreground whitespace-nowrap pointer-events-none"
+              style={{ left: `${(x(p.i) / width) * 100}%` }}
+              title={`${p.previousLabel ?? p.label}: ${peso(p.previousCollections)} (off scale)`}
+            >
+              ▲ {pesoShort(p.previousCollections)}
+            </span>
+          ))}
           {hovered && !hovered.isFuture && hover != null && (
             <span
               className="absolute h-2.5 w-2.5 rounded-full border-2 border-card -translate-x-1/2 -translate-y-1/2 pointer-events-none"
@@ -449,23 +498,29 @@ function SalesTrend({ data, compareTo }: { data: OwnerDashboard["trend"]; compar
                 transform: `translateX(${hover > data.length / 2 ? "calc(-100% - 8px)" : "8px"})`,
               }}
             >
-              <p className="font-semibold text-foreground m-0 mb-1">{hovered.label}</p>
-              <p className="m-0 text-foreground tabular-nums">{hovered.isFuture ? "Not yet" : peso(hovered.collections)}</p>
-              {compareTo && <p className="m-0 text-muted-foreground tabular-nums">{peso(hovered.previousCollections)} {compareTo}</p>}
+              <p className="m-0 text-foreground tabular-nums">
+                <span className="font-semibold">{hovered.label}</span> · {hovered.isFuture ? "not yet" : peso(hovered.collections)}
+              </p>
+              {showPrevious && (
+                <p className="m-0 text-muted-foreground tabular-nums">
+                  <span className="font-semibold">{hovered.previousLabel ?? "Previous"}</span> · {peso(hovered.previousCollections)}
+                </p>
+              )}
             </div>
           )}
         </div>
       </div>
-      {/* X axis */}
-      <div className="relative h-5 ml-14 mt-2 text-[10px] text-muted-foreground">
+      {/* X axis: this period's dates, and under them the matching dates of the previous period. */}
+      <div className={cn("relative ml-14 mt-2 text-[10px] text-muted-foreground", showPrevious ? "h-8" : "h-5")} aria-hidden>
         {data.map((p, i) =>
           i % labelEvery === 0 || i === data.length - 1 ? (
             <span
               key={p.label}
-              className="absolute -translate-x-1/2 whitespace-nowrap"
+              className={cn("absolute whitespace-nowrap flex flex-col", anchor(i), i === data.length - 1 ? "items-end" : i === 0 ? "items-start" : "items-center")}
               style={{ left: `${(x(i) / width) * 100}%` }}
             >
-              {p.label}
+              <span>{p.label}</span>
+              {showPrevious && p.previousLabel && <span className="opacity-80">{p.previousLabel}</span>}
             </span>
           ) : null,
         )}
@@ -836,7 +891,11 @@ export default function OwnerDashboard() {
             subtitle={`${periodLabel} · by the ${data.granularity}`}
             action={compareLabel ? <PreviousToggle checked={showPrevious} onChange={setShowPrevious} /> : undefined}
           >
-            <SalesTrend data={data.trend} compareTo={showPrevious ? compareLabel : null} />
+            <SalesTrend
+              data={data.trend}
+              current={formatRange(data.dateFrom, data.dateTo)}
+              previous={showPrevious && data.previousDateFrom && data.previousPeriodTo ? formatRange(data.previousDateFrom, data.previousPeriodTo) : null}
+            />
           </Panel>
 
           {/* Branches, products, channels */}
