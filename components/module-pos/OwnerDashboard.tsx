@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CheckCircle2, Info, RefreshCw } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Info, RefreshCw } from "lucide-react";
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
 import { OwnerDashboardBodySkeleton } from "@/components/shared/PageSkeleton";
 import { Input } from "@/components/ui/input";
@@ -193,9 +193,9 @@ function Change({ kpi, compareTo, goodWhen = "up", kind = "money" }: {
   const earlier = kind === "money" ? peso(previous) : count(previous);
   return (
     <p className={cn(line, "flex items-center gap-1 flex-wrap")}>
-      {/* The glyph and the sign carry the direction, so it never rests on colour alone. */}
-      <span className="inline-flex items-center gap-1 font-semibold" style={{ color }}>
-        <span aria-hidden>{up ? "▲" : "▼"}</span>
+      {/* The arrow and the sign carry the direction, so it never rests on colour alone. Same arrows as the Sales Report. */}
+      <span className="inline-flex items-center gap-0.5 font-semibold" style={{ color }}>
+        {up ? <ArrowUpRight className="h-3.5 w-3.5 shrink-0" aria-hidden /> : <ArrowDownRight className="h-3.5 w-3.5 shrink-0" aria-hidden />}
         {smallBase
           ? `${up ? "Up" : "Down"} from ${earlier}`
           : `${up ? "+" : "−"}${Math.abs(change).toFixed(Math.abs(change) < 10 ? 1 : 0)}%`}
@@ -476,7 +476,7 @@ function SalesTrend({ data, current, previous }: {
               style={{ left: `${(x(p.i) / width) * 100}%` }}
               title={`${p.previousLabel ?? p.label}: ${peso(p.previousCollections)} (off scale)`}
             >
-              ▲ {pesoShort(p.previousCollections)}
+              <ArrowUpRight className="inline h-3 w-3 align-[-2px]" aria-hidden /> {pesoShort(p.previousCollections)}
             </span>
           ))}
           {hovered && !hovered.isFuture && hover != null && (
@@ -705,8 +705,6 @@ export default function OwnerDashboard() {
     [data],
   );
   const channelTotal = useMemo(() => channels.reduce((sum, c) => sum + Math.max(0, c.netSales), 0), [channels]);
-  // A breakdown of one value is not a breakdown: with a single selling channel the panel says so in words.
-  const sellingChannels = useMemo(() => channels.filter((c) => c.netSales > 0), [channels]);
   // Branches with no sales get one muted line instead of a full row each.
   const [activeBranches, idleBranches] = useMemo(() => {
     const all = data?.salesByBranch ?? [];
@@ -846,10 +844,7 @@ export default function OwnerDashboard() {
               tone={data.refundsPending.count === 0 ? "calm" : undefined}
               definition={
                 data.refundsPending.count === 0 ? (
-                  <span className="inline-flex items-center gap-1.5">
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--metric-positive)" }} aria-hidden />
-                    All clear: no refund requests waiting
-                  </span>
+                  "All clear: no refund requests waiting"
                 ) : (
                   `${count(data.refundsPending.count)} ${data.refundsPending.count === 1 ? "request" : "requests"} waiting for a manager's decision`
                 )
@@ -1004,37 +999,28 @@ export default function OwnerDashboard() {
             <Panel title="Net sales by channel" subtitle={periodLabel} className="lg:col-span-2 xl:col-span-1">
               {channelTotal <= 0 ? (
                 <p className="text-sm text-muted-foreground m-0">No sales yet.</p>
-              ) : sellingChannels.length === 1 ? (
-                <p className="text-sm text-foreground m-0">
-                  All <span className="font-semibold tabular-nums">{peso(sellingChannels[0].netSales)}</span> of net sales came from{" "}
-                  <span className="font-semibold">{sellingChannels[0].channel}</span>
-                  <span className="text-muted-foreground">
-                    {" "}({count(sellingChannels[0].transactions)} {sellingChannels[0].transactions === 1 ? "transaction" : "transactions"}).
-                  </span>
-                </p>
               ) : (
                 <>
                   <div className="flex h-3 rounded-full overflow-hidden bg-muted gap-0.5" aria-hidden>
-                    {sellingChannels.map((c) => (
-                      <div key={c.channel} style={{ width: `${(c.netSales / channelTotal) * 100}%`, background: CHANNEL_COLORS[c.channel] }} />
-                    ))}
+                    {channels
+                      .filter((c) => c.netSales > 0)
+                      .map((c) => (
+                        <div key={c.channel} style={{ width: `${(c.netSales / channelTotal) * 100}%`, background: CHANNEL_COLORS[c.channel] }} />
+                      ))}
                   </div>
                   <ul className="flex flex-col gap-3 m-0 mt-5 p-0 list-none">
-                    {sellingChannels.map((c) => (
-                      <li key={c.channel} className="flex items-center gap-3 text-sm min-w-0">
+                    {channels.map((c) => (
+                      <li key={c.channel} className="flex items-center gap-3 text-sm">
                         <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: CHANNEL_COLORS[c.channel] }} />
-                        <span className="flex-1 min-w-0 truncate text-foreground" title={c.channel}>{c.channel}</span>
-                        <span className="text-muted-foreground tabular-nums">{Math.round((c.netSales / channelTotal) * 100)}%</span>
+                        <span className="flex-1 text-foreground">{c.channel}</span>
+                        <span className="text-muted-foreground tabular-nums">
+                          {channelTotal > 0 ? Math.round((Math.max(0, c.netSales) / channelTotal) * 100) : 0}%
+                        </span>
                         <span className="w-28 text-right font-semibold text-foreground tabular-nums">{peso(c.netSales)}</span>
                       </li>
                     ))}
                   </ul>
                 </>
-              )}
-              {channelTotal > 0 && channels.length > sellingChannels.length && (
-                <p className="text-xs text-muted-foreground m-0 mt-4">
-                  No sales from {channels.filter((c) => c.netSales <= 0).map((c) => c.channel).join(" or ")}.
-                </p>
               )}
             </Panel>
           </div>

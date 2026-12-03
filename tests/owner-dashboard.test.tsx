@@ -80,10 +80,10 @@ describe("Owner dashboard", () => {
     expect(screen.queryByText(/Nov 1 – Nov 30, 2026 to compare/)).toBeNull();
   });
 
-  it("says a single value in words and folds away empty branches", async () => {
+  it("folds away empty branches and keeps the channel breakdown", async () => {
     render(<OwnerDashboard />);
-    expect(await screen.findByText(/of net sales came from/)).toBeTruthy();
-    expect(screen.getByText("3 branches with no sales this period")).toBeTruthy();
+    expect(await screen.findByText("3 branches with no sales this period")).toBeTruthy();
+    expect(screen.getByText("Institutional")).toBeTruthy();
     expect(screen.getByText("All clear: no refund requests waiting")).toBeTruthy();
     expect(screen.queryByText(/how the business is doing/)).toBeNull();
     expect(screen.getByText(/11 transactions, ₱3,138\.00 net sales/)).toBeTruthy();
