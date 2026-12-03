@@ -11,6 +11,7 @@ import { renderVariationBadges } from "./utils";
 import { toast } from "@/lib/toast";
 import { useAuth } from "@/context/AuthContext";
 import { POS_MODULES } from "@/lib/permissions";
+import { idTypeLabel, maskId, peso2 } from "./seniorPwdDiscount";
 
 interface ViewOrderModalProps {
   order: Order;
@@ -138,7 +139,14 @@ onRejectVoid,
   // Hide the changer when there's nowhere valid to move to (e.g. a Shipped institutional order).
   const canConfirmShipment = order.status === "paid" && isAuthorizedToEdit && allowedStatuses.includes("shipped");
 
+  // Issue #17: newer Senior/PWD sales carry the rule and amount they were made under; older ones
+  // stored a 20% VAT-exempt price on every unit and are rebuilt from it as before.
+  const savedPwd = order.seniorPwdDiscount ?? null;
+  const pwdItemName = savedPwd ? order.items.find((i) => i.variationId === savedPwd.variationId)?.name : undefined;
   const pricing = useMemo(() => {
+    if (savedPwd) {
+      return { subtotal: order.total + savedPwd.discountAmount, vatExempt: 0, discount: savedPwd.discountAmount, total: order.total };
+    }
     if (!isPwdOrder) {
       return {
         subtotal: order.total,
@@ -169,7 +177,7 @@ onRejectVoid,
       discount: discountTotal,
       total: order.total
     };
-  }, [order, isPwdOrder]);
+  }, [order, isPwdOrder, savedPwd]);
 
   if (!isOpen || !mounted) return null;
 
@@ -213,7 +221,7 @@ onRejectVoid,
                     </p>
                   )}
                   <p className="text-xs font-semibold break-words [overflow-wrap:anywhere]" style={{ color: muted }}>
-                    PWD ID: <span style={{ color: text }}>{order.seniorPwdId}</span>
+                    {idTypeLabel(order.seniorPwdType)} ID: <span style={{ color: text }}>{maskId(order.seniorPwdId)}</span>
                   </p>
                 </>
               ) : (
@@ -561,7 +569,20 @@ onRejectVoid,
                 <span className="text-[11px] font-bold uppercase tracking-wider" style={{ color: muted }}>Subtotal</span>
                 <span className="text-sm font-bold" style={{ color: text }}>₱{pricing.subtotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
               </div>
-              {isPwdOrder && (
+              {savedPwd && (
+                <>
+                  <div className="flex justify-between items-center text-red-500">
+                    <span className="text-[11px] font-bold uppercase tracking-wider">
+                      {idTypeLabel(order.seniorPwdType)} discount{pwdItemName ? ` · 1 × ${pwdItemName}` : ""}
+                    </span>
+                    <span className="text-sm font-bold">- {peso2(savedPwd.discountAmount)}</span>
+                  </div>
+                  <p className="text-[11px] m-0" style={{ color: muted }}>
+                    {savedPwd.ruleSummary}{savedPwd.reductionMessage ? `. ${savedPwd.reductionMessage}` : ""}
+                  </p>
+                </>
+              )}
+              {isPwdOrder && !savedPwd && (
                 <>
                   <div className="flex justify-between items-center text-red-500">
                     <span className="text-[11px] font-bold uppercase tracking-wider">VAT Exemption (12%)</span>
@@ -823,7 +844,16 @@ onRejectVoid,
                   <span className="font-bold text-gray-500">Subtotal</span>
                   <span>₱{pricing.subtotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                 </div>
-                {isPwdOrder && (
+                {savedPwd && (
+                  <>
+                    <div className="flex justify-between text-red-600">
+                      <span>{idTypeLabel(order.seniorPwdType)} discount{pwdItemName ? ` (1 × ${pwdItemName})` : ""}</span>
+                      <span>- {peso2(savedPwd.discountAmount)}</span>
+                    </div>
+                    <div className="text-[10px] text-gray-500 text-right">{savedPwd.ruleSummary}</div>
+                  </>
+                )}
+                {isPwdOrder && !savedPwd && (
                   <>
                     <div className="flex justify-between text-red-600">
                       <span>VAT Exemption (12%)</span>

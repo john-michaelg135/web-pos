@@ -8,11 +8,14 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { toast } from "@/lib/toast";
 import { LocationSelects } from "./LocationSelects";
+import { idNumberError, type SeniorPwdIdType } from "./seniorPwdDiscount";
 
 interface PwdFormModalProps {
   show: boolean;
   onClose: () => void;
   onProceed: () => void;
+  idType: SeniorPwdIdType;
+  setIdType: (v: SeniorPwdIdType) => void;
   idNumber: string;
   setIdNumber: (v: string) => void;
   pwdFirstName: string;
@@ -50,6 +53,8 @@ export default function PwdFormModal({
   show,
   onClose,
   onProceed,
+  idType,
+  setIdType,
   idNumber,
   setIdNumber,
   pwdFirstName,
@@ -85,9 +90,8 @@ export default function PwdFormModal({
     let isValid = true;
     const newErrors: Record<string, string> = {};
 
-    const trimmedId = idNumber.trim();
-    if (!trimmedId) { newErrors.idNumber = "Required"; isValid = false; }
-    else if (!/^\d{2}-\d{4}-\d{3}-\d{7}$/.test(trimmedId)) { newErrors.idNumber = "Invalid format"; isValid = false; }
+    const idError = idNumberError(idType, idNumber);
+    if (idError) { newErrors.idNumber = idError; isValid = false; }
 
     const normFirst = toTitleCase(pwdFirstName);
     const normMiddle = toTitleCase(pwdMiddleName);
@@ -120,6 +124,12 @@ export default function PwdFormModal({
   };
 
   const handleIdChange = (val: string) => {
+    if (idType === "Senior") {
+      // OSCA numbers differ by city: keep what is typed, letters, digits and dashes only.
+      setIdNumber(val.replace(/[^0-9A-Za-z-]/g, "").slice(0, 30));
+      if (errors.idNumber) setErrors((prev) => { const { idNumber, ...rest } = prev; return rest; });
+      return;
+    }
     if (val.length < idNumber.length) {
       if (idNumber.endsWith("-") && !val.endsWith("-")) {
         const clean = val.replace(/\D/g, "");
@@ -189,10 +199,32 @@ export default function PwdFormModal({
         <div style={{ padding: 24, overflowY: "auto", flex: 1 }}>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="sm:col-span-2">
+              <Label>ID type <span className="text-destructive">*</span></Label>
+              <div role="radiogroup" aria-label="ID type" className="mt-1 grid grid-cols-2 gap-2">
+                {([["Senior", "Senior Citizen ID"], ["PWD", "PWD ID"]] as const).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={idType === value}
+                    onClick={() => { setIdType(value); setIdNumber(""); }}
+                    className={cn(
+                      "h-9 rounded-lg border text-sm font-semibold transition-colors",
+                      idType === value ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:border-primary/40",
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground mt-1">Check the customer&apos;s physical ID before applying the discount.</p>
+            </div>
+
+            <div className="sm:col-span-2">
               <Label>ID Number <span className="text-destructive">*</span></Label>
               <Input
-                maxLength={20}
-                placeholder="13-7600-000-0000123"
+                maxLength={idType === "PWD" ? 20 : 30}
+                placeholder={idType === "PWD" ? "13-7600-000-0000123" : "OSCA ID number"}
                 value={idNumber}
                 onChange={(e) => handleIdChange(e.target.value)}
                 className={cn(errors.idNumber && "border-destructive")}

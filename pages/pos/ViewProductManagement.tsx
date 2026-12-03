@@ -19,11 +19,12 @@ import { cn } from "@/lib/utils";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 
+import { SeniorPwdDiscountCard } from "@/components/module-pos/SeniorPwdDiscountCard";
 import { Bone, ProductManagementSkeleton } from "@/components/shared/PageSkeleton";
 
 // Products and variations come from IMS (SCMS product sync); POS only sets their selling prices.
 export default function ViewProductManagement() {
-  const { user: authUser, isLoading: authLoading, canRead } = useAuth();
+  const { user: authUser, isLoading: authLoading, canRead, can } = useAuth();
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(true);
 
@@ -252,6 +253,15 @@ export default function ViewProductManagement() {
             onEdit={setEditVariation}
             onHistory={setHistoryVariation}
           />
+
+          {/* Issue #17: discounts sit just below the products */}
+          <section aria-labelledby="discounts-heading" className="space-y-3 pt-4">
+            <div>
+              <h2 id="discounts-heading" className="text-xl font-bold tracking-tight text-foreground">Discounts and tickets</h2>
+              <p className="text-sm text-muted-foreground mt-1">Benefits the registers apply at checkout.</p>
+            </div>
+            <SeniorPwdDiscountCard canEdit={can(POS_MODULES.PRODUCT_MANAGEMENT, "update")} />
+          </section>
         </TabsContent>
 
         {/* Price history */}

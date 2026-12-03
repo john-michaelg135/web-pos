@@ -125,7 +125,7 @@ export const SALES_REPORT_NOTES = [
   "Sales are recognised on the date the order was placed and include orders marked Completed, including ones later refunded. Pending, cancelled and voided orders are excluded.",
   "Sales returns are recognised on the date the refund was approved, when the refund became certain. A refund approved in this period for a sale made in an earlier period is shown on its own line under returns.",
   "Refund requests still waiting for a manager's decision are not deducted from sales, since they may be rejected; they are disclosed under Refund requests pending. A rejected request never changes sales, so the figures of a period already reported never change.",
-  "Senior Citizen / PWD discounts are the 20% discount and the 12% VAT exemption given at checkout, shown against the regular selling price.",
+  "Senior Citizen / PWD discounts are what the configured Senior/PWD rule took off one item per sale (older sales: the 20% discount and 12% VAT exemption), shown against the regular selling price.",
   "Misc. sales are downpayments kept when a client cancelled an institutional order (non-refundable), on the date it was cancelled. In the branch, channel, payment and daily tables they are included in gross sales.",
   "System losses are stock that can no longer be sold, valued at the selling price: stock a manager wrote off (expired, damaged, mishandled or spoiled) on the date recorded; refunded goods that were unsellable, on the date the refund was approved; and units reported damaged when a delivery was received. They are not sales or returns, so net sales are shown before them; net sales after system losses deducts them.",
   `${COMPANY_NAME} is not VAT-registered; no output VAT is included in these amounts.`,

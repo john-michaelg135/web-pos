@@ -1,3 +1,5 @@
+import type { SeniorPwdOrderDiscount } from "./seniorPwdDiscount";
+
 export type OrderStatus =
   | "pending"
   | "awaiting_stock"
@@ -44,6 +46,8 @@ export type Order = {
     refundedQuantity?: number;
     /** Units in a refund request awaiting a manager. */
     pendingRefundQuantity?: number;
+    /** Senior/PWD reduction on one unit of this line (issue #17); price stays the shelf price. */
+    seniorPwdDiscount?: number | null;
   }[];
   total: number;
   status: OrderStatus;
@@ -71,6 +75,9 @@ export type Order = {
   seniorPwdCity?: string;
   seniorPwdProvince?: string;
   seniorPwdZipCode?: string;
+  /** Issue #17: "Senior" or "PWD", and the discount saved with the sale. Absent on older (20%) orders. */
+  seniorPwdType?: string | null;
+  seniorPwdDiscount?: SeniorPwdOrderDiscount | null;
   statusHistory?: OrderStatusHistory[];
   /** ISO timestamp the order was placed (`date` is display-only). */
   createdAt?: string;
