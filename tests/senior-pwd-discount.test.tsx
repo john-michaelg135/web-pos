@@ -17,14 +17,17 @@ describe("Senior/PWD rule (CRMS port)", () => {
   it("parses and describes valid rules like CRMS", () => {
     const five = parseDiscount({ kind: "percent", amount: "5", limit: "125", per: "week" });
     expect(five.ok && describeDiscount(five.discount)).toBe("5% off, up to ₱125 per week");
-    const fixed = parseDiscount({ kind: "pesos", amount: "₱30", limit: "1,500.50", per: "month" });
-    expect(fixed.ok && describeDiscount(fixed.discount)).toBe("₱30 off, up to ₱1,500.50 per month");
+    const fixed = parseDiscount({ kind: "pesos", amount: "₱30", limit: "1,500", per: "month" });
+    expect(fixed.ok && describeDiscount(fixed.discount)).toBe("₱30 off, up to ₱1,500 per month");
   });
 
   it("refuses precision, range and a fixed discount over the limit", () => {
     expect(parseDiscount({ kind: "percent", amount: "5.123", limit: "125", per: "week" })).toEqual({ ok: false, reason: "Enter the discount as a percentage such as 5 or 7.5." });
     expect(parseDiscount({ kind: "percent", amount: "101", limit: "125", per: "week" })).toEqual({ ok: false, reason: "A percentage discount can be at most 100%." });
     expect(parseDiscount({ kind: "pesos", amount: "200", limit: "125", per: "week" })).toEqual({ ok: false, reason: "A discount of ₱200 is over the limit of ₱125 per week." });
+    // Whole pesos only, so cash sales never leave centavos in the money audit.
+    expect(parseDiscount({ kind: "pesos", amount: "12.50", limit: "125", per: "week" })).toEqual({ ok: false, reason: "Enter the discount in whole pesos such as 30." });
+    expect(parseDiscount({ kind: "percent", amount: "5", limit: "125.50", per: "week" })).toEqual({ ok: false, reason: "Enter the limit in whole pesos such as 1500." });
   });
 
   it("checks both ID types with the storefront's rule and masks them for receipts", () => {
