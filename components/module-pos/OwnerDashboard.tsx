@@ -2,12 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import {
-  ArrowDownRight,
-  ArrowUpRight,
-  Info,
-  RefreshCw,
-} from "lucide-react";
+import { CheckCircle2, Info, RefreshCw } from "lucide-react";
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
 import { OwnerDashboardBodySkeleton } from "@/components/shared/PageSkeleton";
 import { Input } from "@/components/ui/input";
@@ -30,7 +25,12 @@ interface OwnerDashboard {
   dateTo: string;
   /** Null for "All dates", which has no earlier period to compare with. */
   previousDateFrom: string | null;
+  /** The last date the figures are compared through (Nov 4 for Dec 1–31 viewed on Dec 4). */
   previousDateTo: string | null;
+  /** The whole earlier period, drawn on the chart (Nov 30 for Dec 1–31). */
+  previousPeriodTo: string | null;
+  /** The period runs past now: the figures are so far. */
+  isInProgress: boolean;
   granularity: Granularity;
   generatedAt: string;
   /** Gross sales − discounts − returns: the same figure as the Sales Report. */
@@ -44,6 +44,8 @@ interface OwnerDashboard {
   keptChange: number;
   /** Money received: successful payments and kept change, minus approved refunds. */
   collections: Kpi;
+  /** payments + keptChange − refunds = collections.current */
+  collectionsBreakdown: { payments: number; keptChange: number; refunds: number };
   /** Refund requests waiting for a manager at the end of the period. Never deducted from sales. */
   refundsPending: { amount: number; count: number; asOf: string };
   transactions: Kpi;
@@ -54,7 +56,7 @@ interface OwnerDashboard {
   stockLosses: Kpi;
   unitsLost: number;
   /** Collections over the period. */
-  trend: { label: string; collections: number; previousCollections: number; isFuture: boolean }[];
+  trend: { label: string; previousLabel: string | null; collections: number; previousCollections: number; isFuture: boolean }[];
   salesByBranch: { locationId: number; name: string; netSales: number; otherIncome: number; collections: number; refundsPending: number; transactions: number }[];
   topProducts: { productName: string; variationName: string; unitsSold: number; netSales: number }[];
   salesByChannel: { channel: string; netSales: number; otherIncome: number; collections: number; transactions: number }[];
@@ -153,42 +155,56 @@ function Panel({ title, subtitle, action, children, className }: {
   );
 }
 
-/** Whether a rise is good for the business (sales) or bad (losses). */
-type GoodWhen = "up" | "down";
+/** Whether a rise is good for the business (sales), bad (losses), or neither (other income). */
+type GoodWhen = "up" | "down" | "neutral";
 
-function Change({ kpi, compareTo, goodWhen = "up" }: { kpi: Kpi; compareTo: string | null; goodWhen?: GoodWhen }) {
-  if (!compareTo) {
-    return <p className="text-xs text-muted-foreground m-0">All recorded sales</p>;
-  }
-  if (kpi.previous === 0) {
+/**
+ * Below these the earlier figure is too small for a percentage to mean anything (one ₱12,500
+ * deposit against ₱300 is "+4067%"), so the line names the earlier figure instead. The same rule
+ * applies to every card.
+ */
+const MIN_BASE = { money: 100, count: 5 } as const;
+const MAX_PERCENT = 999;
+
+function Change({ kpi, compareTo, goodWhen = "up", kind = "money" }: {
+  kpi: Kpi;
+  compareTo: string | null;
+  goodWhen?: GoodWhen;
+  kind?: "money" | "count";
+}) {
+  const line = "text-xs text-muted-foreground m-0";
+  if (!compareTo) return <p className={line}>All recorded sales</p>;
+  const { current, previous } = kpi;
+  if (previous === 0) {
     return (
-      <p className="text-xs text-muted-foreground m-0">
-        {kpi.current === 0 ? `No change vs ${compareTo}` : `No figures for ${compareTo} to compare with`}
+      <p className={line}>
+        {current === 0 ? `None in this period or ${compareTo}` : `New: nothing in ${compareTo} to compare with`}
       </p>
     );
   }
-  const change = ((kpi.current - kpi.previous) / Math.abs(kpi.previous)) * 100;
-  if (Math.abs(change) < 0.5) {
-    return <p className="text-xs text-muted-foreground m-0">No change vs {compareTo}</p>;
-  }
-  const up = change > 0;
-  const good = up === (goodWhen === "up");
-  const Icon = up ? ArrowUpRight : ArrowDownRight;
+  const change = ((current - previous) / Math.abs(previous)) * 100;
+  if (Math.abs(change) < 0.5) return <p className={line}>No change vs {compareTo}</p>;
+  const up = current > previous;
+  const color =
+    goodWhen === "neutral" ? "var(--foreground)"
+    : up === (goodWhen === "up") ? "var(--metric-positive)"
+    : "var(--metric-negative)";
+  const smallBase = Math.abs(previous) < MIN_BASE[kind] || Math.abs(change) > MAX_PERCENT;
+  const earlier = kind === "money" ? peso(previous) : count(previous);
   return (
-    <p className="text-xs text-muted-foreground m-0 flex items-center gap-1 flex-wrap">
-      <span
-        className="inline-flex items-center gap-0.5 font-semibold"
-        style={{ color: good ? "var(--metric-positive)" : "var(--metric-negative)" }}
-      >
-        <Icon className="h-3.5 w-3.5" aria-hidden />
-        {Math.abs(change).toFixed(Math.abs(change) < 10 ? 1 : 0)}%
+    <p className={cn(line, "flex items-center gap-1 flex-wrap")}>
+      {/* The glyph and the sign carry the direction, so it never rests on colour alone. */}
+      <span className="inline-flex items-center gap-1 font-semibold" style={{ color }}>
+        <span aria-hidden>{up ? "▲" : "▼"}</span>
+        {smallBase
+          ? `${up ? "Up" : "Down"} from ${earlier}`
+          : `${up ? "+" : "−"}${Math.abs(change).toFixed(Math.abs(change) < 10 ? 1 : 0)}%`}
       </span>
-      vs {compareTo}
+      {smallBase ? `in ${compareTo}` : `vs ${compareTo}`}
     </p>
   );
 }
 
-/** Headline figure: the two money totals the owner reads first. */
 /** "i" next to a card's label; hovering or focusing it shows the explanation. */
 function InfoTip({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -197,8 +213,9 @@ function InfoTip({ label, children }: { label: string; children: ReactNode }) {
         <TooltipTrigger asChild>
           <button
             type="button"
-            aria-label={`About ${label}`}
-            className="inline-flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label={`What is ${label.toLowerCase()}?`}
+            // A 16px icon with a 44px hit area around it, so it is easy to tap without moving the layout.
+            className="relative inline-flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring after:absolute after:-inset-3.5 after:content-['']"
           >
             <Info className="h-3.5 w-3.5" aria-hidden />
           </button>
@@ -216,94 +233,92 @@ function InfoTip({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function PrimaryKpiCard({ label, basis, value, kpi, compareTo, hint, note, info }: {
-  label: string;
-  /** Short line saying how the figure is counted, e.g. "Cash basis". */
-  basis: string;
-  value: number;
-  kpi: Kpi;
-  compareTo: string | null;
-  hint: string;
-  /** Extra line under the figure, e.g. why it is negative. */
-  note?: string;
-  /** Longer explanation behind an "i" next to the label (replaces the hover hint). */
-  info?: ReactNode;
-}) {
-  const negative = value < 0;
-  return (
-    <div className="relative rounded-2xl border border-border bg-card p-5 sm:p-6 flex flex-col gap-2 min-w-0 overflow-hidden" title={info ? undefined : hint}>
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0 inline-flex items-center gap-1.5">
-          {label}
-          {info && <InfoTip label={label}>{info}</InfoTip>}
-        </p>
-        <p className="text-[11px] text-muted-foreground m-0 truncate">{basis}</p>
-      </div>
-      <p
-        className={cn(
-          "text-3xl sm:text-4xl font-bold m-0 tabular-nums truncate",
-          negative ? "text-metric-negative" : "text-foreground"
-        )}
-      >
-        {peso(value)}
-      </p>
-      {note && <p className="text-xs text-muted-foreground m-0">{note}</p>}
-      <Change kpi={kpi} compareTo={compareTo} />
-    </div>
-  );
-}
-
-/** Needs-attention figure beside the headline totals. */
-function RefundsPendingCard({ owed }: { owed: { amount: number; count: number } }) {
-  const none = owed.count === 0;
-  return (
-    <div
-      className={cn(
-        "h-full rounded-2xl border p-5 sm:p-6 flex flex-col gap-2 min-w-0",
-        none ? "border-border bg-card" : "border-amber-300 bg-amber-50/60 dark:border-amber-700 dark:bg-amber-950/20"
-      )}
-      title="Refunds customers have asked for that a manager hasn't approved or rejected yet. Not deducted from net sales until approved."
-    >
-      <div className="flex items-baseline justify-between gap-3">
-        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0">Refunds pending</p>
-        <p className="text-[11px] text-muted-foreground m-0 truncate">Not yet deducted</p>
-      </div>
-      <p className="text-2xl sm:text-[28px] font-bold text-foreground m-0 tabular-nums truncate">{peso(owed.amount)}</p>
-      <p className={cn("text-xs m-0", none ? "text-muted-foreground" : "text-amber-800 dark:text-amber-300 font-medium")}>
-        {none
-          ? "No refund requests waiting"
-          : `${count(owed.count)} ${owed.count === 1 ? "request" : "requests"} waiting for a manager's decision`}
-      </p>
-    </div>
-  );
-}
-
-/** Column layout shared by the headline row and the supporting row, so their edges line up. */
+/** Column layout shared by the three card rows, so their edges line up. */
 const KPI_GRID = "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[1fr_1fr_0.8fr] gap-4";
 
-/** Supporting figures: smaller cards in the same columns as the headline row. */
-function SecondaryStats({ items, compareTo, grid = KPI_GRID }: {
-  items: { label: string; value: string; kpi: Kpi; hint: string; note?: string; goodWhen?: GoodWhen }[];
-  compareTo: string | null;
-  grid?: string;
+/**
+ * Every figure card has the same anatomy: label (with its "i"), value, definition line (the formula,
+ * with the figures that make the value), comparison line.
+ */
+function KpiCard({ label, value, definition, info, comparison, size = "secondary", tone, className }: {
+  label: string;
+  value: string;
+  definition: ReactNode;
+  /** Longer explanation behind the "i" next to the label. */
+  info: ReactNode;
+  comparison: ReactNode;
+  size?: "primary" | "secondary";
+  tone?: "negative" | "calm";
+  className?: string;
 }) {
+  const primary = size === "primary";
   return (
-    <div className={grid}>
-      {items.map((item, i) => (
-        <div
-          key={item.label}
-          className={cn(
-            "rounded-2xl border border-border bg-card px-5 py-4 sm:px-6 flex flex-col gap-1 min-w-0",
-            grid === KPI_GRID && i === items.length - 1 && "md:col-span-2 xl:col-span-1"
-          )}
-          title={item.hint}
-        >
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground m-0">{item.label}</p>
-          <p className="text-xl font-bold text-foreground m-0 tabular-nums truncate">{item.value}</p>
-          {item.note && <p className="text-xs text-muted-foreground m-0">{item.note}</p>}
-          <Change kpi={item.kpi} compareTo={compareTo} goodWhen={item.goodWhen} />
-        </div>
-      ))}
+    <div className={cn("rounded-2xl border border-border bg-card flex flex-col gap-1.5 min-w-0", primary ? "p-5 sm:p-6" : "px-5 py-4 sm:px-6", className)}>
+      <p className={cn("font-semibold uppercase tracking-wider text-muted-foreground m-0 inline-flex items-center gap-1.5", primary ? "text-xs" : "text-[11px]")}>
+        {label}
+        <InfoTip label={label}>{info}</InfoTip>
+      </p>
+      <p
+        className={cn(
+          "font-bold m-0 tabular-nums truncate",
+          tone === "calm" ? "text-2xl" : primary ? "text-3xl sm:text-4xl" : "text-xl",
+          tone === "negative" ? "text-metric-negative" : tone === "calm" ? "text-muted-foreground" : "text-foreground"
+        )}
+        title={value}
+      >
+        {value}
+      </p>
+      <p className="text-xs text-muted-foreground m-0">{definition}</p>
+      {comparison}
+    </div>
+  );
+}
+
+/** "₱3,000.00 payments + ₱1.00 kept change − ₱0.00 refunds": the parts that add up to collections. */
+function collectionsFormula(parts: OwnerDashboard["collectionsBreakdown"]) {
+  return [
+    `${peso(parts.payments)} payments`,
+    ...(parts.keptChange ? [`+ ${peso(parts.keptChange)} kept change`] : []),
+    `− ${peso(parts.refunds)} refunds`,
+  ].join(" ");
+}
+
+/**
+ * Net sales + other income and collections side by side, with the difference named. They measure
+ * different things (earned vs. received), so a gap is expected; it is shown, never left to the reader.
+ */
+function TotalsBridge({ data }: { data: OwnerDashboard }) {
+  const earned = data.netSales.current + data.otherIncome.current;
+  const gap = data.collections.current - earned;
+  const matches = Math.abs(gap) < 0.005;
+  return (
+    <div className="rounded-2xl border border-border bg-muted/30 px-5 py-3 sm:px-6 text-xs text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span className="font-semibold text-foreground">How the totals connect:</span>
+      <span>
+        net sales {peso(data.netSales.current)} + other income {peso(data.otherIncome.current)} ={" "}
+        <span className="font-semibold text-foreground tabular-nums">{peso(earned)}</span> earned
+      </span>
+      <span aria-hidden>·</span>
+      <span>
+        collections <span className="font-semibold text-foreground tabular-nums">{peso(data.collections.current)}</span> received
+      </span>
+      <span aria-hidden>·</span>
+      <span>
+        {matches ? "they match" : (
+          <>
+            timing difference{" "}
+            <span className="font-semibold text-foreground tabular-nums">{gap < 0 ? `−${peso(-gap)}` : `+${peso(gap)}`}</span>
+          </>
+        )}
+      </span>
+      <InfoTip label="the timing difference">
+        <span className="font-semibold text-foreground">Earned</span> counts a sale on the day it is completed, and a forfeited
+        deposit on the day the order is cancelled. <span className="font-semibold text-foreground">Received</span> counts money on
+        the day it comes in or goes back out. They differ when money and completion fall in different periods: a downpayment
+        or payment received for an order not completed yet, a sale completed now that was paid earlier, or a deposit received
+        before it was forfeited. Refunds, discounts and kept change fall on the same dates in both, so they never cause a
+        difference.
+      </InfoTip>
     </div>
   );
 }
@@ -311,7 +326,7 @@ function SecondaryStats({ items, compareTo, grid = KPI_GRID }: {
 /** On/off switch for showing the previous period on the chart. */
 function PreviousToggle({ checked, onChange }: { checked: boolean; onChange: (next: boolean) => void }) {
   return (
-    <label className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground cursor-pointer select-none shrink-0">
+    <label className="inline-flex min-h-11 items-center gap-2 px-1 text-xs font-medium text-muted-foreground cursor-pointer select-none shrink-0">
       Show previous period
       <button
         type="button"
@@ -335,22 +350,47 @@ function PreviousToggle({ checked, onChange }: { checked: boolean; onChange: (ne
   );
 }
 
-function SalesTrend({ data, compareTo }: { data: OwnerDashboard["trend"]; compareTo: string | null }) {
+/** Gridline step: 1, 2, 2.5 or 5 × a power of ten, so four steps always reach the data. */
+function niceStep(raw: number) {
+  if (raw <= 0) return 100;
+  const power = Math.pow(10, Math.floor(Math.log10(raw)));
+  return [1, 2, 2.5, 5, 10].find((m) => m * power >= raw)! * power;
+}
+
+function SalesTrend({ data, current, previous }: {
+  data: OwnerDashboard["trend"];
+  /** This period's dates, for the legend. */
+  current: string;
+  /** The previous period's dates, or null when it is hidden or there is none. */
+  previous: string | null;
+}) {
   const [hover, setHover] = useState<number | null>(null);
+  const [fitCurrent, setFitCurrent] = useState(false);
   const width = 1000;
   const height = 240;
+  const showPrevious = previous != null;
 
-  const values = data.flatMap((p) => [p.isFuture ? 0 : p.collections, compareTo ? p.previousCollections : 0]);
-  const rawMax = Math.max(0, ...values);
-  const rawMin = Math.min(0, ...values);
-  // Round the top of the scale to a tidy number so the gridlines read cleanly.
-  const step = rawMax <= 0 ? 100 : Math.pow(10, Math.floor(Math.log10(rawMax)));
-  const max = rawMax <= 0 ? 400 : Math.ceil(rawMax / step) * step;
-  const min = rawMin < 0 ? -Math.ceil(-rawMin / step) * step : 0;
+  // The current line stops at now; later slots haven't happened.
+  const currentValues = data.filter((p) => !p.isFuture).map((p) => p.collections);
+  const previousValues = showPrevious ? data.map((p) => p.previousCollections) : [];
+  const currentMax = Math.max(0, ...currentValues);
+  const previousMax = Math.max(0, ...previousValues);
+  // One big day in the previous period can flatten this period to a line along the bottom.
+  const outlier = showPrevious && currentMax > 0 && previousMax > currentMax * 3;
+  const scaleToCurrent = outlier && fitCurrent;
+  const scaled = scaleToCurrent ? currentValues : [...currentValues, ...previousValues];
+  const rawMax = Math.max(0, ...scaled);
+  const rawMin = Math.min(0, ...scaled);
+  const step = niceStep((rawMax - rawMin) / 4);
+  const max = rawMax <= 0 && rawMin >= 0 ? step * 4 : Math.ceil(rawMax / step) * step;
+  const min = Math.floor(rawMin / step) * step;
   const span = max - min || 1;
+  const ticks: number[] = [];
+  for (let v = max; v >= min - step / 2; v -= step) ticks.push(v);
 
   const x = (i: number) => (data.length <= 1 ? width / 2 : (i / (data.length - 1)) * width);
-  const y = (v: number) => height - ((v - min) / span) * height;
+  // Every point stays inside the plot; anything past the scale is pinned to the top and marked.
+  const y = (v: number) => height - ((Math.min(max, Math.max(min, v)) - min) / span) * height;
 
   const pastPoints = data.map((p, i) => ({ ...p, i })).filter((p) => !p.isFuture);
   const currentLine = pastPoints.map((p) => `${x(p.i)},${y(p.collections)}`).join(" ");
@@ -358,44 +398,57 @@ function SalesTrend({ data, compareTo }: { data: OwnerDashboard["trend"]; compar
   const area = pastPoints.length
     ? `M${x(pastPoints[0].i)},${y(0)} L${currentLine.replaceAll(" ", " L")} L${x(pastPoints[pastPoints.length - 1].i)},${y(0)} Z`
     : "";
+  const offScale = showPrevious ? data.map((p, i) => ({ ...p, i })).filter((p) => p.previousCollections > max) : [];
 
   // About eight axis labels whatever the length (24 hours, a month of days, a year of months).
   const labelEvery = Math.max(1, Math.ceil(data.length / 8));
-  const gridValues = [max, max - span / 4, max - span / 2, max - (span * 3) / 4, min];
   const hovered = hover != null ? data[hover] : null;
+  const total = currentValues.reduce((sum, v) => sum + v, 0);
+  // The end labels sit inside the plot so they never push the page wider.
+  const anchor = (i: number) => (i === 0 ? "translate-x-0" : i === data.length - 1 ? "-translate-x-full" : "-translate-x-1/2");
 
   return (
-    <div>
-      <div className="flex items-center gap-4 text-xs text-muted-foreground mb-3">
+    <div role="img" aria-label={`Collections, ${current}: ${peso(total)} in all${showPrevious ? `, drawn against ${previous}` : ""}.`}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground mb-3">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-0.5 w-4 rounded-full" style={{ background: "var(--primary)" }} /> This period
+          <span className="h-0.5 w-4 rounded-full" style={{ background: "var(--primary)" }} /> This period · {current}
         </span>
-        {compareTo && (
+        {showPrevious && (
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-0 w-4 border-t-2 border-dashed border-muted-foreground/50" /> {compareTo.charAt(0).toUpperCase() + compareTo.slice(1)}
+            <span className="h-0 w-4 border-t-2 border-dashed border-muted-foreground" /> Previous · {previous}
           </span>
+        )}
+        {outlier && (
+          <button
+            type="button"
+            aria-pressed={fitCurrent}
+            onClick={() => setFitCurrent((v) => !v)}
+            className="ml-auto inline-flex min-h-11 items-center rounded-lg border border-border px-3 font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {fitCurrent ? "Fit both periods" : "Fit to this period"}
+          </button>
         )}
       </div>
       <div className="flex gap-2">
         {/* Y axis */}
-        <div className="relative h-60 w-12 shrink-0 text-[10px] text-muted-foreground tabular-nums">
-          {gridValues.map((v, i) => (
-            <span key={i} className="absolute right-0 -translate-y-1/2" style={{ top: `${(i / 4) * 100}%` }}>
+        <div className="relative h-60 w-12 shrink-0 text-[10px] text-muted-foreground tabular-nums" aria-hidden>
+          {ticks.map((v) => (
+            <span key={v} className="absolute right-0 -translate-y-1/2" style={{ top: `${(y(v) / height) * 100}%` }}>
               {pesoShort(v)}
             </span>
           ))}
         </div>
         <div className="relative h-60 flex-1 min-w-0">
-          {gridValues.map((_, i) => (
-            <div key={i} className="absolute inset-x-0 border-t border-dashed border-border" style={{ top: `${(i / 4) * 100}%` }} />
+          {ticks.map((v) => (
+            <div key={v} className="absolute inset-x-0 border-t border-dashed border-border" style={{ top: `${(y(v) / height) * 100}%` }} />
           ))}
-          <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible" aria-hidden>
-            {compareTo && (
+          <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden>
+            {showPrevious && (
               <polyline
                 points={previousLine}
                 fill="none"
                 stroke="var(--muted-foreground)"
-                strokeOpacity={0.45}
+                strokeOpacity={0.7}
                 strokeWidth={1.5}
                 strokeDasharray="5 5"
                 vectorEffect="non-scaling-stroke"
@@ -415,6 +468,17 @@ function SalesTrend({ data, compareTo }: { data: OwnerDashboard["trend"]; compar
               <line x1={x(hover)} x2={x(hover)} y1={0} y2={height} stroke="var(--border)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
             )}
           </svg>
+          {/* Previous-period points past the scale: pinned to the top edge and marked with their value. */}
+          {offScale.map((p) => (
+            <span
+              key={p.label}
+              className="absolute top-1 -translate-x-1/2 rounded bg-card/90 px-1 text-[10px] font-semibold text-muted-foreground whitespace-nowrap pointer-events-none"
+              style={{ left: `${(x(p.i) / width) * 100}%` }}
+              title={`${p.previousLabel ?? p.label}: ${peso(p.previousCollections)} (off scale)`}
+            >
+              ▲ {pesoShort(p.previousCollections)}
+            </span>
+          ))}
           {hovered && !hovered.isFuture && hover != null && (
             <span
               className="absolute h-2.5 w-2.5 rounded-full border-2 border-card -translate-x-1/2 -translate-y-1/2 pointer-events-none"
@@ -435,23 +499,29 @@ function SalesTrend({ data, compareTo }: { data: OwnerDashboard["trend"]; compar
                 transform: `translateX(${hover > data.length / 2 ? "calc(-100% - 8px)" : "8px"})`,
               }}
             >
-              <p className="font-semibold text-foreground m-0 mb-1">{hovered.label}</p>
-              <p className="m-0 text-foreground tabular-nums">{hovered.isFuture ? "Not yet" : peso(hovered.collections)}</p>
-              {compareTo && <p className="m-0 text-muted-foreground tabular-nums">{peso(hovered.previousCollections)} {compareTo}</p>}
+              <p className="m-0 text-foreground tabular-nums">
+                <span className="font-semibold">{hovered.label}</span> · {hovered.isFuture ? "not yet" : peso(hovered.collections)}
+              </p>
+              {showPrevious && (
+                <p className="m-0 text-muted-foreground tabular-nums">
+                  <span className="font-semibold">{hovered.previousLabel ?? "Previous"}</span> · {peso(hovered.previousCollections)}
+                </p>
+              )}
             </div>
           )}
         </div>
       </div>
-      {/* X axis */}
-      <div className="relative h-5 ml-14 mt-2 text-[10px] text-muted-foreground">
+      {/* X axis: this period's dates, and under them the matching dates of the previous period. */}
+      <div className={cn("relative ml-14 mt-2 text-[10px] text-muted-foreground", showPrevious ? "h-8" : "h-5")} aria-hidden>
         {data.map((p, i) =>
           i % labelEvery === 0 || i === data.length - 1 ? (
             <span
               key={p.label}
-              className="absolute -translate-x-1/2 whitespace-nowrap"
+              className={cn("absolute whitespace-nowrap flex flex-col", anchor(i), i === data.length - 1 ? "items-end" : i === 0 ? "items-start" : "items-center")}
               style={{ left: `${(x(i) / width) * 100}%` }}
             >
-              {p.label}
+              <span>{p.label}</span>
+              {showPrevious && p.previousLabel && <span className="opacity-80">{p.previousLabel}</span>}
             </span>
           ) : null,
         )}
@@ -617,6 +687,12 @@ export default function OwnerDashboard() {
     preset === "custom" && data
       ? formatRange(data.dateFrom, data.dateTo)
       : DASHBOARD_PERIOD_OPTIONS.find((p) => p.value === preset)!.label;
+  // One line of what the period holds so far, under the greeting: "Dec 1 – Dec 4 so far: 11 transactions, ₱3,138.00 net sales".
+  const summary = data
+    ? `${data.isInProgress && data.dateTo > today ? `${formatRange(data.dateFrom, today)} so far` : periodLabel}: ${count(data.transactions.current)} ${
+        data.transactions.current === 1 ? "transaction" : "transactions"
+      }, ${peso(data.netSales.current)} net sales`
+    : null;
   // For a single day the comparison is the day before, so say so.
   const compareLabel =
     compareTo && data && data.dateFrom === data.dateTo
@@ -629,16 +705,23 @@ export default function OwnerDashboard() {
     [data],
   );
   const channelTotal = useMemo(() => channels.reduce((sum, c) => sum + Math.max(0, c.netSales), 0), [channels]);
-  const branchMax = useMemo(
-    () => (data ? Math.max(0, ...data.salesByBranch.map((b) => b.netSales)) : 0),
-    [data],
-  );
+  // A breakdown of one value is not a breakdown: with a single selling channel the panel says so in words.
+  const sellingChannels = useMemo(() => channels.filter((c) => c.netSales > 0), [channels]);
+  // Branches with no sales get one muted line instead of a full row each.
+  const [activeBranches, idleBranches] = useMemo(() => {
+    const all = data?.salesByBranch ?? [];
+    const idle = (b: OwnerDashboard["salesByBranch"][number]) => b.netSales === 0 && b.transactions === 0;
+    return [all.filter((b) => !idle(b)), all.filter(idle)];
+  }, [data]);
+  const branchMax = useMemo(() => Math.max(0, ...activeBranches.map((b) => b.netSales)), [activeBranches]);
 
   // The route guard already sends everyone else elsewhere; this keeps the page empty if they slip through.
   if (!isOwner) return null;
 
   return (
-    <div className="flex flex-col gap-6">
+    // Secondary text is a shade darker here than the app default (#737373, 4.7:1), so the dashboard's
+    // small labels stay well above 4.5:1 on white and on the tinted strip (#5e5e5e, about 6.4:1).
+    <div className="flex flex-col gap-6 min-w-0 [--muted-foreground:oklch(0.48_0_0)] dark:[--muted-foreground:oklch(0.708_0_0)]">
       {/* Greeting + controls */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div className="min-w-0">
@@ -647,7 +730,7 @@ export default function OwnerDashboard() {
           </h1>
           <p className="text-sm text-muted-foreground mt-1 m-0">
             {new Date().toLocaleDateString("en-PH", { weekday: "long", month: "long", day: "numeric", year: "numeric" })}
-            {" · "}Here&apos;s how the business is doing.
+            {data && summary && <>{" · "}{summary}</>}
           </p>
         </div>
         <div className="flex flex-col sm:flex-row sm:items-center gap-3">
@@ -661,7 +744,7 @@ export default function OwnerDashboard() {
                 value={dateFrom}
                 onChange={(e) => chooseDate("from", e.target.value)}
                 onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}
-                className="w-full sm:w-[150px] cursor-pointer"
+                className="h-11 w-full sm:w-[150px] cursor-pointer"
               />
               <span className="text-muted-foreground text-sm">to</span>
               <Input
@@ -671,7 +754,7 @@ export default function OwnerDashboard() {
                 value={dateTo}
                 onChange={(e) => chooseDate("to", e.target.value)}
                 onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}
-                className="w-full sm:w-[150px] cursor-pointer"
+                className="h-11 w-full sm:w-[150px] cursor-pointer"
               />
             </div>
           )}
@@ -693,8 +776,8 @@ export default function OwnerDashboard() {
             type="button"
             onClick={refresh}
             disabled={isLoading}
-            className="inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-60"
-            aria-label="Refresh"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-60"
+            aria-label="Refresh the dashboard"
           >
             <RefreshCw className={cn("h-4 w-4", isLoading && "animate-spin")} />
             <span className="sm:hidden">Refresh</span>
@@ -721,69 +804,106 @@ export default function OwnerDashboard() {
         <div className={cn("flex flex-col gap-6 transition-opacity", isLoading && "opacity-60")}>
           {/* Headline numbers */}
           <div className={KPI_GRID}>
-            <PrimaryKpiCard
+            <KpiCard
+              size="primary"
               label="Net sales"
-              basis="Same as the Sales Report"
-              value={data.netSales.current}
-              kpi={data.netSales}
-              compareTo={compareLabel}
-              hint="Gross sales less discounts and approved returns"
-              note={`${peso(data.grossSales)} gross − ${peso(data.discounts)} discounts − ${peso(data.returns)} returns`}
+              value={peso(data.netSales.current)}
+              tone={data.netSales.current < 0 ? "negative" : undefined}
+              definition={`${peso(data.grossSales)} gross − ${peso(data.discounts)} discounts − ${peso(data.returns)} returns`}
+              comparison={<Change kpi={data.netSales} compareTo={compareLabel} />}
               info={
                 <>
                   <span className="font-semibold text-foreground">Net sales</span> is the{" "}
                   <Link href="/manager/reports" className="font-semibold text-primary underline-offset-2 hover:underline">Sales Report</Link>&apos;s
-                  figure: gross sales of orders completed in the period, less Senior/PWD discounts, less refunds approved in the period.{" "}
-                  <span className="font-semibold text-foreground">Collections</span> is money received: payments on the day they are received,
-                  including downpayments and change customers let the store keep, minus refunds on the day they are approved.{" "}
-                  <span className="font-semibold text-foreground">Refunds pending</span> are requests still waiting for a manager; they are
-                  not deducted until approved. The two totals differ when downpayments or paid orders are not yet completed, or a refund
-                  approved now is for a sale from an earlier period.
+                  figure: gross sales of orders completed in the period, less Senior/PWD discounts, less refunds approved in the period.
+                  Refunds still waiting for a manager are not deducted until approved.
                 </>
               }
             />
-            <PrimaryKpiCard
+            <KpiCard
+              size="primary"
               label="Collections"
-              basis="Money received"
-              value={data.collections.current}
-              kpi={data.collections}
-              compareTo={compareLabel}
-              hint="Payments received from customers and change they let the store keep, minus approved refunds"
-              note={data.collections.current < 0 ? "Refunds approved were more than the payments received" : undefined}
+              value={peso(data.collections.current)}
+              tone={data.collections.current < 0 ? "negative" : undefined}
+              definition={collectionsFormula(data.collectionsBreakdown)}
+              comparison={<Change kpi={data.collections} compareTo={compareLabel} />}
+              info={
+                <>
+                  <span className="font-semibold text-foreground">Collections</span> is money received: payments on the day they are
+                  received (including downpayments), plus change customers let the store keep, minus refunds on the day they are
+                  approved. It can be negative when refunds approved were more than the payments received.
+                </>
+              }
             />
-            <div className="md:col-span-2 xl:col-span-1 min-w-0 flex flex-col">
-              <RefundsPendingCard owed={data.refundsPending} />
-            </div>
+            <KpiCard
+              size="primary"
+              label="Refunds pending"
+              className={cn(
+                "md:col-span-2 xl:col-span-1",
+                data.refundsPending.count > 0 && "border-amber-300 bg-amber-50/60 dark:border-amber-700 dark:bg-amber-950/20"
+              )}
+              value={peso(data.refundsPending.amount)}
+              tone={data.refundsPending.count === 0 ? "calm" : undefined}
+              definition={
+                data.refundsPending.count === 0 ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--metric-positive)" }} aria-hidden />
+                    All clear: no refund requests waiting
+                  </span>
+                ) : (
+                  `${count(data.refundsPending.count)} ${data.refundsPending.count === 1 ? "request" : "requests"} waiting for a manager's decision`
+                )
+              }
+              comparison={<p className="text-xs text-muted-foreground m-0">Not deducted from net sales until approved</p>}
+              info="Refunds customers have asked for that a manager hasn't approved or rejected yet, as of the end of the period (or now). They are deducted from net sales only once approved."
+            />
           </div>
-          <SecondaryStats
-            compareTo={compareLabel}
-            items={[
-              { label: "Transactions", value: count(data.transactions.current), kpi: data.transactions, hint: "Sales completed in the period" },
-              { label: "Average sale value", value: peso(data.averageSaleValue.current), kpi: data.averageSaleValue, hint: "Gross sales less discounts, per transaction" },
-              { label: "Units sold", value: count(data.unitsSold.current), kpi: data.unitsSold, hint: "Units in sales completed in the period" },
-            ]}
-          />
-          <SecondaryStats
-            compareTo={compareLabel}
-            grid="grid grid-cols-1 md:grid-cols-2 gap-4"
-            items={[
-              {
-                label: "Other income",
-                value: peso(data.otherIncome.current),
-                kpi: data.otherIncome,
-                hint: "Downpayments kept on cancelled orders, and change customers let the store keep. Not part of net sales.",
-                note: `Forfeited deposits ${peso(data.forfeitedDeposits)} · kept change ${peso(data.keptChange)} · not part of net sales`,
-              },
-              {
-                label: "Stock losses (at selling price)",
-                value: peso(data.stockLosses.current),
-                kpi: data.stockLosses,
-                hint: "Stock written off, refunded as unsellable or damaged on delivery. Shown for information; never deducted from net sales.",
-                note: `${count(data.unitsLost)} ${data.unitsLost === 1 ? "unit" : "units"} · not deducted from net sales`,
-                goodWhen: "down",
-              },
-            ]}
-          />
+          <TotalsBridge data={data} />
+          <div className={KPI_GRID}>
+            <KpiCard
+              label="Transactions"
+              value={count(data.transactions.current)}
+              definition="Sales completed in the period"
+              comparison={<Change kpi={data.transactions} compareTo={compareLabel} kind="count" />}
+              info="Each completed sale counts once, on the day it was completed. Cancelled and voided orders are not counted."
+            />
+            <KpiCard
+              label="Average sale value"
+              value={peso(data.averageSaleValue.current)}
+              definition={
+                data.transactions.current > 0
+                  ? `(${peso(data.grossSales)} gross − ${peso(data.discounts)} discounts) ÷ ${count(data.transactions.current)} transactions`
+                  : "Gross sales less discounts ÷ transactions"
+              }
+              comparison={<Change kpi={data.averageSaleValue} compareTo={compareLabel} />}
+              info="What a customer spends per sale: gross sales less discounts, divided by transactions, as in the Sales Report. Returns are left out because a return is counted when it is refunded, often in a later period, not as part of the sale."
+            />
+            <KpiCard
+              label="Units sold"
+              className="md:col-span-2 xl:col-span-1"
+              value={count(data.unitsSold.current)}
+              definition="Units in sales completed in the period"
+              comparison={<Change kpi={data.unitsSold} compareTo={compareLabel} kind="count" />}
+              info="Units of every product in the completed sales counted under Transactions. Returned units are not taken off."
+            />
+          </div>
+          <div className={KPI_GRID}>
+            <KpiCard
+              label="Other income"
+              className="xl:col-span-2"
+              value={peso(data.otherIncome.current)}
+              definition={`${peso(data.forfeitedDeposits)} forfeited deposits + ${peso(data.keptChange)} kept change`}
+              comparison={<Change kpi={data.otherIncome} compareTo={compareLabel} goodWhen="neutral" />}
+              info="Money earned that is not a sale, so it is not part of net sales: downpayments kept when a client cancelled an institutional order (non-refundable), and change customers let the store keep at the counter."
+            />
+            <KpiCard
+              label="Stock losses (at selling price)"
+              value={peso(data.stockLosses.current)}
+              definition={`${count(data.unitsLost)} ${data.unitsLost === 1 ? "unit" : "units"} · not deducted from net sales`}
+              comparison={<Change kpi={data.stockLosses} compareTo={compareLabel} goodWhen="down" kind="money" />}
+              info="Stock written off, refunded as unsellable, or damaged on delivery, valued at its selling price. Shown for information; never deducted from net sales."
+            />
+          </div>
 
           {/* Trend */}
           <Panel
@@ -791,7 +911,11 @@ export default function OwnerDashboard() {
             subtitle={`${periodLabel} · by the ${data.granularity}`}
             action={compareLabel ? <PreviousToggle checked={showPrevious} onChange={setShowPrevious} /> : undefined}
           >
-            <SalesTrend data={data.trend} compareTo={showPrevious ? compareLabel : null} />
+            <SalesTrend
+              data={data.trend}
+              current={formatRange(data.dateFrom, data.dateTo)}
+              previous={showPrevious && data.previousDateFrom && data.previousPeriodTo ? formatRange(data.previousDateFrom, data.previousPeriodTo) : null}
+            />
           </Panel>
 
           {/* Branches, products, channels */}
@@ -800,30 +924,57 @@ export default function OwnerDashboard() {
               {data.salesByBranch.length === 0 ? (
                 <p className="text-sm text-muted-foreground m-0">No branches to show.</p>
               ) : (
-                <ol className="flex flex-col gap-3.5 m-0 p-0 list-none">
-                  {data.salesByBranch.map((b) => (
-                    <li key={b.locationId} className="min-w-0">
-                      <div className="flex items-baseline justify-between gap-3 text-sm">
-                        <span className="truncate text-foreground">{b.name}</span>
-                        <span className="shrink-0 font-semibold text-foreground tabular-nums">{peso(b.netSales)}</span>
-                      </div>
-                      <div className="mt-1.5 h-2 rounded-full bg-muted overflow-hidden">
-                        <div
-                          className="h-full rounded-full"
-                          style={{ width: `${branchMax > 0 ? Math.max(0, (b.netSales / branchMax) * 100) : 0}%`, background: "var(--primary)" }}
-                        />
-                      </div>
-                      <p className="text-[11px] text-muted-foreground m-0 mt-1 flex flex-wrap gap-x-2">
-                        <span>{count(b.transactions)} {b.transactions === 1 ? "transaction" : "transactions"}</span>
-                        <span>· Collections {peso(b.collections)}</span>
-                        {!!b.otherIncome && <span>· Other income {peso(b.otherIncome)}</span>}
-                        {!!b.refundsPending && (
-                          <span className="text-amber-700 dark:text-amber-400">· Refunds pending {peso(b.refundsPending)}</span>
-                        )}
-                      </p>
-                    </li>
-                  ))}
-                </ol>
+                <>
+                  {activeBranches.length === 0 && <p className="text-sm text-muted-foreground m-0">No branch has sales in this period.</p>}
+                  <ol className="flex flex-col gap-3.5 m-0 p-0 list-none">
+                    {activeBranches.map((b) => (
+                      <li key={b.locationId} className="min-w-0">
+                        <div className="flex items-baseline justify-between gap-3 text-sm min-w-0">
+                          <span className="min-w-0 truncate text-foreground" title={b.name}>{b.name}</span>
+                          <span className="shrink-0 font-semibold text-foreground tabular-nums">{peso(b.netSales)}</span>
+                        </div>
+                        <div className="mt-1.5 h-2 rounded-full bg-muted overflow-hidden">
+                          <div
+                            className="h-full rounded-full"
+                            style={{ width: `${branchMax > 0 ? Math.max(0, (b.netSales / branchMax) * 100) : 0}%`, background: "var(--primary)" }}
+                          />
+                        </div>
+                        <p className="text-[11px] text-muted-foreground m-0 mt-1 flex flex-wrap gap-x-2">
+                          <span>{count(b.transactions)} {b.transactions === 1 ? "transaction" : "transactions"}</span>
+                          <span>· Collections {peso(b.collections)}</span>
+                          {!!b.otherIncome && <span>· Other income {peso(b.otherIncome)}</span>}
+                          {!!b.refundsPending && (
+                            <span className="text-amber-700 dark:text-amber-400">· Refunds pending {peso(b.refundsPending)}</span>
+                          )}
+                        </p>
+                      </li>
+                    ))}
+                  </ol>
+                  {idleBranches.length > 0 && (
+                    <details className={cn("group text-xs text-muted-foreground", activeBranches.length > 0 && "mt-4 border-t border-border pt-3")}>
+                      <summary className="cursor-pointer list-none inline-flex min-h-11 items-center gap-1 font-medium hover:text-foreground">
+                        <span aria-hidden className="transition-transform group-open:rotate-90">›</span>
+                        {idleBranches.length} {idleBranches.length === 1 ? "branch" : "branches"} with no sales this period
+                      </summary>
+                      <ul className="m-0 mt-1 p-0 list-none flex flex-col gap-1">
+                        {idleBranches.map((b) => (
+                          <li key={b.locationId} className="flex justify-between gap-3 min-w-0">
+                            <span className="min-w-0 truncate" title={b.name}>{b.name}</span>
+                            {(!!b.collections || !!b.otherIncome || !!b.refundsPending) && (
+                              <span className="shrink-0 tabular-nums">
+                                {[
+                                  b.collections ? `Collections ${peso(b.collections)}` : null,
+                                  b.otherIncome ? `Other income ${peso(b.otherIncome)}` : null,
+                                  b.refundsPending ? `Refunds pending ${peso(b.refundsPending)}` : null,
+                                ].filter(Boolean).join(" · ")}
+                              </span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </>
               )}
             </Panel>
 
@@ -853,28 +1004,37 @@ export default function OwnerDashboard() {
             <Panel title="Net sales by channel" subtitle={periodLabel} className="lg:col-span-2 xl:col-span-1">
               {channelTotal <= 0 ? (
                 <p className="text-sm text-muted-foreground m-0">No sales yet.</p>
+              ) : sellingChannels.length === 1 ? (
+                <p className="text-sm text-foreground m-0">
+                  All <span className="font-semibold tabular-nums">{peso(sellingChannels[0].netSales)}</span> of net sales came from{" "}
+                  <span className="font-semibold">{sellingChannels[0].channel}</span>
+                  <span className="text-muted-foreground">
+                    {" "}({count(sellingChannels[0].transactions)} {sellingChannels[0].transactions === 1 ? "transaction" : "transactions"}).
+                  </span>
+                </p>
               ) : (
                 <>
                   <div className="flex h-3 rounded-full overflow-hidden bg-muted gap-0.5" aria-hidden>
-                    {channels
-                      .filter((c) => c.netSales > 0)
-                      .map((c) => (
-                        <div key={c.channel} style={{ width: `${(c.netSales / channelTotal) * 100}%`, background: CHANNEL_COLORS[c.channel] }} />
-                      ))}
+                    {sellingChannels.map((c) => (
+                      <div key={c.channel} style={{ width: `${(c.netSales / channelTotal) * 100}%`, background: CHANNEL_COLORS[c.channel] }} />
+                    ))}
                   </div>
                   <ul className="flex flex-col gap-3 m-0 mt-5 p-0 list-none">
-                    {channels.map((c) => (
-                      <li key={c.channel} className="flex items-center gap-3 text-sm">
+                    {sellingChannels.map((c) => (
+                      <li key={c.channel} className="flex items-center gap-3 text-sm min-w-0">
                         <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: CHANNEL_COLORS[c.channel] }} />
-                        <span className="flex-1 text-foreground">{c.channel}</span>
-                        <span className="text-muted-foreground tabular-nums">
-                          {channelTotal > 0 ? Math.round((Math.max(0, c.netSales) / channelTotal) * 100) : 0}%
-                        </span>
+                        <span className="flex-1 min-w-0 truncate text-foreground" title={c.channel}>{c.channel}</span>
+                        <span className="text-muted-foreground tabular-nums">{Math.round((c.netSales / channelTotal) * 100)}%</span>
                         <span className="w-28 text-right font-semibold text-foreground tabular-nums">{peso(c.netSales)}</span>
                       </li>
                     ))}
                   </ul>
                 </>
+              )}
+              {channelTotal > 0 && channels.length > sellingChannels.length && (
+                <p className="text-xs text-muted-foreground m-0 mt-4">
+                  No sales from {channels.filter((c) => c.netSales <= 0).map((c) => c.channel).join(" or ")}.
+                </p>
               )}
             </Panel>
           </div>
