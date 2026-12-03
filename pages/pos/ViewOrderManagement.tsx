@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo, useEffect, useLayoutEffect, useCallback, useRef } from "react";
-import { Key, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { DeliveryConfirmationInput, Order, OrderStatus, REFUND_METHOD_HINT, STATUS_LABELS, SubmitOutcome, latestRefundWasRejected, pendingRefundLines, refundMethodOf } from "@/components/module-pos/types";
 import OrderCard from "@/components/module-pos/OrderCard";
 import RefundFormDialog from "@/components/module-pos/RefundFormDialog";
@@ -732,7 +732,10 @@ export default function ViewOrderManagement() {
               onClick={handleViewManagerPin}
               className="h-9 shrink-0 gap-2 rounded-xl bg-primary px-3.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
             >
-              <Key aria-hidden="true" className="size-4" />
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="16.5" cy="7.5" r="5.5" />
+                <path d="M12.6 11.4 2 22m3-3 2 2 3-3-2-2" />
+              </svg>
               View pin
             </Button>
           )}

@@ -84,8 +84,11 @@ const CHANNEL_COLORS: Record<string, string> = {
 
 // ── Formatting ──────────────────────────────────────────────────────
 
-const peso = (value: number) =>
-  `₱${value.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/** Accounting style, as in the Sales Report: a negative amount is shown in parentheses, (₱10.00). */
+const peso = (value: number) => {
+  const amount = `₱${Math.abs(value).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return value < 0 ? `(${amount})` : amount;
+};
 
 const pesoShort = (value: number) => {
   const abs = Math.abs(value);
@@ -145,7 +148,10 @@ function Change({ kpi, compareTo }: { kpi: Kpi; compareTo: string | null }) {
     );
   }
   const change = ((kpi.current - kpi.previous) / Math.abs(kpi.previous)) * 100;
-  const up = change >= 0;
+  if (Math.abs(change) < 0.5) {
+    return <p className="text-xs text-muted-foreground m-0">No change vs {compareTo}</p>;
+  }
+  const up = change > 0;
   const Icon = up ? ArrowUpRight : ArrowDownRight;
   return (
     <p className="text-xs text-muted-foreground m-0 flex items-center gap-1 flex-wrap">
@@ -154,46 +160,86 @@ function Change({ kpi, compareTo }: { kpi: Kpi; compareTo: string | null }) {
         style={{ color: up ? "var(--metric-positive)" : "var(--metric-negative)" }}
       >
         <Icon className="h-3.5 w-3.5" aria-hidden />
-        {Math.abs(change) < 0.5 ? "0" : Math.abs(change).toFixed(Math.abs(change) < 10 ? 1 : 0)}%
+        {Math.abs(change).toFixed(Math.abs(change) < 10 ? 1 : 0)}%
       </span>
       vs {compareTo}
     </p>
   );
 }
 
-function KpiCard({ label, value, kpi, compareTo, hint }: {
+/** Headline figure: the two money totals the owner reads first. */
+function PrimaryKpiCard({ label, basis, value, kpi, compareTo, hint, note }: {
   label: string;
-  value: string;
+  /** Short line saying how the figure is counted, e.g. "Cash basis". */
+  basis: string;
+  value: number;
   kpi: Kpi;
   compareTo: string | null;
   hint: string;
+  /** Extra line under the figure, e.g. why it is negative. */
+  note?: string;
 }) {
+  const negative = value < 0;
   return (
-    <div className="rounded-2xl border border-border bg-card p-5 flex flex-col gap-2 min-w-0" title={hint}>
-      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0">{label}</p>
-      <p className="text-2xl sm:text-[28px] font-bold text-foreground m-0 tabular-nums truncate">{value}</p>
+    <div className="relative rounded-2xl border border-border bg-card p-5 sm:p-6 flex flex-col gap-2 min-w-0 overflow-hidden" title={hint}>
+      <div className="absolute inset-x-0 top-0 h-1 bg-primary" aria-hidden />
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0">{label}</p>
+        <p className="text-[11px] text-muted-foreground m-0 truncate">{basis}</p>
+      </div>
+      <p
+        className={cn(
+          "text-3xl sm:text-4xl font-bold m-0 tabular-nums truncate",
+          negative ? "text-metric-negative" : "text-foreground"
+        )}
+      >
+        {peso(value)}
+      </p>
+      {note && <p className="text-xs text-muted-foreground m-0">{note}</p>}
       <Change kpi={kpi} compareTo={compareTo} />
     </div>
   );
 }
 
+/** Needs-attention figure beside the headline totals. */
 function RefundsOwedCard({ owed }: { owed: { amount: number; count: number } }) {
   const none = owed.count === 0;
   return (
     <div
       className={cn(
-        "rounded-2xl border bg-card p-5 flex flex-col gap-2 min-w-0",
-        none ? "border-border" : "border-amber-300 dark:border-amber-700"
+        "h-full rounded-2xl border p-5 sm:p-6 flex flex-col gap-2 min-w-0",
+        none ? "border-border bg-card" : "border-amber-300 bg-amber-50/60 dark:border-amber-700 dark:bg-amber-950/20"
       )}
       title="Refunds customers have asked for that a manager hasn't approved or rejected yet. Owed to customers until decided."
     >
-      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0">Refunds owed</p>
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0">Refunds owed</p>
+        <p className="text-[11px] text-muted-foreground m-0 truncate">Waiting for a decision</p>
+      </div>
       <p className="text-2xl sm:text-[28px] font-bold text-foreground m-0 tabular-nums truncate">{peso(owed.amount)}</p>
-      <p className="text-xs text-muted-foreground m-0">
+      <p className={cn("text-xs m-0", none ? "text-muted-foreground" : "text-amber-800 dark:text-amber-300 font-medium")}>
         {none
           ? "No refund requests waiting"
           : `${count(owed.count)} ${owed.count === 1 ? "request" : "requests"} waiting for a manager's decision`}
       </p>
+    </div>
+  );
+}
+
+/** Supporting figures, smaller and grouped in one strip under the headline totals. */
+function SecondaryStats({ items, compareTo }: {
+  items: { label: string; value: string; kpi: Kpi; hint: string }[];
+  compareTo: string | null;
+}) {
+  return (
+    <div className="rounded-2xl border border-border bg-card grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-border">
+      {items.map((item) => (
+        <div key={item.label} className="px-5 py-4 flex flex-col gap-1 min-w-0" title={item.hint}>
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground m-0">{item.label}</p>
+          <p className="text-xl font-bold text-foreground m-0 tabular-nums truncate">{item.value}</p>
+          <Change kpi={item.kpi} compareTo={compareTo} />
+        </div>
+      ))}
     </div>
   );
 }
@@ -364,6 +410,37 @@ function CashCount({ value }: { value: number | null }) {
 
 function Skeleton({ className }: { className?: string }) {
   return <div className={cn("animate-pulse rounded-2xl bg-primary/[0.07] dark:bg-primary/15", className)} />;
+}
+
+/** Loading shape of the headline row and the stats strip, matching the real cards. */
+function KpiSkeleton() {
+  const bar = "animate-pulse rounded-md bg-primary/[0.07] dark:bg-primary/15";
+  return (
+    <>
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[1fr_1fr_0.8fr] gap-4">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="relative rounded-2xl border border-border bg-card p-5 sm:p-6 flex flex-col gap-3 overflow-hidden">
+            {i < 2 && <div className="absolute inset-x-0 top-0 h-1 bg-primary/20" aria-hidden />}
+            <div className="flex justify-between gap-3">
+              <div className={cn(bar, "h-3 w-28")} />
+              <div className={cn(bar, "h-3 w-16")} />
+            </div>
+            <div className={cn(bar, i < 2 ? "h-10 w-48" : "h-8 w-32")} />
+            <div className={cn(bar, "h-3 w-40")} />
+          </div>
+        ))}
+      </div>
+      <div className="rounded-2xl border border-border bg-card grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-border">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="px-5 py-4 flex flex-col gap-2">
+            <div className={cn(bar, "h-3 w-20")} />
+            <div className={cn(bar, "h-6 w-24")} />
+            <div className={cn(bar, "h-3 w-36")} />
+          </div>
+        ))}
+      </div>
+    </>
+  );
 }
 
 // ── Dashboard ───────────────────────────────────────────────────────
@@ -575,9 +652,8 @@ export default function OwnerDashboard() {
 
       {!data && !error && (
         <>
-          <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-            {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-32" />)}
-          </div>
+          <KpiSkeleton />
+          <Skeleton className="h-20 rounded-xl" />
           <Skeleton className="h-80" />
         </>
       )}
@@ -585,16 +661,40 @@ export default function OwnerDashboard() {
       {data && (
         <div className={cn("flex flex-col gap-6 transition-opacity", isLoading && "opacity-60")}>
           {/* Headline numbers */}
-          <div className="grid grid-cols-1 min-[420px]:grid-cols-2 xl:grid-cols-3 gap-4">
-            <KpiCard label="Money collected" value={peso(data.sales.current)} kpi={data.sales} compareTo={compareLabel} hint="Cash basis: payments received from customers, minus refunds paid out" />
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[1fr_1fr_0.8fr] gap-4">
+            <PrimaryKpiCard
+              label="Money collected"
+              basis="Cash basis"
+              value={data.sales.current}
+              kpi={data.sales}
+              compareTo={compareLabel}
+              hint="Payments received from customers, minus refunds paid out"
+              note={data.sales.current < 0 ? "Refunds paid out were more than the payments received" : undefined}
+            />
             {data.netSales && (
-              <KpiCard label="Net sales" value={peso(data.netSales.current)} kpi={data.netSales} compareTo={compareLabel} hint="Accrual basis, same as the Sales Report: completed sales less refunds requested in the period" />
+              <PrimaryKpiCard
+                label="Net sales"
+                basis="Same as the Sales Report"
+                value={data.netSales.current}
+                kpi={data.netSales}
+                compareTo={compareLabel}
+                hint="Accrual basis: completed sales less refunds requested in the period"
+              />
             )}
-            {data.refundsOwed && <RefundsOwedCard owed={data.refundsOwed} />}
-            <KpiCard label="Orders" value={count(data.orders.current)} kpi={data.orders} compareTo={compareLabel} hint="Number of paid sales" />
-            <KpiCard label="Average sale" value={peso(data.averageSale.current)} kpi={data.averageSale} compareTo={compareLabel} hint="Typical amount per order" />
-            <KpiCard label="Items sold" value={count(data.itemsSold.current)} kpi={data.itemsSold} compareTo={compareLabel} hint="Units that left the store" />
+            {data.refundsOwed && (
+              <div className="md:col-span-2 xl:col-span-1 min-w-0 flex flex-col">
+                <RefundsOwedCard owed={data.refundsOwed} />
+              </div>
+            )}
           </div>
+          <SecondaryStats
+            compareTo={compareLabel}
+            items={[
+              { label: "Orders", value: count(data.orders.current), kpi: data.orders, hint: "Number of paid sales" },
+              { label: "Average sale", value: peso(data.averageSale.current), kpi: data.averageSale, hint: "Typical amount per order" },
+              { label: "Items sold", value: count(data.itemsSold.current), kpi: data.itemsSold, hint: "Units that left the store" },
+            ]}
+          />
           <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm">
             <Info className="h-4 w-4 mt-0.5 shrink-0 text-muted-foreground" aria-hidden />
             <p className="m-0 text-muted-foreground">
