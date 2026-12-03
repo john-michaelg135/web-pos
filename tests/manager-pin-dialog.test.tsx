@@ -61,7 +61,7 @@ it("shows Verifying… once and shows a first PIN once after a correct password"
 
   await act(async () => finish({ ok: true, pinCode: "082913" }));
   expect(screen.getByRole("heading", { name: "Your manager PIN" })).toBeTruthy();
-  expect(screen.getByText("This PIN is shown only once. Note it before closing.")).toBeTruthy();
+  expect(screen.getByText("Note this PIN now: it won't be shown again after you close this window.")).toBeTruthy();
   // Masked in six blocks until the manager presses Show; leading zeros are kept.
   expect(screen.getByRole("group", { name: "PIN hidden" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Show" }));
@@ -75,6 +75,7 @@ it("never reads back an existing PIN and offers only a replacement", async () =>
   render(<ManagerPinDialog onClose={() => {}} loadStatus={hasPin} reveal={reveal} />);
 
   await screen.findByRole("button", { name: "Generate replacement PIN" });
+  expect(screen.getByText(/Your PIN was shown once, when it was created, and can't be shown again/)).toBeTruthy();
   expect(screen.getByText(/your current PIN stops working/)).toBeTruthy();
   expect(screen.queryByLabelText("Account password")).toBeNull();
   expect(reveal).not.toHaveBeenCalled();

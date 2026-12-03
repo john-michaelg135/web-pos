@@ -768,7 +768,7 @@ export default function ViewOrderManagement() {
                 <circle cx="16.5" cy="7.5" r="5.5" />
                 <path d="M12.6 11.4 2 22m3-3 2 2 3-3-2-2" />
               </svg>
-              View pin
+              Manager PIN
             </Button>
           )}
         </div>
