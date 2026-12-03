@@ -53,7 +53,7 @@ export function CancelStockRequestDialog({ request, onClose, onConfirm }: Cancel
         aria-labelledby="cancel-request-title"
         aria-describedby="cancel-request-body"
         onKeyDown={(e) => e.key === "Escape" && close()}
-        className="rounded-2xl border border-border bg-card text-foreground shadow-2xl"
+        className="rounded-t-[1.5rem] sm:rounded-[1rem] border border-border bg-card text-foreground shadow-2xl"
         style={{
           position: "fixed",
           top: "50%",
@@ -102,7 +102,7 @@ export function CancelStockRequestDialog({ request, onClose, onConfirm }: Cancel
           />
           {invalid && <p className="m-0 mt-1 text-xs text-destructive">The reason cannot contain &lt; or &gt;.</p>}
         </div>
-        <div className="mt-5 flex justify-end gap-2 rounded-b-2xl border-t border-border bg-muted/30 px-6 py-3">
+        <div className="mt-5 flex justify-end gap-2 sm:rounded-b-2xl border-t border-border bg-muted/30 px-6 py-3">
           <Button variant="outline" onClick={close} disabled={isCancelling} autoFocus>Keep request</Button>
           <Button variant="destructive" onClick={confirm} disabled={invalid || isCancelling}>
             {isCancelling ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Ban className="mr-2 h-4 w-4" />}

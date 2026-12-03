@@ -93,13 +93,13 @@ export default function OrderFilters({
           width: "100%",
           maxWidth: 480,
           backgroundColor: "#ffffff",
-          borderRadius: 12,
+          borderRadius: "var(--modal-top-radius, 1rem) var(--modal-top-radius, 1rem) var(--modal-bottom-radius, 1rem) var(--modal-bottom-radius, 1rem)",
           boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
           overflow: "visible",
         }}
       >
         {/* Header */}
-        <div style={{ padding: "20px 24px", borderBottom: "1px solid #e5e7eb", borderRadius: "12px 12px 0 0" }}>
+        <div style={{ padding: "20px 24px", borderBottom: "1px solid #e5e7eb", borderRadius: "var(--modal-top-radius, 1rem) var(--modal-top-radius, 1rem) 0 0" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
             <div>
               <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0, color: "#111827" }}>
@@ -167,7 +167,7 @@ export default function OrderFilters({
             justifyContent: "flex-end",
             gap: 8,
             backgroundColor: "#f9fafb",
-            borderRadius: "0 0 12px 12px",
+            borderRadius: "0 0 var(--modal-bottom-radius, 1rem) var(--modal-bottom-radius, 1rem)",
           }}
         >
           <Button variant="outline" onClick={onClose}>

@@ -58,7 +58,7 @@ export function StockRequestDetailDialog({ request, loadingRequestId, onClose, o
 
   return (
     <Dialog open={!!request || !!loadingRequestId} onOpenChange={(open) => !open && !isCancelling && onClose()}>
-      <DialogContent aria-describedby={undefined} className="flex max-h-[90dvh] w-[calc(100vw-2rem)] max-w-[38rem] flex-col gap-0 overflow-hidden rounded-t-3xl p-0 sm:rounded-2xl">
+      <DialogContent aria-describedby={undefined} className="flex max-h-[90dvh] w-[calc(100vw-2rem)] max-w-[38rem] flex-col gap-0 overflow-hidden p-0">
         {loadingRequestId && (
           <DialogHeader className="px-6 py-5 text-left">
             <DialogTitle>Request {loadingRequestId}</DialogTitle>

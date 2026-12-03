@@ -169,7 +169,7 @@ export default function PwdFormModal({
           maxWidth: 540,
           maxHeight: "90vh",
           backgroundColor: "#ffffff",
-          borderRadius: 12,
+          borderRadius: "var(--modal-top-radius, 1rem) var(--modal-top-radius, 1rem) var(--modal-bottom-radius, 1rem) var(--modal-bottom-radius, 1rem)",
           boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
           display: "flex",
           flexDirection: "column",

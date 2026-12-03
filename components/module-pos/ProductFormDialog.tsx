@@ -130,7 +130,7 @@ export function ProductFormDialog({ isOpen, onClose, onSubmit, initial }: Produc
           maxWidth: 600,
           maxHeight: "90vh",
           backgroundColor: "#ffffff",
-          borderRadius: 12,
+          borderRadius: "var(--modal-top-radius, 1rem) var(--modal-top-radius, 1rem) var(--modal-bottom-radius, 1rem) var(--modal-bottom-radius, 1rem)",
           boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
           display: "flex",
           flexDirection: "column",
@@ -245,7 +245,7 @@ export function ProductFormDialog({ isOpen, onClose, onSubmit, initial }: Produc
         </div>
 
         {/* Footer */}
-        <div style={{ padding: "12px 24px", borderTop: "1px solid #e4e4e7", display: "flex", justifyContent: "flex-end", gap: 8, backgroundColor: "#fafafa", borderRadius: "0 0 12px 12px", flexShrink: 0 }}>
+        <div style={{ padding: "12px 24px", borderTop: "1px solid #e4e4e7", display: "flex", justifyContent: "flex-end", gap: 8, backgroundColor: "#fafafa", borderRadius: "0 0 var(--modal-bottom-radius, 1rem) var(--modal-bottom-radius, 1rem)", flexShrink: 0 }}>
           <button
             onClick={handleCancel}
             className="px-4 py-2 rounded-lg text-sm font-medium text-foreground hover:bg-accent border border-border transition-colors"
@@ -263,7 +263,7 @@ export function ProductFormDialog({ isOpen, onClose, onSubmit, initial }: Produc
 
       {confirmAction && (
         <div style={{ position: "fixed", inset: 0, zIndex: 100000, backgroundColor: "rgba(0, 0, 0, 0.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
-          <div style={{ backgroundColor: "#ffffff", borderRadius: 12, padding: 24, maxWidth: 400, width: "calc(100% - 32px)", boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)", display: "flex", flexDirection: "column", gap: 16 }}>
+          <div style={{ backgroundColor: "#ffffff", borderRadius: "var(--modal-top-radius, 1rem) var(--modal-top-radius, 1rem) var(--modal-bottom-radius, 1rem) var(--modal-bottom-radius, 1rem)", padding: 24, maxWidth: 400, width: "calc(100% - 32px)", boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)", display: "flex", flexDirection: "column", gap: 16 }}>
             <div className="flex items-center justify-between gap-3 -mx-6 border-b border-border px-6 pb-3">
               <h3 style={{ fontSize: 18, fontWeight: 600, margin: 0, color: "#18181b" }}>
                 {confirmAction === "add" ? "Confirm Add Product" : "Discard Changes"}

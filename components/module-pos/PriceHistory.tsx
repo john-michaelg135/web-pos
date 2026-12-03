@@ -240,7 +240,7 @@ function PriceTimeline({ variation, productName }: { variation: Variation; produ
 
   // Arbitrary width: the theme's --spacing-lg (24px) would turn max-w-lg into a 24px strip.
   return (
-      <DialogContent className="w-[calc(100vw-2rem)] max-w-[32rem] max-h-[90vh] flex flex-col gap-0 p-0 overflow-hidden rounded-2xl">
+      <DialogContent className="w-[calc(100vw-2rem)] max-w-[32rem] max-h-[90vh] flex flex-col gap-0 p-0 overflow-hidden">
         <DialogHeader className="border-b border-border px-6 py-4">
           <DialogTitle className="text-lg font-bold">
             Price History

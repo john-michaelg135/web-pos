@@ -90,10 +90,10 @@ export default function VoidFormDialog({
 
   const dialogContent = (
     <div className="fixed inset-0 z-[100010] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-      <div className="bg-white dark:bg-gray-900 w-full max-w-4xl mx-4 rounded-2xl shadow-xl border border-gray-200 dark:border-gray-700 flex flex-col max-h-[90vh] overflow-y-auto">
+      <div className="bg-white dark:bg-gray-900 w-full max-w-4xl mx-4 rounded-t-[1.5rem] sm:rounded-[1rem] shadow-xl border border-gray-200 dark:border-gray-700 flex flex-col max-h-[90vh] overflow-y-auto">
         
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3 sm:px-6 sm:py-4 border-b border-gray-200 dark:border-gray-700 sticky top-0 bg-white dark:bg-gray-900 z-10 rounded-t-2xl">
+        <div className="flex items-center justify-between px-5 py-3 sm:px-6 sm:py-4 border-b border-gray-200 dark:border-gray-700 sticky top-0 bg-white dark:bg-gray-900 z-10 rounded-t-3xl sm:rounded-t-2xl">
           <h2 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
             Request Void
           </h2>
@@ -179,7 +179,7 @@ export default function VoidFormDialog({
         </div>
 
         {/* Footer */}
-        <div className="flex justify-start sm:justify-end gap-3 px-5 py-4 border-t border-gray-200 dark:border-gray-700 sticky bottom-0 bg-white dark:bg-gray-900 rounded-b-2xl">
+        <div className="flex justify-start sm:justify-end gap-3 px-5 py-4 border-t border-gray-200 dark:border-gray-700 sticky bottom-0 bg-white dark:bg-gray-900 sm:rounded-b-2xl">
           <button
             onClick={onClose}
             className="flex-1 sm:flex-none px-6 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-sm font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"

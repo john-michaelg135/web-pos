@@ -133,6 +133,19 @@
   --metric-warning: var(--warning);
 }
 
+/* Shared with the Manage Order panel and its flush headers and footers. */
+:root {
+  --modal-top-radius: 1.5rem;
+  --modal-bottom-radius: 0px;
+}
+@media (min-width: 40rem) {
+  :root {
+    --modal-top-radius: 1rem;
+    --modal-bottom-radius: 1rem;
+  }
+}
+
+
 @theme {
   --color-metric-positive: var(--metric-positive);
   --color-metric-negative: var(--metric-negative);

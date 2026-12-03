@@ -126,7 +126,7 @@ export function TransferReceiveDialog({
 
   return (
     <Dialog open={!!transfer} onOpenChange={(open) => !open && !submitting && onClose()}>
-      <DialogContent className="w-[calc(100vw-2rem)] max-w-[44rem] flex max-h-[90dvh] flex-col gap-0 overflow-hidden rounded-2xl p-0">
+      <DialogContent className="w-[calc(100vw-2rem)] max-w-[44rem] flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="shrink-0 px-6 py-4">
           <DialogTitle>{confirming ? "Confirm receipt" : "Receive delivery"}</DialogTitle>
           <DialogDescription>

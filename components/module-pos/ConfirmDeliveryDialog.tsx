@@ -74,7 +74,7 @@ export function ConfirmDeliveryDialog({ isOpen, onClose, order, onSubmit }: Conf
 
   return createPortal(
     <div className="fixed inset-0 z-[100010] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/50 backdrop-blur-sm">
-      <div className="bg-white dark:bg-gray-900 w-full max-w-[32rem] sm:mx-4 rounded-t-2xl sm:rounded-2xl shadow-xl border border-gray-200 dark:border-gray-700 flex flex-col max-h-[92dvh] sm:max-h-[90vh]">
+      <div className="bg-white dark:bg-gray-900 w-full max-w-[32rem] sm:mx-4 rounded-t-[1.5rem] sm:rounded-[1rem] shadow-xl border border-gray-200 dark:border-gray-700 flex flex-col max-h-[92dvh] sm:max-h-[90vh]">
         {/* Header */}
         <div className="flex items-center justify-between gap-3 px-5 py-3 sm:px-6 sm:py-4 border-b border-gray-200 dark:border-gray-700">
           <div className="min-w-0">

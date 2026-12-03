@@ -165,7 +165,7 @@ export function PrintSignDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* Explicit width: this project's --spacing-xl token (32px) hijacks Tailwind's max-w-xl. */}
-      <DialogContent className="w-[calc(100vw-2rem)] max-w-[36rem] flex max-h-[90dvh] flex-col gap-0 overflow-hidden rounded-2xl p-0 print:hidden">
+      <DialogContent className="w-[calc(100vw-2rem)] max-w-[36rem] flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 print:hidden">
         <DialogHeader className="shrink-0 px-6 py-4">
           <DialogTitle>Sign the {title}</DialogTitle>
           <DialogDescription>

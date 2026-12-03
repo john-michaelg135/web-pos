@@ -212,7 +212,7 @@ export function StockReceivingForm({ onSuccess, onReceived, initialSearch }: Sto
               maxWidth: 520,
               maxHeight: "90vh",
               backgroundColor: "#ffffff",
-              borderRadius: 12,
+              borderRadius: "var(--modal-top-radius, 1rem) var(--modal-top-radius, 1rem) var(--modal-bottom-radius, 1rem) var(--modal-bottom-radius, 1rem)",
               boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
               display: "flex",
               flexDirection: "column",
@@ -299,7 +299,7 @@ export function StockReceivingForm({ onSuccess, onReceived, initialSearch }: Sto
             </div>
 
             {/* Dialog Footer */}
-            <div style={{ padding: "12px 24px", borderTop: "1px solid #e4e4e7", display: "flex", justifyContent: "flex-end", gap: 8, backgroundColor: "#fafafa", borderRadius: "0 0 12px 12px", flexShrink: 0 }}>
+            <div style={{ padding: "12px 24px", borderTop: "1px solid #e4e4e7", display: "flex", justifyContent: "flex-end", gap: 8, backgroundColor: "#fafafa", borderRadius: "0 0 var(--modal-bottom-radius, 1rem) var(--modal-bottom-radius, 1rem)", flexShrink: 0 }}>
               <button
                 onClick={() => setShowManualDialog(false)}
                 className="px-4 py-2 text-sm font-medium rounded-lg border border-border text-foreground bg-background hover:bg-accent transition-colors"

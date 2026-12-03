@@ -185,7 +185,7 @@ export default function StockAdjustmentFormDialog({
           maxWidth: 1100,
           height: "90dvh",
           backgroundColor: "#ffffff",
-          borderRadius: 12,
+          borderRadius: "var(--modal-top-radius, 1rem) var(--modal-top-radius, 1rem) var(--modal-bottom-radius, 1rem) var(--modal-bottom-radius, 1rem)",
           boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
           display: "flex",
           flexDirection: "column",
@@ -562,7 +562,7 @@ export default function StockAdjustmentFormDialog({
             justifyContent: "flex-end",
             gap: 8,
             backgroundColor: "#fafafa",
-            borderRadius: "0 0 12px 12px",
+            borderRadius: "0 0 var(--modal-bottom-radius, 1rem) var(--modal-bottom-radius, 1rem)",
             flexShrink: 0,
           }}
         >
@@ -600,7 +600,7 @@ export default function StockAdjustmentFormDialog({
             aria-labelledby="confirm-loss-title"
             aria-describedby="confirm-loss-body"
             onKeyDown={(e) => e.key === "Escape" && !isRecordingLoss && setConfirmingLoss(false)}
-            className="rounded-2xl border border-border bg-card text-foreground shadow-2xl"
+            className="rounded-t-[1.5rem] sm:rounded-[1rem] border border-border bg-card text-foreground shadow-2xl"
             style={{
               position: "fixed",
               top: "50%",
@@ -640,7 +640,7 @@ export default function StockAdjustmentFormDialog({
                 {onHand} → <span className="text-destructive">{onHand - lossQty}</span>
               </dd>
             </dl>
-            <div className="mt-5 flex justify-end gap-2 rounded-b-2xl border-t border-border bg-muted/30 px-6 py-3">
+            <div className="mt-5 flex justify-end gap-2 sm:rounded-b-2xl border-t border-border bg-muted/30 px-6 py-3">
               <Button variant="outline" onClick={() => setConfirmingLoss(false)} disabled={isRecordingLoss} autoFocus>
                 Cancel
               </Button>

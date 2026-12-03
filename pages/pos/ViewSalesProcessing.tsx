@@ -762,7 +762,7 @@ export default function ViewSalesProcessing() {
   ) : null;
 
   const renderCart = (
-    <Card className={cn("shadow-none border-border overflow-hidden flex flex-col", isMobile ? "h-full rounded-none rounded-t-2xl" : "rounded-2xl h-full min-h-0")}>
+    <Card className={cn("shadow-none border-border overflow-hidden flex flex-col", isMobile ? "h-full rounded-none rounded-t-3xl" : "rounded-2xl h-full min-h-0")}>
       {/* Cart Header */}
       <CardHeader className={cn("flex flex-row items-center justify-between border-b border-border bg-muted/50 px-4 py-3 shrink-0", isMobile && "px-4 py-3")}>
         <h2 className="text-title-lg font-bold text-foreground">Cart</h2>
@@ -1195,7 +1195,7 @@ export default function ViewSalesProcessing() {
               maxWidth: 860,
               maxHeight: "90vh",
               backgroundColor: "#ffffff",
-              borderRadius: 12,
+              borderRadius: "var(--modal-top-radius, 1rem) var(--modal-top-radius, 1rem) var(--modal-bottom-radius, 1rem) var(--modal-bottom-radius, 1rem)",
               boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
               display: "flex",
               flexDirection: "column",
@@ -1399,7 +1399,7 @@ export default function ViewSalesProcessing() {
                 justifyContent: "flex-end",
                 gap: 8,
                 backgroundColor: "#fafafa",
-                borderRadius: "0 0 12px 12px",
+                borderRadius: "0 0 var(--modal-bottom-radius, 1rem) var(--modal-bottom-radius, 1rem)",
                 flexShrink: 0,
               }}
             >
@@ -1442,7 +1442,7 @@ export default function ViewSalesProcessing() {
               zIndex: 100001,
               width: "calc(100% - 32px)",
               maxWidth: 440,
-              borderRadius: 12,
+              borderRadius: "var(--modal-top-radius, 1rem) var(--modal-top-radius, 1rem) var(--modal-bottom-radius, 1rem) var(--modal-bottom-radius, 1rem)",
               boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
               overflow: "hidden",
             }}
@@ -1483,7 +1483,7 @@ export default function ViewSalesProcessing() {
 
       {/* Institutional Details Modal */}
       <Dialog open={showInstitutionalModal && !salesLocked} onOpenChange={setShowInstitutionalModal}>
-        <DialogContent className="max-w-4xl max-h-[96vh] flex flex-col p-0 gap-0 rounded-2xl overflow-hidden">
+        <DialogContent className="max-w-4xl max-h-[96vh] flex flex-col p-0 gap-0 overflow-hidden">
           <DialogHeader className="px-5 py-3 sm:px-6 sm:py-4 border-b border-border sticky top-0 bg-background z-10">
             <DialogTitle className="text-base sm:text-lg font-bold">
               Institutional Details

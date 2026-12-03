@@ -132,11 +132,11 @@ export default function ManagerPinDialog({ onClose, reveal = revealManagerPin }:
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
-        className="w-[90vw] sm:w-[400px] rounded-2xl shadow-xl border flex flex-col max-h-[90vh]"
+        className="w-[90vw] sm:w-[400px] rounded-t-[1.5rem] sm:rounded-[1rem] shadow-xl border flex flex-col max-h-[90vh]"
         style={{ background: COLORS.cardBg, borderColor: COLORS.border }}
       >
         <div
-          className="flex items-center justify-between px-5 py-3 sm:px-6 sm:py-4 border-b sticky top-0 z-10 rounded-t-2xl"
+          className="flex items-center justify-between px-5 py-3 sm:px-6 sm:py-4 border-b sticky top-0 z-10 rounded-t-3xl sm:rounded-t-2xl"
           style={{ borderColor: COLORS.border, background: COLORS.cardBg }}
         >
           <h2 id={titleId} className="text-xl font-bold" style={{ color: COLORS.text }}>
@@ -172,7 +172,7 @@ export default function ManagerPinDialog({ onClose, reveal = revealManagerPin }:
               )}
             </div>
             <div
-              className="p-4 sm:p-5 border-t mt-auto flex justify-end gap-3 sticky bottom-0 rounded-b-2xl"
+              className="p-4 sm:p-5 border-t mt-auto flex justify-end gap-3 sticky bottom-0 sm:rounded-b-2xl"
               style={{ borderColor: COLORS.border, background: COLORS.cardBg }}
             >
               <Button type="button" variant="outline" className="rounded-lg border-border" onClick={close}>
@@ -213,7 +213,7 @@ export default function ManagerPinDialog({ onClose, reveal = revealManagerPin }:
               </div>
             </div>
             <div
-              className="p-4 sm:p-5 border-t mt-auto flex justify-end gap-3 sticky bottom-0 rounded-b-2xl"
+              className="p-4 sm:p-5 border-t mt-auto flex justify-end gap-3 sticky bottom-0 sm:rounded-b-2xl"
               style={{ borderColor: COLORS.border, background: COLORS.cardBg }}
             >
               <Button type="button" variant="outline" className="rounded-lg border-border" onClick={close}>

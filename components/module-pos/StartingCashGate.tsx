@@ -222,7 +222,7 @@ export default function StartingCashGate({ locationId, onChange }: StartingCashG
                 width: "90%",
                 maxWidth: 480,
                 backgroundColor: "#ffffff",
-                borderRadius: 12,
+                borderRadius: "var(--modal-top-radius, 1rem) var(--modal-top-radius, 1rem) var(--modal-bottom-radius, 1rem) var(--modal-bottom-radius, 1rem)",
                 boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
                 display: "flex",
                 flexDirection: "column",
@@ -307,7 +307,7 @@ export default function StartingCashGate({ locationId, onChange }: StartingCashG
                   alignItems: "center",
                   gap: 8,
                   backgroundColor: "#fafafa",
-                  borderRadius: "0 0 12px 12px",
+                  borderRadius: "0 0 var(--modal-bottom-radius, 1rem) var(--modal-bottom-radius, 1rem)",
                   flexShrink: 0,
                 }}
               >
@@ -407,7 +407,7 @@ export default function StartingCashGate({ locationId, onChange }: StartingCashG
               boxSizing: "border-box",
               maxHeight: "calc(100dvh - 32px)",
               overflowY: "auto",
-              borderRadius: 12,
+              borderRadius: "var(--modal-top-radius, 1rem) var(--modal-top-radius, 1rem) var(--modal-bottom-radius, 1rem) var(--modal-bottom-radius, 1rem)",
               border: "1px solid var(--border)",
               backgroundColor: "var(--background)",
               color: "var(--foreground)",

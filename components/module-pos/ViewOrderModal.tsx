@@ -11,7 +11,6 @@ import { renderVariationBadges } from "./utils";
 import { toast } from "@/lib/toast";
 import { useAuth } from "@/context/AuthContext";
 import { POS_MODULES } from "@/lib/permissions";
-import { CustomSelect } from "@/components/module-pos/CustomSelect";
 
 interface ViewOrderModalProps {
   order: Order;
@@ -59,7 +58,6 @@ onRejectVoid,
     }
   };
 
-  const [tempStatus, setTempStatus] = useState<OrderStatus>(order.status);
   const [mounted, setMounted] = useState(false);
   const [statusToConfirm, setStatusToConfirm] = useState<OrderStatus | null>(null);
   const [cancelToConfirm, setCancelToConfirm] = useState(false);
@@ -70,12 +68,6 @@ onRejectVoid,
   useEffect(() => {
     setMounted(true);
   }, []);
-
-  useEffect(() => {
-    if (isOpen) {
-      setTempStatus(order.status);
-    }
-  }, [order.status, order.id, isOpen]);
 
   // Granular RBAC (br-auth "Order Management" module):
   //   approve  → can approve/reject refund requests (manager capability)
@@ -140,7 +132,6 @@ onRejectVoid,
     : ["processing", "completed"] // walk-in / store
   ).filter((s) => !isPartiallyPaid || !["paid", "shipped", "completed"].includes(s)) as OrderStatus[];
   // Hide the changer when there's nowhere valid to move to (e.g. a Shipped institutional order).
-  const canChangeStatus = allowedStatuses.some((s) => s !== order.status);
   const canConfirmShipment = order.status === "paid" && isAuthorizedToEdit && allowedStatuses.includes("shipped");
 
   const pricing = useMemo(() => {
@@ -182,7 +173,7 @@ onRejectVoid,
     <>
       <div className="fixed inset-0 z-[100000] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/50 backdrop-blur-sm">
         <div
-          className="w-full max-w-4xl sm:mx-4 rounded-t-3xl sm:rounded-2xl shadow-xl border flex flex-col h-[92dvh] sm:h-auto max-h-[92dvh] sm:max-h-[90vh] animate-in slide-in-from-bottom-8 sm:slide-in-from-bottom-0 duration-300"
+          className="w-full max-w-4xl sm:mx-4 rounded-t-[1.5rem] sm:rounded-[1rem] shadow-xl border flex flex-col h-[92dvh] sm:h-auto max-h-[92dvh] sm:max-h-[90vh] animate-in slide-in-from-bottom-8 sm:slide-in-from-bottom-0 duration-300"
         style={{ background: cardBg, borderColor: border }}
       >
         {/* Header */}
@@ -412,40 +403,6 @@ onRejectVoid,
               muted={muted}
               text={text}
             />
-          )}
-
-          {/* Direct Status Changer (Admin / Order Manager / dev) */}
-          {isAuthorizedToEdit && canChangeStatus && !canConfirmShipment && order.status !== "refund_requested" && order.status !== "refunded" && order.status !== "rejected" && order.status !== "cancelled" && (
-            <div className="p-4 rounded-xl border mb-8 flex flex-col sm:flex-row items-center justify-between gap-4" style={{ borderColor: border, background: `${border}10` }}>
-              <div className="flex flex-col gap-1 w-full sm:w-auto">
-                <p className="text-xs font-black uppercase tracking-wider m-0" style={{ color: text }}>Change Order Status</p>
-                <p className="text-[11px] text-gray-500 dark:text-gray-400 m-0">Directly transition this order to another valid delivery status.</p>
-              </div>
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 w-full sm:w-auto">
-                <CustomSelect
-                  value={tempStatus}
-                  onChange={(val) => setTempStatus(val as OrderStatus)}
-                  className="w-full sm:w-auto"
-                  options={allowedStatuses.map((val) => ({
-                    value: val,
-                    label: STATUS_LABELS[val]
-                  }))}
-                />
-                <button
-                  onClick={() => {
-                    if (tempStatus === order.status) {
-                      toast.error("Please select a different status to update.");
-                      return;
-                    }
-                    setStatusToConfirm(tempStatus);
-                  }}
-                  className="px-4 py-2 text-xs font-black uppercase rounded-lg transition-colors border active:scale-95 whitespace-nowrap w-full sm:w-auto"
-                  style={{ borderColor: `${primary}50`, background: `${primary}1A`, color: primary }}
-                >
-                  Update Status
-                </button>
-              </div>
-            </div>
           )}
 
           {ownRequest && (order.status === "refund_requested" || order.status === "void_requested") && (canApproveRefund || canApproveVoid) && (
@@ -946,7 +903,7 @@ onRejectVoid,
               width: "calc(100% - 32px)",
               maxWidth: 400,
               backgroundColor: cardBg,
-              borderRadius: 12,
+              borderRadius: "var(--modal-top-radius, 1rem) var(--modal-top-radius, 1rem) var(--modal-bottom-radius, 1rem) var(--modal-bottom-radius, 1rem)",
               boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
               display: "flex",
               flexDirection: "column",
@@ -1012,7 +969,7 @@ onRejectVoid,
               width: "calc(100% - 32px)",
               maxWidth: 420,
               backgroundColor: cardBg,
-              borderRadius: 12,
+              borderRadius: "var(--modal-top-radius, 1rem) var(--modal-top-radius, 1rem) var(--modal-bottom-radius, 1rem) var(--modal-bottom-radius, 1rem)",
               boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
               display: "flex",
               flexDirection: "column",
@@ -1091,7 +1048,7 @@ onRejectVoid,
               width: "calc(100% - 32px)",
               maxWidth: 400,
               backgroundColor: cardBg,
-              borderRadius: 12,
+              borderRadius: "var(--modal-top-radius, 1rem) var(--modal-top-radius, 1rem) var(--modal-bottom-radius, 1rem) var(--modal-bottom-radius, 1rem)",
               boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
               display: "flex",
               flexDirection: "column",
