@@ -19,11 +19,13 @@ export function isAllowedPosEndpoint(method: PosProxyMethod, endpoint: string): 
   switch (method) {
     case "GET":
       return /^inventory\/stock\/[1-9]\d{0,9}\/signers$/.test(endpoint) || PROOF_READ.test(endpoint) || BELL_READ.test(endpoint) || STOCK_LOSS_SIGNATURE.test(endpoint)
-        || endpoint === GCASH_REFERENCE_CHECK;
+        || endpoint === GCASH_REFERENCE_CHECK
+        // Ticket #29: only whether the manager has a PIN; the PIN itself is never readable.
+        || endpoint === "user-pin/status";
     case "PUT":
       return ORDER_ACTION.test(endpoint);
     case "POST":
-      // user-pin: reveal the manager PIN after an account password check (password in the body only).
+      // user-pin: issue a first or replacement manager PIN after an account password check (password in the body only).
       return endpoint === "user-pin" || PROOF_UPLOAD.test(endpoint) || BELL_ACTION.test(endpoint) || GCASH_CHECKOUT_RECEIPT.test(endpoint);
   }
 }

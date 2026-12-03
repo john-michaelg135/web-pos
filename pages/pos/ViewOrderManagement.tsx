@@ -437,7 +437,7 @@ export default function ViewOrderManagement() {
     }
   };
 
-  // Ticket #15: the PIN is fetched only after the password prompt in ManagerPinDialog succeeds.
+  // Tickets #15/#29: a PIN is issued (shown once) or replaced only after the password prompt in ManagerPinDialog succeeds.
   const handleViewManagerPin = () => setShowManagerPinDialog(true);
 
   const handleRejectVoid = (order: Order) => { setOrderToRejectVoid(order); setRejectVoidReason(""); setShowRejectVoidDialog(true); };
