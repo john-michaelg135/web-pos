@@ -21,7 +21,7 @@ interface ViewOrderModalProps {
   border: string;
   text: string;
   cardBg: string;
-  onStatusUpdate?: (status: OrderStatus) => Promise<boolean | void>;
+  onStatusUpdate?: (status: OrderStatus, shipmentCourierReference?: string) => Promise<boolean | void>;
   onCompletePayment?: () => Promise<boolean | void>;
   onConfirmDelivery?: (details: DeliveryConfirmationInput) => Promise<SubmitOutcome>;
   onRequestRefund?: () => void;
@@ -59,7 +59,11 @@ onRejectVoid,
   };
 
   const [mounted, setMounted] = useState(false);
-  const [statusToConfirm, setStatusToConfirm] = useState<OrderStatus | null>(null);
+  const [showShipment, setShowShipment] = useState(false);
+  const [shipmentReference, setShipmentReference] = useState("");
+  const shipmentLink = shipmentReference.trim();
+  const validShipmentLink = /^https?:\/\/[^\s]+$/i.test(shipmentLink) && URL.canParse(shipmentLink);
+  const [savingShipment, setSavingShipment] = useState(false);
   const [cancelToConfirm, setCancelToConfirm] = useState(false);
   const [completePaymentToConfirm, setCompletePaymentToConfirm] = useState(false);
   const [isCompletingPayment, setIsCompletingPayment] = useState(false);
@@ -386,7 +390,14 @@ onRejectVoid,
               </div>
               <button
                 type="button"
-                onClick={() => canConfirmShipment ? setStatusToConfirm("shipped") : setShowConfirmDelivery(true)}
+                onClick={() => {
+                  if (canConfirmShipment) {
+                    setShipmentReference(order.shipmentCourierReference ?? "");
+                    setShowShipment(true);
+                  } else {
+                    setShowConfirmDelivery(true);
+                  }
+                }}
                 className="px-4 py-2 text-xs font-black rounded-lg text-white active:scale-95 transition-all whitespace-nowrap"
                 style={{ background: primary }}
               >
@@ -887,10 +898,10 @@ onRejectVoid,
       )}
 
       {/* Status Change Confirmation Modal */}
-      {statusToConfirm && (
+      {showShipment && (
         <>
           <div
-            onClick={() => setStatusToConfirm(null)}
+            onClick={() => !savingShipment && setShowShipment(false)}
             style={{ position: "fixed", inset: 0, zIndex: 100001, backgroundColor: "rgba(0, 0, 0, 0.6)", backdropFilter: "blur(4px)" }}
           />
           <div
@@ -913,13 +924,20 @@ onRejectVoid,
             <div style={{ padding: "16px 24px", borderBottom: `1px solid ${border}` }}>
               <div className="flex items-center justify-between gap-3">
                 <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0, color: text }}>
-                  Confirm Status Update
+                  Confirm Shipment
                 </h2>
               </div>
             </div>
             <div style={{ padding: "24px" }}>
-              <p style={{ margin: 0, fontSize: 14, color: muted }}>
-                Are you sure you want to change order status from <span style={{ fontWeight: "bold", color: text }}>{STATUS_LABELS[order.status]}</span> to <span style={{ fontWeight: "bold", color: text }}>{STATUS_LABELS[statusToConfirm]}</span>?
+              <label htmlFor="shipment-courier-reference" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-1">Courier link (required)</label>
+              <input id="shipment-courier-reference" type="url" required maxLength={500}
+                className="w-full px-3.5 py-2.5 rounded-xl border text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-500/20 border-gray-200 dark:border-gray-700"
+                aria-describedby="shipment-courier-guide"
+                placeholder="Lalamove tracking link"
+                value={shipmentReference} disabled={savingShipment}
+                onChange={(event) => setShipmentReference(event.target.value)} />
+              <p id="shipment-courier-guide" className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                Paste the full tracking link from your Lalamove booking. It will be read-only in Confirm Delivery.
               </p>
             </div>
             <div
@@ -933,15 +951,22 @@ onRejectVoid,
               }}
             >
               <button
-                onClick={() => setStatusToConfirm(null)}
+                disabled={savingShipment} onClick={() => setShowShipment(false)}
                 style={{ padding: "8px 16px", borderRadius: 8, border: `1px solid ${border}`, background: cardBg, color: text, fontSize: 14, fontWeight: 600, cursor: "pointer" }}
               >
                 Cancel
               </button>
               <button
-                onClick={() => {
-                  handleStatusChange(statusToConfirm);
-                  setStatusToConfirm(null);
+                className="disabled:opacity-50"
+                disabled={savingShipment || !onStatusUpdate || !validShipmentLink}
+                onClick={async () => {
+                  setSavingShipment(true);
+                  try {
+                    if (await onStatusUpdate?.("shipped", shipmentLink) !== false)
+                      setShowShipment(false);
+                  } finally {
+                    setSavingShipment(false);
+                  }
                 }}
                 style={{ padding: "8px 16px", borderRadius: 8, border: "none", background: primary, color: "white", fontSize: 14, fontWeight: 600, cursor: "pointer" }}
               >

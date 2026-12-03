@@ -186,6 +186,7 @@ export default function ViewOrderManagement() {
 
   const mapToFrontendOrder = (dto: OrderManagementResponseDto): Order => ({
     id: dto.orderId?.toString() || "0",
+    shipmentCourierReference: dto.shipmentCourierReference,
     orderNumber: dto.orderNumber || (dto.orderId ? `#${dto.orderId}` : undefined),
     type: (dto.orderType?.toLowerCase() as "walk-in" | "store" | "online" | "institutional") || "online",
     source: dto.orderSource,
@@ -541,11 +542,11 @@ export default function ViewOrderManagement() {
     }
   };
 
-  const updateOrderStatus = async (orderId: string, newStatus: OrderStatus): Promise<boolean> => {
+  const updateOrderStatus = async (orderId: string, newStatus: OrderStatus, shipmentCourierReference?: string): Promise<boolean> => {
     try {
       const statusMap: Record<string, string> = { pending: "Pending", awaiting_stock: "Awaiting Stock", processing: "Processing", paid: "Paid", ready_for_delivery: "Processing", shipped: "Shipped", delivered: "Delivered", completed: "Completed", rejected: "Cancelled", cancelled: "Cancelled", refund_requested: "Refund Requested", refunded: "Refunded" };
       const backendStatus = statusMap[newStatus] || newStatus;
-      await requestManagerEndpoint(`order-management/orders/${orderId}/status`, { status: backendStatus, updatedBy: 1 });
+      await requestManagerEndpoint(`order-management/orders/${orderId}/status`, { status: backendStatus, updatedBy: 1, shipmentCourierReference });
       const order = orders.find(o => o.id === orderId);
       if ((newStatus === "cancelled" || backendStatus === "Cancelled" || newStatus === "refunded" || backendStatus === "Refunded") && order) {
         toast.success(
@@ -884,7 +885,7 @@ export default function ViewOrderManagement() {
                         onRejectVoid={() => handleRejectVoid(order)}
                         onApplyRefund={() => handleApproveRefund(order)}
                         onRejectRefund={() => handleRejectRefund(order)}
-                        onStatusUpdate={(s: OrderStatus) => updateOrderStatus(order.id, s)}
+                        onStatusUpdate={(status, reference) => updateOrderStatus(order.id, status, reference)}
                         onCompletePayment={() => completePayment(order.id)}
                         onConfirmDelivery={(details: DeliveryConfirmationInput) => confirmDelivery(order.id, details)}
                         isMobile={isMobile}

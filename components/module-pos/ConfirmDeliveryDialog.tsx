@@ -34,9 +34,9 @@ export function ConfirmDeliveryDialog({ isOpen, onClose, order, onSubmit }: Conf
     if (!isOpen) return;
     setReceivedBy("");
     setDeliveredAt(toLocalInputValue(new Date()));
-    setCourierReference("");
+    setCourierReference(order.shipmentCourierReference ?? "");
     setNotes("");
-  }, [isOpen]);
+  }, [isOpen, order.id, order.shipmentCourierReference]);
 
   if (!isOpen) return null;
 
@@ -61,7 +61,7 @@ export function ConfirmDeliveryDialog({ isOpen, onClose, order, onSubmit }: Conf
       const outcome = await onSubmit({
         receivedBy: receivedBy.trim(),
         deliveredAt: deliveredDate.toISOString(),
-        courierReference: courierReference.trim() || undefined,
+        courierReference: order.shipmentCourierReference ? undefined : courierReference.trim() || undefined,
         ...proof.payload(),
         notes: notes.trim() || undefined,
       });
@@ -122,7 +122,8 @@ export function ConfirmDeliveryDialog({ isOpen, onClose, order, onSubmit }: Conf
             <input
               id="delivery-courier-ref"
               type="text"
-              value={courierReference}
+              readOnly={Boolean(order.shipmentCourierReference)}
+              value={order.shipmentCourierReference || courierReference}
               onChange={(e) => setCourierReference(e.target.value)}
               maxLength={500}
               placeholder="Lalamove booking ID or tracking link"

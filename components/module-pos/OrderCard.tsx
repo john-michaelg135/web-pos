@@ -26,7 +26,7 @@ interface OrderCardProps {
   cardBg: string;
   inputBg: string;
 
-  onStatusUpdate?: (status: OrderStatus) => Promise<boolean | void>;
+  onStatusUpdate?: (status: OrderStatus, shipmentCourierReference?: string) => Promise<boolean | void>;
   onCompletePayment?: () => Promise<boolean | void>;
   onConfirmDelivery?: (details: DeliveryConfirmationInput) => Promise<SubmitOutcome>;
   onRequestRefund?: () => void;

@@ -476,6 +476,7 @@ export interface OrderItemResponseDto {
 }
 
 export interface OrderManagementResponseDto {
+  shipmentCourierReference?: string | null;
   /**
    * @format int32
    * @pattern ^-?(?:0|[1-9]\d*)$
