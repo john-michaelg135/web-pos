@@ -83,6 +83,8 @@ export interface SalesReportData {
   previousFrom: string | null;
   previousTo: string | null;
   generatedAt: string;
+  /** Identifies these figures for this period and branch; a signed submission must quote it. */
+  fingerprint?: string;
   current: SalesTotals;
   previous: SalesTotals | null;
   byBranch: SalesLine[];
@@ -149,6 +151,8 @@ interface SalesReportProps extends SalesReportMeta {
   signature?: string | null;
   /** Shown on screen under the key figures, such as the General Manager's online sales. */
   afterKeyFigures?: ReactNode;
+  /** Change it to load the report again with the same filters (e.g. after its figures changed). */
+  reloadKey?: number;
 }
 
 // Table look shared with the Order Management and Location Management tables.
@@ -643,9 +647,9 @@ function TrendChart({ data }: { data: SalesReportData }) {
  * income-statement sales section (gross → discounts → returns → net) against the
  * previous period, then breakdowns by branch, channel, payment method, product and day.
  */
-export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchLabel, preparedBy, onData, signature, afterKeyFigures }: SalesReportProps) {
+export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchLabel, preparedBy, onData, signature, afterKeyFigures, reloadKey = 0 }: SalesReportProps) {
   // The result remembers which filters it was loaded for; any other filters mean it's still loading.
-  const requestKey = `${dateFrom ?? ""}|${dateTo ?? ""}|${locationId ?? ""}`;
+  const requestKey = `${dateFrom ?? ""}|${dateTo ?? ""}|${locationId ?? ""}|${reloadKey}`;
   const [result, setResult] = useState<{ key: string; data: SalesReportData | null } | null>(null);
   const isLoading = result?.key !== requestKey;
   const data = isLoading ? null : result.data;
