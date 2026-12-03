@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
 import { Input } from "@/components/ui/input";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAuth } from "@/context/AuthContext";
 import { MIN_REPORT_DATE, PERIOD_OPTIONS, manilaToday, presetRange, type PeriodPreset } from "@/lib/reportPeriods";
 import { cn } from "@/lib/utils";
@@ -168,7 +169,33 @@ function Change({ kpi, compareTo }: { kpi: Kpi; compareTo: string | null }) {
 }
 
 /** Headline figure: the two money totals the owner reads first. */
-function PrimaryKpiCard({ label, basis, value, kpi, compareTo, hint, note }: {
+/** "i" next to a card's label; hovering or focusing it shows the explanation. */
+function InfoTip({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <TooltipProvider delayDuration={150}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            aria-label={`About ${label}`}
+            className="inline-flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Info className="h-3.5 w-3.5" aria-hidden />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent
+          side="bottom"
+          align="start"
+          className="max-w-sm border border-border bg-popover px-4 py-3 text-xs leading-relaxed text-muted-foreground shadow-lg normal-case tracking-normal font-normal"
+        >
+          {children}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
+
+function PrimaryKpiCard({ label, basis, value, kpi, compareTo, hint, note, info }: {
   label: string;
   /** Short line saying how the figure is counted, e.g. "Cash basis". */
   basis: string;
@@ -178,13 +205,17 @@ function PrimaryKpiCard({ label, basis, value, kpi, compareTo, hint, note }: {
   hint: string;
   /** Extra line under the figure, e.g. why it is negative. */
   note?: string;
+  /** Longer explanation behind an "i" next to the label (replaces the hover hint). */
+  info?: ReactNode;
 }) {
   const negative = value < 0;
   return (
-    <div className="relative rounded-2xl border border-border bg-card p-5 sm:p-6 flex flex-col gap-2 min-w-0 overflow-hidden" title={hint}>
-      <div className="absolute inset-x-0 top-0 h-1 bg-primary" aria-hidden />
-      <div className="flex items-baseline justify-between gap-3">
-        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0">{label}</p>
+    <div className="relative rounded-2xl border border-border bg-card p-5 sm:p-6 flex flex-col gap-2 min-w-0 overflow-hidden" title={info ? undefined : hint}>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0 inline-flex items-center gap-1.5">
+          {label}
+          {info && <InfoTip label={label}>{info}</InfoTip>}
+        </p>
         <p className="text-[11px] text-muted-foreground m-0 truncate">{basis}</p>
       </div>
       <p
@@ -226,15 +257,25 @@ function RefundsOwedCard({ owed }: { owed: { amount: number; count: number } }) 
   );
 }
 
-/** Supporting figures, smaller and grouped in one strip under the headline totals. */
+/** Column layout shared by the headline row and the supporting row, so their edges line up. */
+const KPI_GRID = "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[1fr_1fr_0.8fr] gap-4";
+
+/** Supporting figures: smaller cards in the same columns as the headline row. */
 function SecondaryStats({ items, compareTo }: {
   items: { label: string; value: string; kpi: Kpi; hint: string }[];
   compareTo: string | null;
 }) {
   return (
-    <div className="rounded-2xl border border-border bg-card grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-border">
-      {items.map((item) => (
-        <div key={item.label} className="px-5 py-4 flex flex-col gap-1 min-w-0" title={item.hint}>
+    <div className={KPI_GRID}>
+      {items.map((item, i) => (
+        <div
+          key={item.label}
+          className={cn(
+            "rounded-2xl border border-border bg-card px-5 py-4 sm:px-6 flex flex-col gap-1 min-w-0",
+            i === items.length - 1 && "md:col-span-2 xl:col-span-1"
+          )}
+          title={item.hint}
+        >
           <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground m-0">{item.label}</p>
           <p className="text-xl font-bold text-foreground m-0 tabular-nums truncate">{item.value}</p>
           <Change kpi={item.kpi} compareTo={compareTo} />
@@ -244,12 +285,39 @@ function SecondaryStats({ items, compareTo }: {
   );
 }
 
+/** On/off switch for showing the previous period on the chart. */
+function PreviousToggle({ checked, onChange }: { checked: boolean; onChange: (next: boolean) => void }) {
+  return (
+    <label className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground cursor-pointer select-none shrink-0">
+      Show previous period
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label="Show previous period"
+        onClick={() => onChange(!checked)}
+        className={cn(
+          "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+          checked ? "bg-primary" : "bg-muted-foreground/30"
+        )}
+      >
+        <span
+          className={cn(
+            "inline-block h-4 w-4 rounded-full bg-white shadow transition-transform",
+            checked ? "translate-x-[18px]" : "translate-x-0.5"
+          )}
+        />
+      </button>
+    </label>
+  );
+}
+
 function SalesTrend({ data, compareTo }: { data: OwnerDashboard["trend"]; compareTo: string | null }) {
   const [hover, setHover] = useState<number | null>(null);
   const width = 1000;
   const height = 240;
 
-  const values = data.flatMap((p) => [p.isFuture ? 0 : p.sales, p.previousSales]);
+  const values = data.flatMap((p) => [p.isFuture ? 0 : p.sales, compareTo ? p.previousSales : 0]);
   const rawMax = Math.max(0, ...values);
   const rawMin = Math.min(0, ...values);
   // Round the top of the scale to a tidy number so the gridlines read cleanly.
@@ -417,10 +485,9 @@ function KpiSkeleton() {
   const bar = "animate-pulse rounded-md bg-primary/[0.07] dark:bg-primary/15";
   return (
     <>
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[1fr_1fr_0.8fr] gap-4">
+      <div className={KPI_GRID}>
         {[0, 1, 2].map((i) => (
           <div key={i} className="relative rounded-2xl border border-border bg-card p-5 sm:p-6 flex flex-col gap-3 overflow-hidden">
-            {i < 2 && <div className="absolute inset-x-0 top-0 h-1 bg-primary/20" aria-hidden />}
             <div className="flex justify-between gap-3">
               <div className={cn(bar, "h-3 w-28")} />
               <div className={cn(bar, "h-3 w-16")} />
@@ -430,9 +497,12 @@ function KpiSkeleton() {
           </div>
         ))}
       </div>
-      <div className="rounded-2xl border border-border bg-card grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-border">
+      <div className={KPI_GRID}>
         {[0, 1, 2].map((i) => (
-          <div key={i} className="px-5 py-4 flex flex-col gap-2">
+          <div
+            key={i}
+            className={cn("rounded-2xl border border-border bg-card px-5 py-4 sm:px-6 flex flex-col gap-2", i === 2 && "md:col-span-2 xl:col-span-1")}
+          >
             <div className={cn(bar, "h-3 w-20")} />
             <div className={cn(bar, "h-6 w-24")} />
             <div className={cn(bar, "h-3 w-36")} />
@@ -457,6 +527,8 @@ export default function OwnerDashboard() {
   const [branches, setBranches] = useState<{ value: string; label: string }[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // The chart's previous-period line, on by default.
+  const [showPrevious, setShowPrevious] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
   // Set by the Refresh button so the next load bypasses the server's short cache.
   const forceFresh = useRef(false);
@@ -653,7 +725,6 @@ export default function OwnerDashboard() {
       {!data && !error && (
         <>
           <KpiSkeleton />
-          <Skeleton className="h-20 rounded-xl" />
           <Skeleton className="h-80" />
         </>
       )}
@@ -661,7 +732,7 @@ export default function OwnerDashboard() {
       {data && (
         <div className={cn("flex flex-col gap-6 transition-opacity", isLoading && "opacity-60")}>
           {/* Headline numbers */}
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[1fr_1fr_0.8fr] gap-4">
+          <div className={KPI_GRID}>
             <PrimaryKpiCard
               label="Money collected"
               basis="Cash basis"
@@ -670,6 +741,17 @@ export default function OwnerDashboard() {
               compareTo={compareLabel}
               hint="Payments received from customers, minus refunds paid out"
               note={data.sales.current < 0 ? "Refunds paid out were more than the payments received" : undefined}
+              info={
+                <>
+                  <span className="font-semibold text-foreground">Money collected</span> is cash: payments on the day they are received,
+                  including downpayments, minus refunds on the day they are paid back.{" "}
+                  <span className="font-semibold text-foreground">Net sales</span> is the{" "}
+                  <Link href="/manager/reports" className="font-semibold text-primary underline-offset-2 hover:underline">Sales Report</Link>&apos;s
+                  figure: completed orders on the day they were placed, less refunds on the day they were requested.{" "}
+                  <span className="font-semibold text-foreground">Refunds owed</span> are requests still waiting for a manager. The totals
+                  differ when downpayments or paid orders are not yet completed, or a refund is requested in one period and paid in the next.
+                </>
+              }
             />
             {data.netSales && (
               <PrimaryKpiCard
@@ -695,25 +777,14 @@ export default function OwnerDashboard() {
               { label: "Items sold", value: count(data.itemsSold.current), kpi: data.itemsSold, hint: "Units that left the store" },
             ]}
           />
-          <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm">
-            <Info className="h-4 w-4 mt-0.5 shrink-0 text-muted-foreground" aria-hidden />
-            <p className="m-0 text-muted-foreground">
-              <span className="font-semibold text-foreground">Money collected</span> is cash: payments on the day they are received,
-              including downpayments, minus refunds on the day they are paid back.{" "}
-              <span className="font-semibold text-foreground">Net sales</span> is the{" "}
-              <Link href="/manager/reports" className="font-semibold text-primary underline-offset-2 hover:underline">Sales Report</Link>&apos;s
-              figure: completed orders on the day they were placed, less refunds on the day they were requested.{" "}
-              <span className="font-semibold text-foreground">Refunds owed</span> are requests still waiting for a manager. The totals
-              differ when downpayments or paid orders are not yet completed, or a refund is requested in one period and paid in the next.
-            </p>
-          </div>
 
           {/* Trend */}
           <Panel
             title="Money collected over time"
             subtitle={`${periodLabel} · by the ${data.granularity}`}
+            action={compareLabel ? <PreviousToggle checked={showPrevious} onChange={setShowPrevious} /> : undefined}
           >
-            <SalesTrend data={data.trend} compareTo={compareLabel} />
+            <SalesTrend data={data.trend} compareTo={showPrevious ? compareLabel : null} />
           </Panel>
 
           {/* Branches, products, channels */}
