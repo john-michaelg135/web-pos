@@ -500,7 +500,7 @@ export function ViewSalesAnalytics() {
             onRetry: () => void submission.submit(null),
             onCheckStatus: () => void submission.lookUp(),
             onResend: () => {
-              if (window.confirm("The owner may already have this report. Send another copy anyway?")) {
+              if (window.confirm("Send this report again? If the first email did go out, the mailer recognises it and won't send the owner a second copy.")) {
                 void submission.submit(null, { resendUncertain: true });
               }
             },

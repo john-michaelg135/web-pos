@@ -22,7 +22,7 @@ export interface PrintSignSubmission {
   onRetry: () => void;
   /** Look up whether an uncertain send went out. */
   onCheckStatus: () => void;
-  /** Explicitly send another copy after an uncertain delivery. */
+  /** Explicitly send again after an uncertain delivery (the mailer won't duplicate one it already sent). */
   onResend: () => void;
 }
 
@@ -317,7 +317,7 @@ export function PrintSignDialog({
             ) : phase === "uncertain" ? (
               <>
                 <Button type="button" variant="outline" className="gap-2" onClick={submission.onResend}>
-                  Send another copy
+                  Send again
                 </Button>
                 <Button type="button" className="gap-2" onClick={submission.onCheckStatus}>
                   <RotateCcw className="h-4 w-4" />
@@ -361,7 +361,7 @@ function SubmissionStatus({ phase }: { phase: SubmissionPhase }) {
         <div role="status" className={`${box} bg-muted/50 text-muted-foreground`}>
           <Loader2 className="h-4 w-4 shrink-0 animate-spin mt-0.5" />
           {phase.kind === "submitting"
-            ? "Preparing the signed PDF and sending it through Gmail…"
+            ? "Preparing the signed PDF and emailing it to the owner…"
             : "Checking whether the report was sent…"}
         </div>
       );
@@ -388,8 +388,8 @@ function SubmissionStatus({ phase }: { phase: SubmissionPhase }) {
         <div role="alert" className={`${box} bg-amber-500/10 text-foreground`}>
           <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
           <span>
-            <strong>Delivery not confirmed.</strong> {phase.message} The owner may already have it, so check the status
-            {phase.record ? ` (reference ${phase.record.reference})` : ""} or ask the owner before sending another copy.
+            <strong>Delivery not confirmed.</strong> {phase.message} The owner may already have it: check the status
+            {phase.record ? ` (reference ${phase.record.reference})` : ""} first. Sending again won&apos;t give the owner a second copy of an email that already went out.
           </span>
         </div>
       );
