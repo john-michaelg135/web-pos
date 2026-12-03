@@ -31,12 +31,17 @@ interface OwnerDashboard {
   previousDateTo: string | null;
   granularity: Granularity;
   generatedAt: string;
+  /** Money collected (cash basis): payments received minus refunds paid out. */
   sales: Kpi;
+  /** Net sales (accrual basis), the same figure as the Sales Report. */
+  netSales?: Kpi;
+  /** Refund requests waiting for a manager at the end of the period. */
+  refundsOwed?: { amount: number; count: number; asOf: string };
   orders: Kpi;
   averageSale: Kpi;
   itemsSold: Kpi;
   trend: { label: string; sales: number; previousSales: number; isFuture: boolean }[];
-  salesByBranch: { locationId: number; name: string; sales: number; orders: number }[];
+  salesByBranch: { locationId: number; name: string; sales: number; netSales?: number; refundsOwed?: number; orders: number }[];
   topProducts: { productName: string; variationName: string; unitsSold: number; sales: number }[];
   salesByChannel: { channel: string; sales: number; orders: number }[];
   branchesToday: { locationId: number; name: string; shiftStatus: string; salesToday: number; cashOverShort: number | null }[];
@@ -168,6 +173,27 @@ function KpiCard({ label, value, kpi, compareTo, hint }: {
       <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0">{label}</p>
       <p className="text-2xl sm:text-[28px] font-bold text-foreground m-0 tabular-nums truncate">{value}</p>
       <Change kpi={kpi} compareTo={compareTo} />
+    </div>
+  );
+}
+
+function RefundsOwedCard({ owed }: { owed: { amount: number; count: number } }) {
+  const none = owed.count === 0;
+  return (
+    <div
+      className={cn(
+        "rounded-2xl border bg-card p-5 flex flex-col gap-2 min-w-0",
+        none ? "border-border" : "border-amber-300 dark:border-amber-700"
+      )}
+      title="Refunds customers have asked for that a manager hasn't approved or rejected yet. Owed to customers until decided."
+    >
+      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0">Refunds owed</p>
+      <p className="text-2xl sm:text-[28px] font-bold text-foreground m-0 tabular-nums truncate">{peso(owed.amount)}</p>
+      <p className="text-xs text-muted-foreground m-0">
+        {none
+          ? "No refund requests waiting"
+          : `${count(owed.count)} ${owed.count === 1 ? "request" : "requests"} waiting for a manager's decision`}
+      </p>
     </div>
   );
 }
@@ -559,8 +585,12 @@ export default function OwnerDashboard() {
       {data && (
         <div className={cn("flex flex-col gap-6 transition-opacity", isLoading && "opacity-60")}>
           {/* Headline numbers */}
-          <div className="grid grid-cols-1 min-[420px]:grid-cols-2 xl:grid-cols-4 gap-4">
-            <KpiCard label="Money collected" value={peso(data.sales.current)} kpi={data.sales} compareTo={compareLabel} hint="Payments received from customers, after refunds" />
+          <div className="grid grid-cols-1 min-[420px]:grid-cols-2 xl:grid-cols-3 gap-4">
+            <KpiCard label="Money collected" value={peso(data.sales.current)} kpi={data.sales} compareTo={compareLabel} hint="Cash basis: payments received from customers, minus refunds paid out" />
+            {data.netSales && (
+              <KpiCard label="Net sales" value={peso(data.netSales.current)} kpi={data.netSales} compareTo={compareLabel} hint="Accrual basis, same as the Sales Report: completed sales less refunds requested in the period" />
+            )}
+            {data.refundsOwed && <RefundsOwedCard owed={data.refundsOwed} />}
             <KpiCard label="Orders" value={count(data.orders.current)} kpi={data.orders} compareTo={compareLabel} hint="Number of paid sales" />
             <KpiCard label="Average sale" value={peso(data.averageSale.current)} kpi={data.averageSale} compareTo={compareLabel} hint="Typical amount per order" />
             <KpiCard label="Items sold" value={count(data.itemsSold.current)} kpi={data.itemsSold} compareTo={compareLabel} hint="Units that left the store" />
@@ -568,12 +598,13 @@ export default function OwnerDashboard() {
           <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm">
             <Info className="h-4 w-4 mt-0.5 shrink-0 text-muted-foreground" aria-hidden />
             <p className="m-0 text-muted-foreground">
-              <span className="font-semibold text-foreground">Money Collected</span> counts payments on the day they are received,
-              including downpayments, minus refunds. The{" "}
-              <Link href="/manager/reports" className="font-semibold text-primary underline-offset-2 hover:underline">Sales Report</Link>{" "}
-              shows <span className="font-semibold text-foreground">Completed Sales</span> instead: the full value of orders once they are
-              marked Completed, on the day the order was placed. Downpayments and paid orders still waiting to be delivered appear
-              here first, so the two totals can differ.
+              <span className="font-semibold text-foreground">Money collected</span> is cash: payments on the day they are received,
+              including downpayments, minus refunds on the day they are paid back.{" "}
+              <span className="font-semibold text-foreground">Net sales</span> is the{" "}
+              <Link href="/manager/reports" className="font-semibold text-primary underline-offset-2 hover:underline">Sales Report</Link>&apos;s
+              figure: completed orders on the day they were placed, less refunds on the day they were requested.{" "}
+              <span className="font-semibold text-foreground">Refunds owed</span> are requests still waiting for a manager. The totals
+              differ when downpayments or paid orders are not yet completed, or a refund is requested in one period and paid in the next.
             </p>
           </div>
 
@@ -604,8 +635,12 @@ export default function OwnerDashboard() {
                           style={{ width: `${branchMax > 0 ? Math.max(0, (b.sales / branchMax) * 100) : 0}%`, background: "var(--primary)" }}
                         />
                       </div>
-                      <p className="text-[11px] text-muted-foreground m-0 mt-1">
-                        {count(b.orders)} {b.orders === 1 ? "order" : "orders"}
+                      <p className="text-[11px] text-muted-foreground m-0 mt-1 flex flex-wrap gap-x-2">
+                        <span>{count(b.orders)} {b.orders === 1 ? "order" : "orders"}</span>
+                        {b.netSales !== undefined && <span>· Net sales {peso(b.netSales)}</span>}
+                        {!!b.refundsOwed && (
+                          <span className="text-amber-700 dark:text-amber-400">· Refunds owed {peso(b.refundsOwed)}</span>
+                        )}
                       </p>
                     </li>
                   ))}

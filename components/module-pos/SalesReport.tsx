@@ -19,7 +19,10 @@ import { ReportSkeleton } from "@/components/shared/PageSkeleton";
 export interface SalesTotals {
   grossSales: number;
   discounts: number;
+  /** Refund requests filed in the period (approved, pending or later rejected). */
   returns: number;
+  /** Refund requests rejected in the period, added back to sales. */
+  returnsReversed?: number;
   netSales: number;
   transactions: number;
   unitsSold: number;
@@ -56,6 +59,7 @@ export interface SalesProductLine {
   grossSales: number;
   discounts: number;
   returns: number;
+  returnsReversed?: number;
   netSales: number;
   unitsLost: number;
   systemLosses: number;
@@ -76,8 +80,31 @@ export interface SalesReportData {
   byPaymentMethod: SalesLine[];
   byProduct: SalesProductLine[];
   byLossReason: SalesLossLine[];
+  /** Money owed back to customers, rolled forward over the period. */
+  refundsPayable?: RefundsPayable;
   trendGranularity: "day" | "month";
   trend: SalesLine[];
+}
+
+export interface OpenRefund {
+  orderId: number;
+  orderNumber: string;
+  branch: string;
+  reason: string;
+  requestedAt: string;
+  daysOpen: number;
+  amount: number;
+}
+
+/** Owed at the start + requests filed − paid out − rejected = owed at the end. */
+export interface RefundsPayable {
+  asOf: string;
+  opening: number;
+  newRequests: number;
+  paidOut: number;
+  rejected: number;
+  closing: number;
+  openRequests: OpenRefund[];
 }
 
 export interface SalesReportMeta {
@@ -92,7 +119,8 @@ export interface SalesReportMeta {
 export const SALES_REPORT_NOTES = [
   "All amounts are in Philippine pesos (₱). Amounts in parentheses are deductions or decreases.",
   "Sales are recognised on the date the order was placed and include orders marked Completed, including ones later refunded. Pending, cancelled and voided orders are excluded.",
-  "Returns and refunds are recognised on the date the refund was approved, so a refund can relate to a sale from an earlier period.",
+  "Sales returns are recognised on the date the refund was requested (accrual basis), in the same period as the request, whether it is later approved or not. Until a manager decides, the amount is a refund payable owed to the customer (see Refunds payable).",
+  "A refund request rejected in a later period is added back to sales in the period it was rejected, so the figures of a period already reported never change.",
   "Senior Citizen / PWD discounts are the 20% discount and the 12% VAT exemption given at checkout, shown against the regular selling price.",
   "System losses are stock a manager wrote off as unsellable (expired, damaged or mishandled), on the date it was recorded and valued at the selling price at that time. They are not sales or returns, so net sales are shown before them; net sales after system losses deducts them.",
   `${COMPANY_NAME} is not VAT-registered; no output VAT is included in these amounts.`,
@@ -126,6 +154,10 @@ export const peso = (n: number) => (n < 0 ? `(₱${pesoFmt.format(-n)})` : `₱$
 /** A deduction line (discounts, returns) shown as a negative. */
 const deduction = (n: number) => (n === 0 ? peso(0) : `(₱${pesoFmt.format(n)})`);
 const count = (n: number) => n.toLocaleString("en-PH");
+/** Returns less rejected requests added back; positive lowers net sales. */
+const netReturns = (t: { returns: number; returnsReversed?: number }) => t.returns - (t.returnsReversed ?? 0);
+/** Net returns as a deduction: (₱310.00), or a plain amount when rejections outweigh returns. */
+const returnsCell = (t: { returns: number; returnsReversed?: number }) => peso(-netReturns(t));
 const pct = (n: number) => `${n.toFixed(1)}%`;
 
 const manilaDate = (iso: string, opts: Intl.DateTimeFormatOptions) =>
@@ -214,6 +246,59 @@ function Empty({ children }: { children: ReactNode }) {
   return <p className="text-sm text-muted-foreground m-0 py-6 text-center">{children}</p>;
 }
 
+/** Refunds payable roll-forward, then the requests still waiting for a manager. */
+function RefundsPayableTable({ payable }: { payable: RefundsPayable }) {
+  const lines: { label: string; value: string; strong?: boolean; indent?: boolean }[] = [
+    { label: "Owed at the start of the period", value: peso(payable.opening) },
+    { label: "Add: Refund requests filed", value: peso(payable.newRequests), indent: true },
+    { label: "Less: Refunds paid out", value: deduction(payable.paidOut), indent: true },
+    { label: "Less: Requests rejected", value: deduction(payable.rejected), indent: true },
+    { label: "Owed at the end of the period", value: peso(payable.closing), strong: true },
+  ];
+  return (
+    <div className="space-y-5">
+      <TableFrame minWidth={420}>
+        <tbody>
+          {lines.map((l) => (
+            <tr key={l.label} className={l.strong ? "border-t-2 border-border bg-primary/5 font-bold text-foreground" : TR}>
+              <td className={cn(TD, l.indent && "pl-9", l.strong ? "text-foreground" : "text-muted-foreground font-medium")}>{l.label}</td>
+              <td className={cn(TD, NUM, l.strong && "underline decoration-double underline-offset-4")}>{l.value}</td>
+            </tr>
+          ))}
+        </tbody>
+      </TableFrame>
+      {payable.openRequests.length === 0 ? (
+        <Empty>No refund requests were waiting for a decision at the end of the period.</Empty>
+      ) : (
+        <TableFrame minWidth={680}>
+          <thead>
+            <tr className="border-b border-border bg-muted/30">
+              <th className={TH}>Order</th>
+              <th className={TH}>Branch</th>
+              <th className={TH}>Requested</th>
+              <th className={cn(TH, "!text-right")}>Days open</th>
+              <th className={TH}>Reason</th>
+              <th className={cn(TH, "!text-right")}>Amount owed</th>
+            </tr>
+          </thead>
+          <tbody>
+            {payable.openRequests.map((r) => (
+              <tr key={`${r.orderId}|${r.requestedAt}`} className={TR}>
+                <td className={cn(TD, "font-mono text-xs text-foreground whitespace-nowrap")}>{r.orderNumber}</td>
+                <td className={cn(TD, "text-muted-foreground")}>{r.branch}</td>
+                <td className={cn(TD, "text-muted-foreground whitespace-nowrap")}>{manilaDate(r.requestedAt, { month: "short", day: "numeric", year: "numeric" })}</td>
+                <td className={cn(TD, NUM)}>{count(r.daysOpen)}</td>
+                <td className={cn(TD, "text-muted-foreground")}>{r.reason}</td>
+                <td className={cn(TD, NUM, "font-semibold text-foreground")}>{peso(r.amount)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </TableFrame>
+      )}
+    </div>
+  );
+}
+
 /** Breakdown table for branch / channel / payment method lines. */
 function BreakdownTable({ heading, lines, total, detailed }: {
   heading: string;
@@ -244,7 +329,7 @@ function BreakdownTable({ heading, lines, total, detailed }: {
             <td className={cn(TD, NUM)}>{count(l.transactions)}</td>
             {detailed && <td className={cn(TD, NUM)}>{peso(l.grossSales)}</td>}
             {detailed && <td className={cn(TD, NUM)}>{deduction(l.discounts)}</td>}
-            {detailed && <td className={cn(TD, NUM)}>{deduction(l.returns)}</td>}
+            {detailed && <td className={cn(TD, NUM)}>{returnsCell(l)}</td>}
             <td className={cn(TD, NUM, "font-semibold text-foreground")}>{peso(l.netSales)}</td>
             <td className={cn(TD, NUM, "text-muted-foreground")}>{pct(l.share)}</td>
             {losses && <td className={cn(TD, NUM, "text-muted-foreground")}>{l.systemLosses ? deduction(l.systemLosses) : "—"}</td>}
@@ -255,7 +340,7 @@ function BreakdownTable({ heading, lines, total, detailed }: {
           <td className={cn(TD, NUM)}>{count(total.transactions)}</td>
           {detailed && <td className={cn(TD, NUM)}>{peso(total.grossSales)}</td>}
           {detailed && <td className={cn(TD, NUM)}>{deduction(total.discounts)}</td>}
-          {detailed && <td className={cn(TD, NUM)}>{deduction(total.returns)}</td>}
+          {detailed && <td className={cn(TD, NUM)}>{returnsCell(total)}</td>}
           <td className={cn(TD, NUM)}>{peso(total.netSales)}</td>
           <td className={cn(TD, NUM)}>{total.netSales !== 0 ? "100.0%" : "—"}</td>
           {losses && <td className={cn(TD, NUM)}>{deduction(total.systemLosses)}</td>}
@@ -580,7 +665,10 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
   const summaryRows: { label: string; current: number; previous?: number; kind: "money" | "deduction" | "count"; strong?: boolean; indent?: boolean }[] = [
     { label: "Gross sales", current: cur.grossSales, previous: prev?.grossSales, kind: "money" },
     { label: "Less: Senior Citizen / PWD discounts", current: cur.discounts, previous: prev?.discounts, kind: "deduction", indent: true },
-    { label: "Less: Sales returns and refunds", current: cur.returns, previous: prev?.returns, kind: "deduction", indent: true },
+    { label: "Less: Sales returns and refunds (requested)", current: cur.returns, previous: prev?.returns, kind: "deduction", indent: true },
+    ...(cur.returnsReversed || prev?.returnsReversed
+      ? [{ label: "Add: Rejected refund requests reversed", current: cur.returnsReversed ?? 0, previous: prev ? prev.returnsReversed ?? 0 : undefined, kind: "money" as const, indent: true }]
+      : []),
     { label: "Net sales", current: cur.netSales, previous: prev?.netSales, kind: "money", strong: true },
     { label: "Less: System losses (stock written off)", current: cur.systemLosses ?? 0, previous: prev?.systemLosses, kind: "deduction", indent: true },
     { label: "Net sales after system losses", current: cur.netAfterLosses ?? cur.netSales, previous: prev?.netAfterLosses, kind: "money", strong: true },
@@ -588,7 +676,7 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
   const statRows: { label: string; current: number; previous?: number; money: boolean }[] = [
     { label: "Number of transactions", current: cur.transactions, previous: prev?.transactions, money: false },
     { label: "Units sold", current: cur.unitsSold, previous: prev?.unitsSold, money: false },
-    { label: "Refunds processed", current: cur.refundCount, previous: prev?.refundCount, money: false },
+    { label: "Refund requests filed", current: cur.refundCount, previous: prev?.refundCount, money: false },
     { label: "Units written off (system losses)", current: cur.unitsLost ?? 0, previous: prev?.unitsLost, money: false },
     { label: "Average transaction value", current: cur.averageTransaction, previous: prev?.averageTransaction, money: true },
   ];
@@ -604,6 +692,7 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
   );
   const hasLosses = (cur.systemLosses ?? 0) > 0;
   const lossReasons = data.byLossReason ?? [];
+  const payable = data.refundsPayable;
 
   return (
     <ReportPrintFrame title="Sales Report" periodLabel={periodLabel} branchLabel={branchLabel}>
@@ -705,6 +794,16 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
                 </tbody>
               </TableFrame>
             </Section>
+
+            {payable && (
+              <Section
+                number={next()}
+                title="Refunds payable"
+                subtitle={`Money owed back to customers for refund requests not yet decided, as of ${manilaDate(payable.asOf, { month: "long", day: "numeric", year: "numeric" })}`}
+              >
+                <RefundsPayableTable payable={payable} />
+              </Section>
+            )}
 
             <Section
               number={next()}
@@ -831,7 +930,7 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
             <Section
               number={next()}
               title={data.trendGranularity === "day" ? "Daily sales" : "Monthly sales"}
-              subtitle="Sales by order date; returns by the date the refund was approved"
+              subtitle="Sales by order date; returns by the date the refund was requested, less rejections added back"
             >
               {data.trend.length === 0 ? (
                 <Empty>No sales in this period.</Empty>
@@ -851,7 +950,7 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
                   </thead>
                   <tbody>
                     {data.trend.map((d) => {
-                      const idle = d.grossSales === 0 && d.returns === 0;
+                      const idle = d.grossSales === 0 && netReturns(d) === 0 && d.returns === 0;
                       const dash = <span className="text-muted-foreground/60">—</span>;
                       return (
                         <tr key={d.label} className={cn(TR, idle && "text-muted-foreground")}>
@@ -860,7 +959,7 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
                           <td className={cn(TD, NUM)}>{d.unitsSold ? count(d.unitsSold) : dash}</td>
                           <td className={cn(TD, NUM)}>{d.grossSales ? peso(d.grossSales) : dash}</td>
                           <td className={cn(TD, NUM)}>{d.discounts ? deduction(d.discounts) : dash}</td>
-                          <td className={cn(TD, NUM)}>{d.returns ? deduction(d.returns) : dash}</td>
+                          <td className={cn(TD, NUM)}>{netReturns(d) ? returnsCell(d) : dash}</td>
                           <td className={cn(TD, NUM, !idle && "font-semibold text-foreground")}>{idle ? dash : peso(d.netSales)}</td>
                           {hasLosses && <td className={cn(TD, NUM)}>{d.systemLosses ? deduction(d.systemLosses) : dash}</td>}
                         </tr>
@@ -872,7 +971,7 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
                       <td className={cn(TD, NUM)}>{count(cur.unitsSold)}</td>
                       <td className={cn(TD, NUM)}>{peso(cur.grossSales)}</td>
                       <td className={cn(TD, NUM)}>{deduction(cur.discounts)}</td>
-                      <td className={cn(TD, NUM)}>{deduction(cur.returns)}</td>
+                      <td className={cn(TD, NUM)}>{returnsCell(cur)}</td>
                       <td className={cn(TD, NUM)}>{peso(cur.netSales)}</td>
                       {hasLosses && <td className={cn(TD, NUM)}>{deduction(cur.systemLosses)}</td>}
                     </tr>
@@ -916,7 +1015,9 @@ export function salesReportXlsx(data: SalesReportData, meta: SalesReportMeta): B
   rows.push(header("Particulars", "This period", "Previous period"));
   rows.push(["Gross sales", money(data.current.grossSales), prev ? money(prev.grossSales) : null]);
   rows.push(["Less: Senior Citizen / PWD discounts", less(data.current.discounts), prev ? less(prev.discounts) : null]);
-  rows.push(["Less: Sales returns and refunds", less(data.current.returns), prev ? less(prev.returns) : null]);
+  rows.push(["Less: Sales returns and refunds (requested)", less(data.current.returns), prev ? less(prev.returns) : null]);
+  if (data.current.returnsReversed || prev?.returnsReversed)
+    rows.push(["Add: Rejected refund requests reversed", money(data.current.returnsReversed ?? 0), prev ? money(prev.returnsReversed ?? 0) : null]);
   rows.push([
     { v: "Net sales", s: "totalLabel" },
     { v: data.current.netSales, s: "totalMoney" },
@@ -930,16 +1031,43 @@ export function salesReportXlsx(data: SalesReportData, meta: SalesReportMeta): B
   ]);
   rows.push(["Number of transactions", data.current.transactions, prev?.transactions ?? null]);
   rows.push(["Units sold", data.current.unitsSold, prev?.unitsSold ?? null]);
-  rows.push(["Refunds processed", data.current.refundCount, prev?.refundCount ?? null]);
+  rows.push(["Refund requests filed", data.current.refundCount, prev?.refundCount ?? null]);
   rows.push(["Units written off (system losses)", data.current.unitsLost ?? 0, prev?.unitsLost ?? null]);
   rows.push(["Average transaction value", money(data.current.averageTransaction), prev ? money(prev.averageTransaction) : null]);
   blank();
+
+  const rp = data.refundsPayable;
+  if (rp) {
+    section("Refunds payable", 3);
+    rows.push(header("Particulars", "Amount", ""));
+    rows.push(["Owed at the start of the period", money(rp.opening), null]);
+    rows.push(["Add: Refund requests filed", money(rp.newRequests), null]);
+    rows.push(["Less: Refunds paid out", less(rp.paidOut), null]);
+    rows.push(["Less: Requests rejected", less(rp.rejected), null]);
+    rows.push([{ v: "Owed at the end of the period", s: "totalLabel" }, { v: rp.closing, s: "totalMoney" }, { v: null, s: "totalMoney" }]);
+    if (rp.openRequests.length > 0) {
+      blank();
+      section("Refund requests still open", 6);
+      rows.push(header("Order", "Branch", "Requested", "Days open", "Reason", "Amount"));
+      rp.openRequests.forEach((r) =>
+        rows.push([
+          r.orderNumber,
+          r.branch,
+          new Date(r.requestedAt).toLocaleDateString("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium" }),
+          r.daysOpen,
+          r.reason,
+          money(r.amount),
+        ])
+      );
+    }
+    blank();
+  }
 
   const breakdown = (title: string, heading: string, lines: SalesLine[]) => {
     section(title, 7);
     rows.push(header(heading, "Transactions", "Gross sales", "Discounts", "Returns", "Net sales", "% of net"));
     lines.forEach((l) =>
-      rows.push([l.label, l.transactions, money(l.grossSales), less(l.discounts), less(l.returns), money(l.netSales), share(l.share)])
+      rows.push([l.label, l.transactions, money(l.grossSales), less(l.discounts), less(netReturns(l)), money(l.netSales), share(l.share)])
     );
     const c = data.current;
     rows.push([
@@ -947,7 +1075,7 @@ export function salesReportXlsx(data: SalesReportData, meta: SalesReportMeta): B
       { v: c.transactions, s: "totalCount" },
       { v: c.grossSales, s: "totalMoney" },
       { v: c.discounts ? -c.discounts : 0, s: "totalMoney" },
-      { v: c.returns ? -c.returns : 0, s: "totalMoney" },
+      { v: -netReturns(c), s: "totalMoney" },
       { v: c.netSales, s: "totalMoney" },
       { v: c.netSales !== 0 ? 100 : null, s: "totalPercent" },
     ]);
@@ -970,7 +1098,7 @@ export function salesReportXlsx(data: SalesReportData, meta: SalesReportMeta): B
       p.unitsSold ? money(p.averageUnitPrice) : null,
       money(p.grossSales),
       less(p.discounts),
-      less(p.returns),
+      less(netReturns(p)),
       money(p.netSales),
       share(p.share),
       p.unitsLost ?? 0,
@@ -978,7 +1106,7 @@ export function salesReportXlsx(data: SalesReportData, meta: SalesReportMeta): B
     ]);
   });
   const t = data.byProduct.reduce(
-    (a, p) => ({ sold: a.sold + p.unitsSold, returned: a.returned + p.unitsReturned, gross: a.gross + p.grossSales, disc: a.disc + p.discounts, ret: a.ret + p.returns, net: a.net + p.netSales }),
+    (a, p) => ({ sold: a.sold + p.unitsSold, returned: a.returned + p.unitsReturned, gross: a.gross + p.grossSales, disc: a.disc + p.discounts, ret: a.ret + netReturns(p), net: a.net + p.netSales }),
     { sold: 0, returned: 0, gross: 0, disc: 0, ret: 0, net: 0 }
   );
   rows.push([
@@ -990,7 +1118,7 @@ export function salesReportXlsx(data: SalesReportData, meta: SalesReportMeta): B
     { v: t.sold ? (t.gross - t.disc) / t.sold : null, s: "totalMoney" },
     { v: t.gross, s: "totalMoney" },
     { v: t.disc ? -t.disc : 0, s: "totalMoney" },
-    { v: t.ret ? -t.ret : 0, s: "totalMoney" },
+    { v: -t.ret, s: "totalMoney" },
     { v: t.net, s: "totalMoney" },
     { v: t.gross ? 100 : null, s: "totalPercent" },
     { v: data.current.unitsLost ?? 0, s: "totalCount" },
@@ -1023,7 +1151,7 @@ export function salesReportXlsx(data: SalesReportData, meta: SalesReportMeta): B
       d.unitsSold,
       money(d.grossSales),
       less(d.discounts),
-      less(d.returns),
+      less(netReturns(d)),
       money(d.netSales),
       less(d.systemLosses ?? 0),
     ])
@@ -1035,7 +1163,7 @@ export function salesReportXlsx(data: SalesReportData, meta: SalesReportMeta): B
     { v: c.unitsSold, s: "totalCount" },
     { v: c.grossSales, s: "totalMoney" },
     { v: c.discounts ? -c.discounts : 0, s: "totalMoney" },
-    { v: c.returns ? -c.returns : 0, s: "totalMoney" },
+    { v: -netReturns(c), s: "totalMoney" },
     { v: c.netSales, s: "totalMoney" },
     { v: c.systemLosses ? -c.systemLosses : 0, s: "totalMoney" },
   ]);
@@ -1044,7 +1172,8 @@ export function salesReportXlsx(data: SalesReportData, meta: SalesReportMeta): B
   section("Notes", 8);
   [
     "Amounts in Philippine pesos; amounts in parentheses are deductions or decreases.",
-    "Sales are recognised on the date the order was placed; returns on the date the refund was approved.",
+    "Sales are recognised on the date the order was placed; returns on the date the refund was requested (accrual basis). Requests not yet decided are refunds payable.",
+    "A refund request rejected in a later period is added back to sales in the period it was rejected; reported periods never change.",
     "System losses are stock written off as unsellable, on the date recorded and valued at the selling price then. They are not sales or returns; net sales after system losses deducts them.",
     `${COMPANY_NAME} is not VAT-registered; no output VAT is included in these amounts.`,
   ].forEach((n, i) => rows.push([{ v: `${i + 1}. ${n}`, s: "note" }]));
