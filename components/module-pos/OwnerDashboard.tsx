@@ -260,7 +260,7 @@ function KpiCard({ label, value, definition, info, comparison, size = "secondary
       <p
         className={cn(
           "font-bold m-0 tabular-nums truncate",
-          primary ? "text-3xl sm:text-4xl" : "text-xl",
+          tone === "calm" ? "text-2xl" : primary ? "text-3xl sm:text-4xl" : "text-xl",
           tone === "negative" ? "text-metric-negative" : tone === "calm" ? "text-muted-foreground" : "text-foreground"
         )}
         title={value}
@@ -698,16 +698,21 @@ export default function OwnerDashboard() {
     [data],
   );
   const channelTotal = useMemo(() => channels.reduce((sum, c) => sum + Math.max(0, c.netSales), 0), [channels]);
-  const branchMax = useMemo(
-    () => (data ? Math.max(0, ...data.salesByBranch.map((b) => b.netSales)) : 0),
-    [data],
-  );
+  // A breakdown of one value is not a breakdown: with a single selling channel the panel says so in words.
+  const sellingChannels = useMemo(() => channels.filter((c) => c.netSales > 0), [channels]);
+  // Branches with no sales get one muted line instead of a full row each.
+  const [activeBranches, idleBranches] = useMemo(() => {
+    const all = data?.salesByBranch ?? [];
+    const idle = (b: OwnerDashboard["salesByBranch"][number]) => b.netSales === 0 && b.transactions === 0;
+    return [all.filter((b) => !idle(b)), all.filter(idle)];
+  }, [data]);
+  const branchMax = useMemo(() => Math.max(0, ...activeBranches.map((b) => b.netSales)), [activeBranches]);
 
   // The route guard already sends everyone else elsewhere; this keeps the page empty if they slip through.
   if (!isOwner) return null;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6 min-w-0">
       {/* Greeting + controls */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div className="min-w-0">
@@ -829,10 +834,16 @@ export default function OwnerDashboard() {
                 data.refundsPending.count > 0 && "border-amber-300 bg-amber-50/60 dark:border-amber-700 dark:bg-amber-950/20"
               )}
               value={peso(data.refundsPending.amount)}
+              tone={data.refundsPending.count === 0 ? "calm" : undefined}
               definition={
-                data.refundsPending.count === 0
-                  ? "No refund requests waiting"
-                  : `${count(data.refundsPending.count)} ${data.refundsPending.count === 1 ? "request" : "requests"} waiting for a manager's decision`
+                data.refundsPending.count === 0 ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--metric-positive)" }} aria-hidden />
+                    All clear: no refund requests waiting
+                  </span>
+                ) : (
+                  `${count(data.refundsPending.count)} ${data.refundsPending.count === 1 ? "request" : "requests"} waiting for a manager's decision`
+                )
               }
               comparison={<p className="text-xs text-muted-foreground m-0">Not deducted from net sales until approved</p>}
               info="Refunds customers have asked for that a manager hasn't approved or rejected yet, as of the end of the period (or now). They are deducted from net sales only once approved."
@@ -904,30 +915,57 @@ export default function OwnerDashboard() {
               {data.salesByBranch.length === 0 ? (
                 <p className="text-sm text-muted-foreground m-0">No branches to show.</p>
               ) : (
-                <ol className="flex flex-col gap-3.5 m-0 p-0 list-none">
-                  {data.salesByBranch.map((b) => (
-                    <li key={b.locationId} className="min-w-0">
-                      <div className="flex items-baseline justify-between gap-3 text-sm">
-                        <span className="truncate text-foreground">{b.name}</span>
-                        <span className="shrink-0 font-semibold text-foreground tabular-nums">{peso(b.netSales)}</span>
-                      </div>
-                      <div className="mt-1.5 h-2 rounded-full bg-muted overflow-hidden">
-                        <div
-                          className="h-full rounded-full"
-                          style={{ width: `${branchMax > 0 ? Math.max(0, (b.netSales / branchMax) * 100) : 0}%`, background: "var(--primary)" }}
-                        />
-                      </div>
-                      <p className="text-[11px] text-muted-foreground m-0 mt-1 flex flex-wrap gap-x-2">
-                        <span>{count(b.transactions)} {b.transactions === 1 ? "transaction" : "transactions"}</span>
-                        <span>· Collections {peso(b.collections)}</span>
-                        {!!b.otherIncome && <span>· Other income {peso(b.otherIncome)}</span>}
-                        {!!b.refundsPending && (
-                          <span className="text-amber-700 dark:text-amber-400">· Refunds pending {peso(b.refundsPending)}</span>
-                        )}
-                      </p>
-                    </li>
-                  ))}
-                </ol>
+                <>
+                  {activeBranches.length === 0 && <p className="text-sm text-muted-foreground m-0">No branch has sales in this period.</p>}
+                  <ol className="flex flex-col gap-3.5 m-0 p-0 list-none">
+                    {activeBranches.map((b) => (
+                      <li key={b.locationId} className="min-w-0">
+                        <div className="flex items-baseline justify-between gap-3 text-sm min-w-0">
+                          <span className="min-w-0 truncate text-foreground" title={b.name}>{b.name}</span>
+                          <span className="shrink-0 font-semibold text-foreground tabular-nums">{peso(b.netSales)}</span>
+                        </div>
+                        <div className="mt-1.5 h-2 rounded-full bg-muted overflow-hidden">
+                          <div
+                            className="h-full rounded-full"
+                            style={{ width: `${branchMax > 0 ? Math.max(0, (b.netSales / branchMax) * 100) : 0}%`, background: "var(--primary)" }}
+                          />
+                        </div>
+                        <p className="text-[11px] text-muted-foreground m-0 mt-1 flex flex-wrap gap-x-2">
+                          <span>{count(b.transactions)} {b.transactions === 1 ? "transaction" : "transactions"}</span>
+                          <span>· Collections {peso(b.collections)}</span>
+                          {!!b.otherIncome && <span>· Other income {peso(b.otherIncome)}</span>}
+                          {!!b.refundsPending && (
+                            <span className="text-amber-700 dark:text-amber-400">· Refunds pending {peso(b.refundsPending)}</span>
+                          )}
+                        </p>
+                      </li>
+                    ))}
+                  </ol>
+                  {idleBranches.length > 0 && (
+                    <details className={cn("group text-xs text-muted-foreground", activeBranches.length > 0 && "mt-4 border-t border-border pt-3")}>
+                      <summary className="cursor-pointer list-none inline-flex min-h-11 items-center gap-1 font-medium hover:text-foreground">
+                        <span aria-hidden className="transition-transform group-open:rotate-90">›</span>
+                        {idleBranches.length} {idleBranches.length === 1 ? "branch" : "branches"} with no sales this period
+                      </summary>
+                      <ul className="m-0 mt-1 p-0 list-none flex flex-col gap-1">
+                        {idleBranches.map((b) => (
+                          <li key={b.locationId} className="flex justify-between gap-3 min-w-0">
+                            <span className="min-w-0 truncate" title={b.name}>{b.name}</span>
+                            {(!!b.collections || !!b.otherIncome || !!b.refundsPending) && (
+                              <span className="shrink-0 tabular-nums">
+                                {[
+                                  b.collections ? `Collections ${peso(b.collections)}` : null,
+                                  b.otherIncome ? `Other income ${peso(b.otherIncome)}` : null,
+                                  b.refundsPending ? `Refunds pending ${peso(b.refundsPending)}` : null,
+                                ].filter(Boolean).join(" · ")}
+                              </span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </>
               )}
             </Panel>
 
@@ -957,28 +995,37 @@ export default function OwnerDashboard() {
             <Panel title="Net sales by channel" subtitle={periodLabel} className="lg:col-span-2 xl:col-span-1">
               {channelTotal <= 0 ? (
                 <p className="text-sm text-muted-foreground m-0">No sales yet.</p>
+              ) : sellingChannels.length === 1 ? (
+                <p className="text-sm text-foreground m-0">
+                  All <span className="font-semibold tabular-nums">{peso(sellingChannels[0].netSales)}</span> of net sales came from{" "}
+                  <span className="font-semibold">{sellingChannels[0].channel}</span>
+                  <span className="text-muted-foreground">
+                    {" "}({count(sellingChannels[0].transactions)} {sellingChannels[0].transactions === 1 ? "transaction" : "transactions"}).
+                  </span>
+                </p>
               ) : (
                 <>
                   <div className="flex h-3 rounded-full overflow-hidden bg-muted gap-0.5" aria-hidden>
-                    {channels
-                      .filter((c) => c.netSales > 0)
-                      .map((c) => (
-                        <div key={c.channel} style={{ width: `${(c.netSales / channelTotal) * 100}%`, background: CHANNEL_COLORS[c.channel] }} />
-                      ))}
+                    {sellingChannels.map((c) => (
+                      <div key={c.channel} style={{ width: `${(c.netSales / channelTotal) * 100}%`, background: CHANNEL_COLORS[c.channel] }} />
+                    ))}
                   </div>
                   <ul className="flex flex-col gap-3 m-0 mt-5 p-0 list-none">
-                    {channels.map((c) => (
-                      <li key={c.channel} className="flex items-center gap-3 text-sm">
+                    {sellingChannels.map((c) => (
+                      <li key={c.channel} className="flex items-center gap-3 text-sm min-w-0">
                         <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: CHANNEL_COLORS[c.channel] }} />
-                        <span className="flex-1 text-foreground">{c.channel}</span>
-                        <span className="text-muted-foreground tabular-nums">
-                          {channelTotal > 0 ? Math.round((Math.max(0, c.netSales) / channelTotal) * 100) : 0}%
-                        </span>
+                        <span className="flex-1 min-w-0 truncate text-foreground" title={c.channel}>{c.channel}</span>
+                        <span className="text-muted-foreground tabular-nums">{Math.round((c.netSales / channelTotal) * 100)}%</span>
                         <span className="w-28 text-right font-semibold text-foreground tabular-nums">{peso(c.netSales)}</span>
                       </li>
                     ))}
                   </ul>
                 </>
+              )}
+              {channelTotal > 0 && channels.length > sellingChannels.length && (
+                <p className="text-xs text-muted-foreground m-0 mt-4">
+                  No sales from {channels.filter((c) => c.netSales <= 0).map((c) => c.channel).join(" or ")}.
+                </p>
               )}
             </Panel>
           </div>
