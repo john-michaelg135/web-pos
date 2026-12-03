@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import {
   COMPANY_NAME,
   ReportDetailsStrip,
@@ -197,9 +198,11 @@ function PercentChange({ current, previous }: { current: number; previous?: numb
   const c = change(current, previous);
   if (!c || c.percent === null) return <span className="text-muted-foreground">—</span>;
   const tone = c.diff > 0 ? "var(--metric-positive)" : c.diff < 0 ? "var(--metric-negative)" : undefined;
+  // Same arrows as the owner's dashboard.
+  const Icon = c.percent > 0 ? ArrowUpRight : c.percent < 0 ? ArrowDownRight : null;
   return (
-    <span className="font-semibold" style={{ color: tone }}>
-      {c.percent > 0 ? "▲ " : c.percent < 0 ? "▼ " : ""}
+    <span className="inline-flex items-center justify-end gap-0.5 font-semibold" style={{ color: tone }}>
+      {Icon && <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />}
       {Math.abs(c.percent).toFixed(1)}%
     </span>
   );
