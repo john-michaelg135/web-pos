@@ -9,6 +9,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
+import { OwnerDashboardBodySkeleton } from "@/components/shared/PageSkeleton";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAuth } from "@/context/AuthContext";
@@ -495,43 +496,6 @@ function CashCount({ value }: { value: number | null }) {
   );
 }
 
-function Skeleton({ className }: { className?: string }) {
-  return <div className={cn("animate-pulse rounded-2xl bg-primary/[0.07] dark:bg-primary/15", className)} />;
-}
-
-/** Loading shape of the headline row and the stats strip, matching the real cards. */
-function KpiSkeleton() {
-  const bar = "animate-pulse rounded-md bg-primary/[0.07] dark:bg-primary/15";
-  return (
-    <>
-      <div className={KPI_GRID}>
-        {[0, 1, 2].map((i) => (
-          <div key={i} className="relative rounded-2xl border border-border bg-card p-5 sm:p-6 flex flex-col gap-3 overflow-hidden">
-            <div className="flex justify-between gap-3">
-              <div className={cn(bar, "h-3 w-28")} />
-              <div className={cn(bar, "h-3 w-16")} />
-            </div>
-            <div className={cn(bar, i < 2 ? "h-10 w-48" : "h-8 w-32")} />
-            <div className={cn(bar, "h-3 w-40")} />
-          </div>
-        ))}
-      </div>
-      <div className={KPI_GRID}>
-        {[0, 1, 2].map((i) => (
-          <div
-            key={i}
-            className={cn("rounded-2xl border border-border bg-card px-5 py-4 sm:px-6 flex flex-col gap-2", i === 2 && "md:col-span-2 xl:col-span-1")}
-          >
-            <div className={cn(bar, "h-3 w-20")} />
-            <div className={cn(bar, "h-6 w-24")} />
-            <div className={cn(bar, "h-3 w-36")} />
-          </div>
-        ))}
-      </div>
-    </>
-  );
-}
-
 // ── Dashboard ───────────────────────────────────────────────────────
 
 export default function OwnerDashboard() {
@@ -745,10 +709,9 @@ export default function OwnerDashboard() {
       )}
 
       {!data && !error && (
-        <>
-          <KpiSkeleton />
-          <Skeleton className="h-80" />
-        </>
+        <div role="status" aria-label="Loading dashboard">
+          <OwnerDashboardBodySkeleton />
+        </div>
       )}
 
       {data && (
