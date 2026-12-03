@@ -39,6 +39,15 @@ import { DeleteConfirmDialog } from "@/components/module-pos/DeleteConfirmDialog
 import { LocationSelects } from "@/components/module-pos/LocationSelects";
 import { useMediaQuery } from "@/components/module-pos/useMediaQuery";
 import PwdFormModal from "@/components/module-pos/PwdFormModal";
+import {
+  apiMessage,
+  changedQuote,
+  idNumberError,
+  peso2,
+  quoteSeniorPwd,
+  type SeniorPwdIdType,
+  type SeniorPwdQuote,
+} from "@/components/module-pos/seniorPwdDiscount";
 import StartingCashGate from "@/components/module-pos/StartingCashGate";
 import { cn } from "@/lib/utils";
 import { isSuperUser, probeRoleFor } from "@/lib/portal/roles";
@@ -66,8 +75,6 @@ type Product = {
 
 type CartItem = Product & { quantity: number };
 
-// Senior/PWD discount entry is hidden for now; set to true to show the Apply control again.
-const SHOW_SENIOR_PWD = false;
 
 const mockProducts: Product[] = [];
 
@@ -246,6 +253,12 @@ export default function ViewSalesProcessing() {
   // US-6 & US-7: Discounts & Vouchers
   const [isSeniorPWD, setIsSeniorPWD] = useState(false);
   const [showPwdModal, setShowPwdModal] = useState(false);
+  // Issue #17: the configured rule, priced by api-pos on one unit the cashier picks.
+  const [pwdIdType, setPwdIdType] = useState<SeniorPwdIdType>("Senior");
+  const [pwdVariationId, setPwdVariationId] = useState<number | null>(null);
+  const [pwdQuote, setPwdQuote] = useState<{ key: string; quote: SeniorPwdQuote | null; error: string | null } | null>(null);
+  // One id per checkout attempt, so a retried submit can't make (or charge) a second sale.
+  const checkoutRequestId = useRef<string | null>(null);
   const [idNumber, setIdNumber] = useState("");
   const [pwdFirstName, setPwdFirstName] = useState("");
   const [pwdMiddleName, setPwdMiddleName] = useState("");
@@ -366,43 +379,99 @@ export default function ViewSalesProcessing() {
   );
   const isInstitutional = institutionalSelected || (!isPreOrder && institutionalWeightKg >= 20);
 
-  const pwdDetails = useMemo(() => {
-    if (!isSeniorPWD) {
-      return {
-        vatExempt: 0,
-        discount: 0,
-        total: subtotal
-      };
+  // Issue #17: the Senior/PWD preview comes from api-pos, which prices the saved sale the same way.
+  const pwdItems = useMemo(
+    () => cart.map((item) => ({ variationId: Number(item.id), quantity: Number(item.quantity) || 0 })).filter((i) => i.quantity > 0),
+    [cart],
+  );
+  // The chosen unit, while it is still in the cart; otherwise api-pos picks the highest-priced one.
+  const chosenPwdVariation = pwdVariationId !== null && pwdItems.some((i) => i.variationId === pwdVariationId) ? pwdVariationId : null;
+  // In-store sales only: institutional orders are priced without it.
+  const seniorApplies = isSeniorPWD && !isInstitutional;
+  const pwdQuoteKey = seniorApplies
+    ? JSON.stringify([effectiveLocationId, idNumber.trim(), pwdIdType, chosenPwdVariation, pwdItems])
+    : null;
+  const [pwdQuoteRetry, setPwdQuoteRetry] = useState(0);
+  useEffect(() => {
+    if (!pwdQuoteKey || pwdItems.length === 0) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      quoteSeniorPwd({
+        locationId: effectiveLocationId ? Number(effectiveLocationId) : null,
+        seniorPwdId: idNumber.trim(),
+        seniorPwdType: pwdIdType,
+        seniorPwdVariationId: chosenPwdVariation,
+        items: pwdItems,
+      }).then(
+        (quote) => { if (active) setPwdQuote({ key: pwdQuoteKey, quote, error: null }); },
+        (err) => {
+          if (active) setPwdQuote({ key: pwdQuoteKey, quote: null, error: apiMessage(err, "The Senior/PWD discount could not be checked.") });
+        },
+      );
+    }, 250);
+    return () => { active = false; clearTimeout(timer); };
+    // pwdQuoteKey covers the inputs; pwdQuoteRetry re-asks after a failure.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pwdQuoteKey, pwdQuoteRetry]);
+
+  const currentPwdQuote = pwdQuoteKey && pwdQuote?.key === pwdQuoteKey ? pwdQuote : null;
+  const seniorQuote = currentPwdQuote?.quote ?? null;
+  const seniorQuoteError = currentPwdQuote?.error ?? null;
+  const seniorQuoteLoading = seniorApplies && pwdItems.length > 0 && !currentPwdQuote;
+  const pwdDiscountedItem = seniorQuote ? cart.find((i) => Number(i.id) === seniorQuote.variationId) : undefined;
+
+  const vatAmount = subtotal * 0.12;
+  const discountAmount = seniorApplies ? seniorQuote?.discount ?? 0 : 0;
+  const total = seniorApplies && seniorQuote ? seniorQuote.total : subtotal;
+
+  const clearSeniorPwd = () => {
+    setIsSeniorPWD(false);
+    setIdNumber("");
+    setPwdFirstName("");
+    setPwdMiddleName("");
+    setPwdLastName("");
+    setPwdSuffix("");
+    setPwdCustomerName("");
+    setPwdStreet("");
+    setPwdBarangay("");
+    setPwdCity("");
+    setPwdProvince("");
+    setPwdZipCode("");
+    setPwdVariationId(null);
+    setPwdQuote(null);
+  };
+
+  /** The Senior/PWD lines under the subtotal: what was taken off which unit, and what is left of the allowance. */
+  const renderSeniorPwdLines = (size: "compact" | "full") => {
+    const small = size === "compact";
+    const row = small ? "flex justify-between text-[10px] font-bold uppercase mb-1" : "flex justify-between text-sm";
+    const note = small ? "text-[10px] text-muted-foreground mb-1" : "text-xs text-muted-foreground";
+    if (seniorQuoteLoading) return <p className={note}>Checking the Senior/PWD discount…</p>;
+    if (seniorQuoteError) {
+      return (
+        <p role="alert" className={cn(note, "text-destructive")}>
+          {seniorQuoteError}{" "}
+          <button type="button" className="underline font-semibold" onClick={() => setPwdQuoteRetry((n) => n + 1)}>Retry</button>
+          {" "}or remove the discount.
+        </p>
+      );
     }
-    let vatExemptTotal = 0;
-    let discountTotal = 0;
-    let finalTotal = 0;
-
-    cart.forEach(item => {
-      const qty = Number(item.quantity) || 0;
-      const basePrice = item.price;
-      const vatExemptPrice = Math.round((basePrice / 1.12) * 100) / 100;
-      const discountedPrice = Math.round((vatExemptPrice * 0.80) * 100) / 100;
-
-      const itemVatExempt = (basePrice - vatExemptPrice) * qty;
-      const itemDiscount = (vatExemptPrice * 0.20) * qty;
-      const itemFinal = discountedPrice * qty;
-
-      vatExemptTotal += itemVatExempt;
-      discountTotal += itemDiscount;
-      finalTotal += itemFinal;
-    });
-
-    return {
-      vatExempt: vatExemptTotal,
-      discount: discountTotal,
-      total: finalTotal
-    };
-  }, [cart, isSeniorPWD, subtotal]);
-
-  const vatAmount = isSeniorPWD ? 0 : subtotal * 0.12;
-  const discountAmount = isSeniorPWD ? pwdDetails.discount : 0;
-  const total = isSeniorPWD ? pwdDetails.total : subtotal;
+    if (!seniorQuote) return null;
+    return (
+      <>
+        <div className={cn(row, "text-destructive")}>
+          <span>Senior/PWD discount{pwdDiscountedItem ? ` · 1 × ${pwdDiscountedItem.name}` : ""}</span>
+          <span>- {peso2(seniorQuote.discount)}</span>
+        </div>
+        <p className={note}>
+          {seniorQuote.rule.summary}. Left this {seniorQuote.rule.per} after this sale: {peso2(seniorQuote.allowanceRemainingAfter)}.
+        </p>
+        {seniorQuote.reductionMessage && (
+          <p role="status" className={cn(note, "text-amber-700 dark:text-amber-400")}>{seniorQuote.reductionMessage}</p>
+        )}
+      </>
+    );
+  };
 
   const validate = () => {
     let hasInvalidQty = false;
@@ -465,45 +534,16 @@ export default function ViewSalesProcessing() {
       }
     }
     if (isSeniorPWD) {
-      const trimmedId = idNumber.trim();
-      if (!trimmedId) {
-        newErrors.idNumber = "Please input information";
-      } else if (!/^\d{2}-\d{4}-\d{3}-\d{7}$/.test(trimmedId)) {
-        newErrors.idNumber = "Invalid format. Expected: RR-PPMM-BBB-NNNNNNN";
-      }
-
-      const normPwdCustomerName = toTitleCase(pwdCustomerName);
-      const normPwdStreet = toTitleCase(pwdStreet);
-      const normPwdBarangay = toTitleCase(pwdBarangay);
-      const normPwdCity = toTitleCase(pwdCity);
-      const normPwdProvince = toTitleCase(pwdProvince);
-
-      setPwdCustomerName(normPwdCustomerName);
-      setPwdStreet(normPwdStreet);
-      setPwdBarangay(normPwdBarangay);
-      setPwdCity(normPwdCity);
-      setPwdProvince(normPwdProvince);
-
-      if (!normPwdCustomerName.trim()) {
-        newErrors.pwdCustomerName = "Please input Customer Name";
-      }
-      if (!normPwdStreet.trim()) {
-        newErrors.pwdStreet = "Please input Street";
-      }
-      if (!normPwdBarangay.trim()) {
-        newErrors.pwdBarangay = "Please input Barangay";
-      }
-      if (!normPwdCity.trim()) {
-        newErrors.pwdCity = "Please input City";
-      }
-      if (!normPwdProvince.trim()) {
-        newErrors.pwdProvince = "Please input Province";
-      }
-      if (!pwdZipCode.trim()) {
-        newErrors.pwdZipCode = "Please input Zip Code";
-      } else if (!/^\d{4}$/.test(pwdZipCode.trim())) {
-        newErrors.pwdZipCode = "Zip Code must be 4 digits";
-      }
+      const idError = idNumberError(pwdIdType, idNumber);
+      if (idError) newErrors.idNumber = idError;
+      if (!pwdFirstName.trim()) newErrors.pwdFirstName = "Required";
+      if (!pwdLastName.trim()) newErrors.pwdLastName = "Required";
+      if (!pwdStreet.trim()) newErrors.pwdStreet = "Please input Street";
+      if (!pwdBarangay.trim()) newErrors.pwdBarangay = "Please input Barangay";
+      if (!pwdCity.trim()) newErrors.pwdCity = "Please input City";
+      if (!pwdProvince.trim()) newErrors.pwdProvince = "Please input Province";
+      if (!pwdZipCode.trim()) newErrors.pwdZipCode = "Please input Zip Code";
+      else if (!/^\d{4}$/.test(pwdZipCode.trim())) newErrors.pwdZipCode = "Zip Code must be 4 digits";
     }
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -522,9 +562,16 @@ export default function ViewSalesProcessing() {
       toast.error("Error: There is no product item selected.");
       return;
     }
+    if (seniorApplies && !seniorQuote) {
+      toast.error(seniorQuoteError
+        ? `${seniorQuoteError} Remove the Senior/PWD discount or try again.`
+        : "Checking the Senior/PWD discount… try again in a moment.");
+      return;
+    }
     if (validate()) {
       // Each sale starts with an empty Amount Paid, not the last customer's cash.
       setAmountPaid("");
+      checkoutRequestId.current = crypto.randomUUID();
       setShowCheckoutDialog(true);
     } else {
       if (isInstitutional) {
@@ -636,6 +683,11 @@ export default function ViewSalesProcessing() {
             submittedBy: 1,
             paymentMethod: paymentMethod === "cash" ? "Cash" : "GCash",
             applyPwdDiscount: isSeniorPWD,
+            // The server prices the discount itself; it refuses (409) if this total no longer matches.
+            seniorPwdType: isSeniorPWD ? pwdIdType : null,
+            seniorPwdVariationId: isSeniorPWD ? seniorQuote?.variationId ?? null : null,
+            expectedTotal: total,
+            clientRequestId: checkoutRequestId.current,
             items: items,
             amountTendered: !isInstitutional && paymentMethod === "cash" && amountPaid.trim() !== "" ? parseFloat(amountPaid) : null,
             changeAmount: !isInstitutional && paymentMethod === "cash" && amountPaid.trim() !== "" ? Math.max(0, parseFloat(amountPaid) - total) : null,
@@ -655,6 +707,14 @@ export default function ViewSalesProcessing() {
         }
       } catch (err: unknown) {
         console.error("Checkout failed:", err);
+        const moved = changedQuote(err);
+        if (moved) {
+          // Show the new total and let the cashier confirm it with the customer; nothing was charged.
+          setPwdQuote({ key: pwdQuoteKey ?? "", quote: moved.quote, error: null });
+          checkoutRequestId.current = crypto.randomUUID();
+          toast.error(moved.message);
+          return;
+        }
         const data = axios.isAxiosError(err) ? err.response?.data : undefined;
         const message =
           (typeof data === "string" && data.trim()) ||
@@ -703,14 +763,8 @@ export default function ViewSalesProcessing() {
       setIsPartialPayment(false);
       setAmountPaid("");
       setIsPreOrder(false);
-      setIsSeniorPWD(false);
-      setIdNumber("");
-      setPwdCustomerName("");
-      setPwdStreet("");
-      setPwdBarangay("");
-      setPwdCity("");
-      setPwdProvince("");
-      setPwdZipCode("");
+      clearSeniorPwd();
+      checkoutRequestId.current = null;
       setShowCheckoutDialog(false);
     } catch (error) {
       console.error("Checkout failed:", error);
@@ -905,30 +959,23 @@ export default function ViewSalesProcessing() {
 
       {/* Cart Footer */}
       <div className={cn("border-t border-border bg-muted/30 flex flex-col gap-2 shrink-0", isMobile ? "p-3" : "px-4 py-2.5")}>
-        {/* Senior/PWD Toggle — hidden for now (flip SHOW_SENIOR_PWD to bring it back) */}
-        {SHOW_SENIOR_PWD && (
+        {/* Senior/PWD (issue #17): the configured rule on one unit, after the cashier checks the ID */}
+        {!isInstitutional && (
         <div className="flex items-center justify-between px-3 h-9 rounded-lg border border-border bg-card">
           <span className="text-xs font-bold text-foreground">Senior/PWD</span>
           <div className="flex items-center gap-2">
             {isSeniorPWD && (
               <button
                 onClick={() => {
-                  setIsSeniorPWD(false);
-                  setIdNumber("");
-                  setPwdCustomerName("");
-                  setPwdStreet("");
-                  setPwdBarangay("");
-                  setPwdCity("");
-                  setPwdProvince("");
-                  setPwdZipCode("");
+                  clearSeniorPwd();
                   setErrors(prev => {
-                    const { idNumber, pwdCustomerName, pwdStreet, pwdBarangay, pwdCity, pwdProvince, pwdZipCode, ...rest } = prev;
+                    const { idNumber, pwdFirstName, pwdLastName, pwdStreet, pwdBarangay, pwdCity, pwdProvince, pwdZipCode, ...rest } = prev;
                     return rest;
                   });
                 }}
                 className="px-2 py-1 rounded-lg border-none bg-transparent text-destructive text-xs font-bold cursor-pointer"
               >
-                Clear
+                Remove
               </button>
             )}
             <Button
@@ -947,24 +994,30 @@ export default function ViewSalesProcessing() {
         </div>
         )}
 
+        {seniorApplies && cart.length > 1 && (
+          <label className="flex items-center justify-between gap-2 px-3 text-xs">
+            <span className="font-semibold text-muted-foreground shrink-0">Discount one</span>
+            <select
+              aria-label="Item that gets the Senior/PWD discount"
+              value={seniorQuote?.variationId ?? pwdVariationId ?? ""}
+              onChange={(e) => setPwdVariationId(Number(e.target.value))}
+              disabled={salesLocked}
+              className="h-7 min-w-0 flex-1 rounded-md border border-border bg-card px-2 text-xs"
+            >
+              {cart.map((item) => (
+                <option key={item.id} value={Number(item.id)}>{item.name}{item.variation?.includes("|") ? ` · ${item.variation.split("|").slice(1).join(" ")}` : ""} ({peso2(item.price)})</option>
+              ))}
+            </select>
+          </label>
+        )}
+
         {/* Totals */}
         <div>
           <div className="flex justify-between text-[10px] font-bold uppercase tracking-[0.15em] text-muted-foreground/60 mb-1">
             <span>Subtotal</span>
             <span className="text-foreground">₱{subtotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
           </div>
-          {isSeniorPWD && (
-            <>
-              <div className="flex justify-between text-[10px] font-bold uppercase text-destructive mb-1">
-                <span>VAT Exemption (12%)</span>
-                <span>- ₱{pwdDetails.vatExempt.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-              </div>
-              <div className="flex justify-between text-[10px] font-bold uppercase text-destructive mb-1">
-                <span>Senior/PWD Discount (20%)</span>
-                <span>- ₱{pwdDetails.discount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-              </div>
-            </>
-          )}
+          {seniorApplies && renderSeniorPwdLines("compact")}
           <div className="flex justify-between items-center mt-1">
             <span className="text-sm font-bold text-foreground">Total Price</span>
             <span className="text-xl font-bold text-primary">₱{total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
@@ -1292,20 +1345,13 @@ export default function ViewSalesProcessing() {
                   </div>
                   */}
 
-                  {isSeniorPWD && (
+                  {seniorApplies && (
                     <div className="flex flex-col gap-2 border-t border-border pt-4 mt-2">
                       <div className="flex justify-between text-sm">
-                        <span className="text-muted-foreground">Subtotal (VAT-Inclusive)</span>
-                        <span className="font-semibold text-foreground">₱{subtotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                        <span className="text-muted-foreground">Subtotal</span>
+                        <span className="font-semibold text-foreground">{peso2(subtotal)}</span>
                       </div>
-                      <div className="flex justify-between text-sm text-destructive">
-                        <span>VAT Exemption (12%)</span>
-                        <span>- ₱{pwdDetails.vatExempt.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                      </div>
-                      <div className="flex justify-between text-sm text-destructive">
-                        <span>Senior/PWD Discount (20%)</span>
-                        <span>- ₱{pwdDetails.discount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                      </div>
+                      {renderSeniorPwdLines("full")}
                     </div>
                   )}
 
@@ -1794,6 +1840,8 @@ export default function ViewSalesProcessing() {
         show={showPwdModal && !salesLocked}
         onClose={() => setShowPwdModal(false)}
         onProceed={() => { setIsSeniorPWD(true); setShowPwdModal(false); }}
+        idType={pwdIdType}
+        setIdType={setPwdIdType}
         idNumber={idNumber}
         setIdNumber={setIdNumber}
         pwdFirstName={pwdFirstName}

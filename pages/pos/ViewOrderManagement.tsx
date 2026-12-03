@@ -200,6 +200,7 @@ export default function ViewOrderManagement() {
           price: Number(i.unitPrice) || 0,
           refundedQuantity: Number((i as { refundedQuantity?: number }).refundedQuantity) || 0,
           pendingRefundQuantity: Number((i as { pendingRefundQuantity?: number }).pendingRefundQuantity) || 0,
+          seniorPwdDiscount: (i as { seniorPwdDiscount?: number | null }).seniorPwdDiscount ?? null,
         }))
       : [{ name: "Order Items", variation: "Mixed", quantity: 1, price: Number(dto.totalAmount) || 0 }],
     total: Number(dto.totalAmount) || 0,
@@ -226,6 +227,8 @@ export default function ViewOrderManagement() {
     seniorPwdCity: (dto as any).seniorPwdCity || "",
     seniorPwdProvince: (dto as any).seniorPwdProvince || "",
     seniorPwdZipCode: (dto as any).seniorPwdZipCode || "",
+    seniorPwdType: (dto as any).seniorPwdType ?? null,
+    seniorPwdDiscount: (dto as any).seniorPwdDiscount ?? null,
     statusHistory: (dto as any).statusHistory
       ? (dto as any).statusHistory.map((h: any) => ({ id: h.id, orderId: h.orderId, oldStatus: h.oldStatus, newStatus: h.newStatus, changedBy: h.changedBy, changedByName: h.changedByName ?? null, remarks: h.remarks, createdAt: h.createdAt }))
       : [],
