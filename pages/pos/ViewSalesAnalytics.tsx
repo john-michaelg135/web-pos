@@ -3,12 +3,12 @@
 import { setUrlTab, useUrlTab } from "@/lib/useUrlTab";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { Download, Printer } from "lucide-react";
+import { Download, Info, Printer, Send, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
 import { POS_MODULES } from "@/lib/permissions";
-import { isManager } from "@/lib/portal/roles";
+import { isGeneralManager, isManager } from "@/lib/portal/roles";
 import { useSalesReportTabs } from "@/components/module-pos/salesReportTabs";
 import { useMyLocations } from "@/lib/useMyLocations";
 import { apiClient } from "@/components/module-pos/api";
@@ -22,6 +22,7 @@ import {
 } from "@/components/module-pos/SalesReport";
 import { MONEY_AUDIT_NOTES, MoneyAuditPrint, moneyAuditXlsx } from "@/components/module-pos/MoneyAuditReport";
 import { PrintSignDialog } from "@/components/module-pos/PrintSignDialog";
+import { useSalesReportSubmission } from "@/components/module-pos/salesReportSubmission";
 import { OnlineSalesReport, OnlineSalesSummary } from "@/components/module-pos/OnlineSalesReport";
 
 import { Button } from "@/components/ui/button";
@@ -49,6 +50,11 @@ export function ViewSalesAnalytics() {
   const [isSigning, setIsSigning] = useState(false);
   const [signature, setSignature] = useState<string | null>(null);
   const [savedSignature, setSavedSignature] = useState<string | null>(null);
+  // Submit: sign, then email the reviewed report to the owner (Managers and General Managers).
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitTarget, setSubmitTarget] = useState<{ dateFrom?: string; dateTo?: string; locationId?: number; fingerprint?: string }>({});
+  const [reportReload, setReportReload] = useState(0);
+  const [reportChanged, setReportChanged] = useState(false);
 
   useEffect(() => {
     const signerKey = authUser?.username;
@@ -69,8 +75,20 @@ export function ViewSalesAnalytics() {
   const [moneyAuditRecords, setMoneyAuditRecords] = useState<StartingCashRecord[]>([]);
 
   const isManagerUser = isManager(authUser?.role);
+  const canSubmitReport = isManagerUser || isGeneralManager(authUser?.role);
   const { tabs, canMoneyAudit, canOnlineSales } = useSalesReportTabs();
   const activeTab = useUrlTab(tabs.map(tab => tab.value), "analytics");
+
+  const submission = useSalesReportSubmission({
+    open: isSubmitting,
+    target: submitTarget,
+    onReportChanged: () => {
+      // Show the updated figures; the manager reviews them and submits again.
+      setIsSubmitting(false);
+      setReportChanged(true);
+      setReportReload((n) => n + 1);
+    },
+  });
 
   const handlePresetChange = (next: PeriodPreset) => {
     setPreset(next);
@@ -214,6 +232,21 @@ export function ViewSalesAnalytics() {
     downloadFile(salesReportXlsx(reportData, reportMeta), `${reportFileStem()}.xlsx`);
   };
 
+  const openSubmit = () => {
+    if (!reportData) return;
+    // The snapshot the manager reviewed: this period, this branch scope, these figures.
+    setSubmitTarget({
+      dateFrom: getStartOfDay(dateFrom),
+      dateTo: getEndOfDay(dateTo),
+      locationId: filterLocation,
+      fingerprint: reportData.fingerprint,
+    });
+    setReportChanged(false);
+    submission.begin();
+    setIsSubmitting(true);
+  };
+  const submitNeedsDates = !dateFrom || !dateTo;
+
   const handleDownloadMoneyAuditXlsx = () => {
     downloadFile(moneyAuditXlsx(moneyAuditRecords, auditMeta), `${reportFileStem("money-audit")}.xlsx`);
   };
@@ -324,6 +357,18 @@ export function ViewSalesAnalytics() {
                     <Download className="h-4 w-4" />
                     Excel
                   </Button>
+                  {!isAudit && canSubmitReport && (
+                    <Button
+                      variant="outline"
+                      className="gap-2"
+                      disabled={!reportData || submitNeedsDates}
+                      title={submitNeedsDates ? "Pick a period with a start and end date to submit it" : "Sign and email this report to the owner"}
+                      onClick={openSubmit}
+                    >
+                      <Send className="h-4 w-4" />
+                      Submit
+                    </Button>
+                  )}
                   <Button
                     className="gap-2"
                     disabled={!ready}
@@ -338,6 +383,19 @@ export function ViewSalesAnalytics() {
           </div>
         </div>
       </div>
+
+      {reportChanged && activeTab === "analytics" && (
+        <div role="status" className="flex items-start gap-3 rounded-xl border border-border bg-primary/5 p-4 text-sm print:hidden">
+          <Info className="h-4 w-4 shrink-0 mt-0.5 text-primary" />
+          <p className="m-0 flex-1 text-foreground">
+            The report&apos;s figures changed after you opened Submit, so nothing was sent. The report below is updated:
+            review it, then click <strong>Submit</strong> again.
+          </p>
+          <button type="button" aria-label="Dismiss" className="text-muted-foreground hover:text-foreground" onClick={() => setReportChanged(false)}>
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setUrlTab} className="space-y-6">
@@ -360,6 +418,7 @@ export function ViewSalesAnalytics() {
             locationId={filterLocation}
             onData={setReportData}
             signature={signature}
+            reloadKey={reportReload}
             afterKeyFigures={
               canOnlineSales && activeTab === "analytics" ? (
                 <OnlineSalesSummary
@@ -415,6 +474,39 @@ export function ViewSalesAnalytics() {
           printPage(`${reportFileStem()} | ${activeTab === "money-audit" ? "Money Audit Report" : "Sales Report"}`);
         }}
       />
+
+      {canSubmitReport && (
+        <PrintSignDialog
+          open={isSubmitting}
+          onOpenChange={setIsSubmitting}
+          title="Sales Report"
+          notes={SALES_REPORT_NOTES}
+          signerName={reportMeta.preparedBy}
+          savedSignature={savedSignature}
+          onSaveSignature={saveSignature}
+          onConfirm={() => undefined}
+          submission={{
+            details: [
+              ["Report", "Sales Report (signed PDF)"],
+              ["Period", reportMeta.periodLabel],
+              ["Branch", reportMeta.branchLabel],
+              ["Signed by", `${reportMeta.preparedBy}${authUser?.role ? ` (${authUser.role === "POS Manager" ? "Manager" : authUser.role})` : ""}`],
+            ],
+            recipient: submission.settings?.recipient ?? null,
+            unavailable: submission.settingsError ?? (submission.settings && !submission.settings.ready ? submission.settings.message : null),
+            loading: !submission.settings && !submission.settingsError,
+            phase: submission.phase,
+            onSubmit: (signed) => void submission.submit(signed),
+            onRetry: () => void submission.submit(null),
+            onCheckStatus: () => void submission.lookUp(),
+            onResend: () => {
+              if (window.confirm("The owner may already have this report. Send another copy anyway?")) {
+                void submission.submit(null, { resendUncertain: true });
+              }
+            },
+          }}
+        />
+      )}
 
     </div>
   );
