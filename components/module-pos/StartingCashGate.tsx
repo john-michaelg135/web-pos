@@ -23,6 +23,7 @@ interface StartingCashEntry {
   expectedCash?: number | null;
   cashTenderedAmount?: number | null;
   changeGivenAmount?: number | null;
+  keptChangeAmount?: number | null;
   approvedRefundAmount?: number | null;
 }
 
@@ -375,7 +376,8 @@ export default function StartingCashGate({ locationId, onChange }: StartingCashG
               Expected {peso(entry.expectedCash)}
               {entry.cashTenderedAmount != null && entry.changeGivenAmount != null && (
                 <> (cash received {peso(entry.cashTenderedAmount)} − change given {peso(entry.changeGivenAmount)}
-                  {entry.approvedRefundAmount ? <> − refunds {peso(entry.approvedRefundAmount)}</> : null})</>
+                  {entry.approvedRefundAmount ? <> − refunds {peso(entry.approvedRefundAmount)}</> : null}
+                  {entry.keptChangeAmount ? <>; includes {peso(entry.keptChangeAmount)} change customers let the store keep</> : null})</>
               )}
             </span>
           )}

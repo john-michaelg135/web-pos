@@ -17,6 +17,7 @@ describe("Sales metrics loading skeletons", () => {
       "Less: Sales returns (approved refunds)",
       "Net sales",
       "Other income: forfeited deposits",
+      "Other income: kept change (misc.)",
       "Net sales and other income",
     ];
     expect(rows.filter((r) => summary.includes(r ?? ""))).toEqual(summary);
@@ -34,7 +35,7 @@ describe("Sales metrics loading skeletons", () => {
       "Transactions",
       "Average sale value",
       "Units sold",
-      "Other income: forfeited deposits",
+      "Other income",
       "Stock losses (at selling price)",
       "Collections over time",
       "Net sales by branch",

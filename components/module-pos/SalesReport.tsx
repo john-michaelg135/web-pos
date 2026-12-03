@@ -26,8 +26,12 @@ export interface SalesTotals {
   returnsOfEarlierSales?: number;
   /** Gross sales − discounts − returns. */
   netSales: number;
-  /** Other income: forfeited (non-refundable) downpayments on cancelled orders. Not a sale. */
+  /** Other income, not a sale: forfeited deposits plus kept change. */
   otherIncome: number;
+  /** Forfeited (non-refundable) downpayments on cancelled orders. */
+  forfeitedDeposits?: number;
+  /** Change customers let the store keep (misc. income). */
+  keptChange?: number;
   /** Net sales + other income. */
   netSalesAndOtherIncome: number;
   transactions: number;
@@ -129,7 +133,8 @@ export const SALES_REPORT_NOTES = [
   "Sales returns are recognised on the date the refund was approved. A refund approved in this period for a sale made in an earlier period is shown on its own line under returns.",
   "Company policy: a refund request reduces sales only once a manager approves it. Requests still waiting for a decision are disclosed under Refund requests pending and are not deducted; a rejected request never changes sales.",
   "Sales discounts are what the configured Senior Citizen / PWD rule took off one item per sale, against the regular selling price. For Senior/PWD sales made before that rule, the regular price and discount are reconstructed from the price charged (20% discount and 12% VAT exemption).",
-  "Other income is downpayments kept when a client cancelled an institutional order (non-refundable), on the date it was cancelled. No goods were sold, so it is not part of gross or net sales, transactions or the average sale value.",
+  "Other income is not a sale, so it is not part of gross or net sales, transactions or the average sale value. It is downpayments kept when a client cancelled an institutional order (non-refundable), on the date it was cancelled, and change customers let the store keep at the counter (misc.), on the date of the sale.",
+  "The comparison period matches this one: a period starting on the 1st of a month is compared with the same days of the months before it (for example, December 1 – 4 with November 1 – 4, or a full month with the full month before); other ranges with the same number of days just before them. A period still in progress is compared up to the same moment.",
   "Stock losses are stock that can no longer be sold, valued at the selling price: stock a manager wrote off (expired, damaged, mishandled or spoiled) on the date recorded; refunded goods that were unsellable, on the date the refund was approved; and units reported damaged when a delivery was received. They are disclosed only and never deducted from sales; an unsellable return reduces sales once, as a sales return.",
   `${COMPANY_NAME} is not VAT-registered; no output VAT is included in these amounts.`,
 ];
@@ -713,7 +718,8 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
       ? [{ label: "Includes: refunds of sales from earlier periods", current: cur.returnsOfEarlierSales ?? 0, previous: prev ? prev.returnsOfEarlierSales ?? 0 : undefined, kind: "deduction" as const, detail: true }]
       : []),
     { label: "Net sales", current: cur.netSales, previous: prev?.netSales, kind: "money", strong: true },
-    { label: "Other income: forfeited deposits", current: cur.otherIncome ?? 0, previous: prev ? prev.otherIncome ?? 0 : undefined, kind: "money", indent: true },
+    { label: "Other income: forfeited deposits", current: cur.forfeitedDeposits ?? 0, previous: prev ? prev.forfeitedDeposits ?? 0 : undefined, kind: "money", indent: true },
+    { label: "Other income: kept change (misc.)", current: cur.keptChange ?? 0, previous: prev ? prev.keptChange ?? 0 : undefined, kind: "money", indent: true },
     { label: "Net sales and other income", current: cur.netSalesAndOtherIncome ?? cur.netSales, previous: prev ? prev.netSalesAndOtherIncome ?? prev.netSales : undefined, kind: "money", subtotal: true },
   ];
   const statRows: { label: string; current: number; previous?: number; money: boolean; goodWhen?: GoodWhen }[] = [
@@ -785,7 +791,11 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
 
             {afterKeyFigures}
 
-            <Section number={next()} title="Sales summary" subtitle="This period against the previous period of the same length">
+            <Section
+              number={next()}
+              title="Sales summary"
+              subtitle={data.previousFrom ? `This period against ${formatPeriod(data.previousFrom, data.previousTo)}` : "This period; there is no earlier period to compare with"}
+            >
               <TableFrame minWidth={680}>
                 <thead>
                   <tr className="border-b border-border bg-muted/30">
@@ -1096,7 +1106,8 @@ export function salesReportXlsx(data: SalesReportData, meta: SalesReportMeta): B
     { v: data.current.netSales, s: "totalMoney" },
     prev ? { v: prev.netSales, s: "totalMoney" } : { v: null, s: "totalMoney" },
   ]);
-  rows.push(["Other income: forfeited deposits", money(data.current.otherIncome ?? 0), prev ? money(prev.otherIncome ?? 0) : null]);
+  rows.push(["Other income: forfeited deposits", money(data.current.forfeitedDeposits ?? 0), prev ? money(prev.forfeitedDeposits ?? 0) : null]);
+  rows.push(["Other income: kept change (misc.)", money(data.current.keptChange ?? 0), prev ? money(prev.keptChange ?? 0) : null]);
   rows.push([
     { v: "Net sales and other income", s: "totalLabel" },
     { v: data.current.netSalesAndOtherIncome ?? data.current.netSales, s: "totalMoney" },
@@ -1253,7 +1264,8 @@ export function salesReportXlsx(data: SalesReportData, meta: SalesReportMeta): B
     "Sales are recognised on the date the order was completed; returns on the date the refund was approved.",
     "Company policy: a refund request reduces sales only once approved. Requests waiting for a decision are disclosed under Refund requests pending, not deducted; a rejected request never changes sales.",
     "Senior/PWD sales made before the configured discount rule show a regular price and discount reconstructed from the price charged.",
-    "Other income is non-refundable downpayments kept on cancelled orders, on the cancellation date. It is not part of gross or net sales.",
+    "Other income is non-refundable downpayments kept on cancelled orders (on the cancellation date) and change customers let the store keep (misc., on the sale date). It is not part of gross or net sales.",
+    "Compared with the matching period: month-to-date with the same days of last month, a full month with the month before, other ranges with the days just before them.",
     "Stock losses are stock that can no longer be sold, at selling price: write-offs recorded by a manager, unsellable refunded goods (on the approval date) and units damaged on delivery (on the receiving date). They are disclosed only and never deducted from sales.",
     `${COMPANY_NAME} is not VAT-registered; no output VAT is included in these amounts.`,
   ].forEach((n, i) => rows.push([{ v: `${i + 1}. ${n}`, s: "note" }]));

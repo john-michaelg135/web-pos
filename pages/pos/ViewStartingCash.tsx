@@ -36,8 +36,10 @@ export interface StartingCashRecord {
   nonCashSalesAmount?: number | null;
   /** Cash customers handed over for cash sales (amount tendered). */
   cashTenderedAmount?: number | null;
-  /** Change handed back from the drawer; tendered less change is the cash sales. */
+  /** Change handed back from the drawer; tendered less change is the cash sales plus kept change. */
   changeGivenAmount?: number | null;
+  /** Change customers let the store keep: stays in the drawer (part of expected cash), other income. */
+  keptChangeAmount?: number | null;
   /** Starting cash + cash tendered − change given − cash refunds. */
   expectedCash?: number | null;
   /** The shift is still open: the figures are running totals so far. */
@@ -407,7 +409,7 @@ export function ViewStartingCash({
                     </td>
                     <td className="row-span-2 grid [grid-template-rows:subgrid]">
                       <div className="px-4 pt-3 pb-2 print:px-2"><strong>Received:</strong> {r.cashTenderedAmount == null ? "—" : peso(r.cashTenderedAmount)}<br /><strong>Change:</strong> {r.changeGivenAmount == null ? "—" : peso(-r.changeGivenAmount || 0)}</div>
-                      <div className="border-t border-border/60 px-4 pt-2 pb-3 print:px-2"><strong>Net cash sales:</strong> {r.successfulSalesAmount == null ? "—" : peso(r.successfulSalesAmount)}<br /><strong>Refunds:</strong> {r.approvedRefundAmount == null ? "—" : peso(-r.approvedRefundAmount || 0)}</div>
+                      <div className="border-t border-border/60 px-4 pt-2 pb-3 print:px-2"><strong>Net cash sales:</strong> {r.successfulSalesAmount == null ? "—" : peso(r.successfulSalesAmount)}<br />{r.keptChangeAmount ? <><strong>Change kept:</strong> {peso(r.keptChangeAmount)}<br /></> : null}<strong>Refunds:</strong> {r.approvedRefundAmount == null ? "—" : peso(-r.approvedRefundAmount || 0)}</div>
                     </td>
                     <td className="row-span-2 grid [grid-template-rows:subgrid]">
                       <div className="px-4 pt-3 pb-2 print:px-2"><span className="text-muted-foreground">Outside drawer</span></div>

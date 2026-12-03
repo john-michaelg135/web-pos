@@ -38,9 +38,11 @@ interface OwnerDashboard {
   grossSales: number;
   discounts: number;
   returns: number;
-  /** Forfeited downpayments on cancelled orders: other income, not sales. */
+  /** Other income, not sales: forfeited downpayments on cancelled orders plus change customers let the store keep. */
   otherIncome: Kpi;
-  /** Money received: successful payments minus approved refunds. */
+  forfeitedDeposits: number;
+  keptChange: number;
+  /** Money received: successful payments and kept change, minus approved refunds. */
   collections: Kpi;
   /** Refund requests waiting for a manager at the end of the period. Never deducted from sales. */
   refundsPending: { amount: number; count: number; asOf: string };
@@ -68,8 +70,9 @@ const DASHBOARD_PERIOD_OPTIONS: { value: DashboardPreset; label: string }[] = [
 const dashboardRange = (preset: DashboardPreset) =>
   preset === "today" ? { from: manilaToday(), to: manilaToday() } : presetRange(preset);
 
-// Same comparison as the Sales Report: the period of equal length just before this one.
-const COMPARE_TO = "previous period";
+// Same comparison as the Sales Report (api-pos ComparisonPeriod): month-to-date with the same days
+// of last month, last month with the month before, other ranges with the days just before them.
+// The cards name the dates compared with, e.g. "vs Nov 1 – Nov 4, 2026".
 
 // A period that runs to today refreshes itself on this interval; past periods don't move, so they wait for Refresh.
 const LIVE_REFRESH_MS = 5 * 60_000;
@@ -160,7 +163,7 @@ function Change({ kpi, compareTo, goodWhen = "up" }: { kpi: Kpi; compareTo: stri
   if (kpi.previous === 0) {
     return (
       <p className="text-xs text-muted-foreground m-0">
-        {kpi.current === 0 ? `No change vs ${compareTo}` : `Nothing to compare ${compareTo}`}
+        {kpi.current === 0 ? `No change vs ${compareTo}` : `No figures for ${compareTo} to compare with`}
       </p>
     );
   }
@@ -608,13 +611,13 @@ export default function OwnerDashboard() {
     };
   }, [isOwner, isLive]);
 
-  const compareTo = data?.previousDateFrom ? COMPARE_TO : null;
+  const compareTo = data?.previousDateFrom && data.previousDateTo ? formatRange(data.previousDateFrom, data.previousDateTo) : null;
   // Named presets keep their name; a custom range shows its dates.
   const periodLabel =
     preset === "custom" && data
       ? formatRange(data.dateFrom, data.dateTo)
       : DASHBOARD_PERIOD_OPTIONS.find((p) => p.value === preset)!.label;
-  // For a single day the "previous period" is the day before, so say so.
+  // For a single day the comparison is the day before, so say so.
   const compareLabel =
     compareTo && data && data.dateFrom === data.dateTo
       ? data.dateFrom === today ? "yesterday" : "the day before"
@@ -732,7 +735,7 @@ export default function OwnerDashboard() {
                   <Link href="/manager/reports" className="font-semibold text-primary underline-offset-2 hover:underline">Sales Report</Link>&apos;s
                   figure: gross sales of orders completed in the period, less Senior/PWD discounts, less refunds approved in the period.{" "}
                   <span className="font-semibold text-foreground">Collections</span> is money received: payments on the day they are received,
-                  including downpayments, minus refunds on the day they are approved.{" "}
+                  including downpayments and change customers let the store keep, minus refunds on the day they are approved.{" "}
                   <span className="font-semibold text-foreground">Refunds pending</span> are requests still waiting for a manager; they are
                   not deducted until approved. The two totals differ when downpayments or paid orders are not yet completed, or a refund
                   approved now is for a sale from an earlier period.
@@ -745,7 +748,7 @@ export default function OwnerDashboard() {
               value={data.collections.current}
               kpi={data.collections}
               compareTo={compareLabel}
-              hint="Payments received from customers, minus approved refunds"
+              hint="Payments received from customers and change they let the store keep, minus approved refunds"
               note={data.collections.current < 0 ? "Refunds approved were more than the payments received" : undefined}
             />
             <div className="md:col-span-2 xl:col-span-1 min-w-0 flex flex-col">
@@ -765,11 +768,11 @@ export default function OwnerDashboard() {
             grid="grid grid-cols-1 md:grid-cols-2 gap-4"
             items={[
               {
-                label: "Other income: forfeited deposits",
+                label: "Other income",
                 value: peso(data.otherIncome.current),
                 kpi: data.otherIncome,
-                hint: "Downpayments kept on cancelled orders. Not part of net sales.",
-                note: "Not part of net sales",
+                hint: "Downpayments kept on cancelled orders, and change customers let the store keep. Not part of net sales.",
+                note: `Forfeited deposits ${peso(data.forfeitedDeposits)} · kept change ${peso(data.keptChange)} · not part of net sales`,
               },
               {
                 label: "Stock losses (at selling price)",
