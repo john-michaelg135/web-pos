@@ -277,11 +277,11 @@ export default function ManagerPinDialog({ onClose, loadStatus = loadManagerPinS
           <>
             <div className={body}>
               <p id={descriptionId} className="text-sm text-gray-500 dark:text-gray-400">
-                You already have a manager PIN. For security it is stored in a form that can&apos;t be shown again.
-                If you no longer have it, generate a replacement PIN.
+                Your PIN was shown once, when it was created, and can&apos;t be shown again. Use the PIN you noted then.
+                If you&apos;ve lost it, generate a new one.
               </p>
               <p className="mt-3 text-sm font-medium" style={{ color: COLORS.text }}>
-                A replacement PIN takes effect immediately, and your current PIN stops working.
+                A new PIN works immediately, and your current PIN stops working.
               </p>
               {error && (
                 <p className="mt-3 text-sm text-red-600" role="alert">
@@ -361,8 +361,8 @@ export default function ManagerPinDialog({ onClose, loadStatus = loadManagerPinS
               </p>
               <p className="text-sm font-medium mb-6" style={{ color: COLORS.text }}>
                 {step.replaced
-                  ? "Your previous PIN no longer works. This PIN is shown only once. Note it before closing."
-                  : "This PIN is shown only once. Note it before closing."}
+                  ? "Your previous PIN no longer works. Note this PIN now: it won't be shown again after you close this window."
+                  : "Note this PIN now: it won't be shown again after you close this window."}
               </p>
               {/* Six separate blocks; digits stay masked until the manager presses Show. */}
               <div
