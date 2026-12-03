@@ -561,27 +561,24 @@ export function SalesProcessingSkeleton() {
 
 // ── Sales Report ────────────────────────────────────────────────────
 
-/** Sales Report body: letterhead, key figures, the summary table and a chart section. */
 /**
  * The Sales summary while it loads: the same rows as the live table (summary lines, the two
  * bold totals, then the sales statistics), with placeholders where the figures go.
  */
 const SUMMARY_SKELETON_ROWS: { label: string; indent?: boolean; strong?: boolean; subtotal?: boolean }[] = [
   { label: "Gross sales" },
-  { label: "Less: Sales returns and refunds (approved)", indent: true },
-  { label: "Less: Senior Citizen / PWD discounts", indent: true },
-  { label: "Net product sales", subtotal: true },
-  { label: "Add: Misc. sales (forfeited downpayments)", indent: true },
+  { label: "Less: Sales discounts (Senior Citizen / PWD)", indent: true },
+  { label: "Less: Sales returns (approved refunds)", indent: true },
   { label: "Net sales", strong: true },
-  { label: "Less: System losses (stock written off)", indent: true },
-  { label: "Net sales after system losses", strong: true },
+  { label: "Other income: forfeited deposits", indent: true },
+  { label: "Net sales and other income", subtotal: true },
 ];
 const STATS_SKELETON_ROWS = [
   "Number of transactions",
   "Units sold",
   "Refunds approved",
-  "Units written off (system losses)",
-  "Average transaction value",
+  "Units lost (stock losses)",
+  "Average sale value",
 ];
 
 function SalesSummarySkeleton() {
@@ -798,7 +795,7 @@ export function ReportSkeleton({ showBranches = true, daily = true }: { showBran
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {["Net sales", "Transactions", "Average transaction", "Units sold"].map((label) => (
+        {["Net sales", "Transactions", "Average sale value", "Units sold"].map((label) => (
           <div key={label} className="rounded-xl border border-border bg-muted/30 p-4">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground m-0">{label}</p>
             <Bone className="h-8 w-32 rounded-lg mt-2 mb-2" />
@@ -865,11 +862,11 @@ export function ReportSkeleton({ showBranches = true, daily = true }: { showBran
 
       <ReportSectionSkeleton
         number={next()}
-        title="System losses"
-        subtitle="Stock that can no longer be sold, by where the loss came from, valued at the selling price"
+        title="Stock losses (at selling price)"
+        subtitle="Stock that can no longer be sold, by where the loss came from. Disclosed only: not deducted from sales"
       >
         <ReportTableSkeleton
-          headers={["Source / reason", "Losses recorded", "Units written off", "Value lost", "% of losses"]}
+          headers={["Source / reason", "Losses recorded", "Units written off", "Value at selling price", "% of losses"]}
           rows={3}
           minWidth={620}
           firstWidth={170}
@@ -879,7 +876,7 @@ export function ReportSkeleton({ showBranches = true, daily = true }: { showBran
       <ReportSectionSkeleton
         number={next()}
         title={daily ? "Daily sales" : "Monthly sales"}
-        subtitle="Sales by order date; returns by the date the refund was approved"
+        subtitle="Sales by completion date; returns by the date the refund was approved"
       >
         <ReportTableSkeleton
           headers={[daily ? "Date" : "Month", "Transactions", "Units", "Gross sales", "Discounts", "Returns", "Net sales"]}
@@ -958,6 +955,173 @@ export function MoneyAuditSkeleton({ showCardIcons = true }: { showCardIcons?: b
 
 // ── Owner dashboard ─────────────────────────────────────────────────
 
+// Same columns as the live dashboard's headline and stats rows, so the edges line up.
+const DASHBOARD_KPI_GRID = "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[1fr_1fr_0.8fr] gap-4";
+const DASHBOARD_LABEL = "text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0";
+const DASHBOARD_SMALL_LABEL = "text-[11px] font-semibold uppercase tracking-wider text-muted-foreground m-0";
+
+/** A dashboard panel with its real title, as the live one draws it. */
+function DashboardPanelSkeleton({ title, className, children }: { title: string; className?: string; children: ReactNode }) {
+  return (
+    <section className={cn("rounded-2xl border border-border bg-card p-5 sm:p-6 min-w-0", className)}>
+      <div className="mb-5 space-y-1.5">
+        <p className="text-base font-semibold text-foreground m-0">{title}</p>
+        <Bone className="h-3 w-28 rounded-md" />
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** A supporting figure card: label, value, an optional note and the comparison line. */
+function DashboardStatSkeleton({ label, note, className }: { label: string; note?: boolean; className?: string }) {
+  return (
+    <div className={cn("rounded-2xl border border-border bg-card px-5 py-4 sm:px-6 flex flex-col gap-2 min-w-0", className)}>
+      <p className={DASHBOARD_SMALL_LABEL}>{label}</p>
+      <Bone className="h-6 w-24 rounded-md" />
+      {note && <Bone className="h-3 w-44 rounded-md" />}
+      <Bone className="h-3 w-36 rounded-md" />
+    </div>
+  );
+}
+
+/**
+ * The owner dashboard below its controls while it loads: the headline row (net sales, collections,
+ * refunds pending), the stats rows, the collections trend, the branch, best-seller and channel
+ * panels, and Branches today, with the live titles and labels.
+ */
+export function OwnerDashboardBodySkeleton() {
+  return (
+    <div aria-hidden className="flex flex-col gap-6">
+      <div className={DASHBOARD_KPI_GRID}>
+        {[
+          { label: "Net sales", basis: "Same as the Sales Report", note: true },
+          { label: "Collections", basis: "Money received" },
+        ].map((card) => (
+          <div key={card.label} className="rounded-2xl border border-border bg-card p-5 sm:p-6 flex flex-col gap-2 min-w-0">
+            <div className="flex items-center justify-between gap-3">
+              <p className={DASHBOARD_LABEL}>{card.label}</p>
+              <p className="text-[11px] text-muted-foreground m-0 truncate">{card.basis}</p>
+            </div>
+            <Bone className="h-10 w-48 rounded-lg" />
+            {card.note && <Bone className="h-3 w-60 max-w-full rounded-md" />}
+            <Bone className="h-3 w-40 rounded-md" />
+          </div>
+        ))}
+        <div className="md:col-span-2 xl:col-span-1 rounded-2xl border border-border bg-card p-5 sm:p-6 flex flex-col gap-2 min-w-0">
+          <div className="flex items-baseline justify-between gap-3">
+            <p className={DASHBOARD_LABEL}>Refunds pending</p>
+            <p className="text-[11px] text-muted-foreground m-0 truncate">Not yet deducted</p>
+          </div>
+          <Bone className="h-8 w-32 rounded-lg" />
+          <Bone className="h-3 w-48 rounded-md" />
+        </div>
+      </div>
+
+      <div className={DASHBOARD_KPI_GRID}>
+        <DashboardStatSkeleton label="Transactions" />
+        <DashboardStatSkeleton label="Average sale value" />
+        <DashboardStatSkeleton label="Units sold" className="md:col-span-2 xl:col-span-1" />
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <DashboardStatSkeleton label="Other income: forfeited deposits" note />
+        <DashboardStatSkeleton label="Stock losses (at selling price)" note />
+      </div>
+
+      <DashboardPanelSkeleton title="Collections over time">
+        <div className="flex items-center gap-4 mb-3">
+          <Bone className="h-3 w-20 rounded-md" />
+          <Bone className="h-3 w-28 rounded-md" />
+        </div>
+        <div className="flex gap-2">
+          <div className="h-60 w-12 shrink-0 flex flex-col justify-between items-end">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <Bone key={i} className="h-2.5 w-9 rounded-md" />
+            ))}
+          </div>
+          <div className="relative h-60 flex-1 min-w-0">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <div key={i} className="absolute inset-x-0 border-t border-dashed border-border" style={{ top: `${(i / 4) * 100}%` }} />
+            ))}
+            <Bone className="absolute inset-x-0 bottom-0 h-2/3 rounded-none rounded-t-xl" />
+          </div>
+        </div>
+        <div className="ml-14 mt-2 flex justify-between">
+          {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+            <Bone key={i} className="h-2.5 w-8 rounded-md" />
+          ))}
+        </div>
+      </DashboardPanelSkeleton>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
+        <DashboardPanelSkeleton title="Net sales by branch">
+          <div className="flex flex-col gap-3.5">
+            {[80, 55, 35].map((w, i) => (
+              <div key={i} className="space-y-1.5">
+                <div className="flex justify-between gap-3">
+                  <Bone className="h-3.5 w-32 rounded-md" />
+                  <Bone className="h-3.5 w-20 rounded-md" />
+                </div>
+                <div className="h-2 rounded-full bg-muted overflow-hidden">
+                  <Bone className="h-full rounded-full" style={{ width: `${w}%` }} />
+                </div>
+                <Bone className="h-2.5 w-48 rounded-md" />
+              </div>
+            ))}
+          </div>
+        </DashboardPanelSkeleton>
+
+        <DashboardPanelSkeleton title="Best sellers">
+          <div className="flex flex-col divide-y divide-border">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <div key={i} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+                <Bone className="h-7 w-7 shrink-0 rounded-full" />
+                <div className="flex-1 space-y-1.5">
+                  <Bone className="h-3.5 rounded-md" style={{ width: `${70 - i * 8}%` }} />
+                  <Bone className="h-3 w-24 rounded-md" />
+                </div>
+                <Bone className="h-3.5 w-16 rounded-md" />
+              </div>
+            ))}
+          </div>
+        </DashboardPanelSkeleton>
+
+        <DashboardPanelSkeleton title="Net sales by channel" className="lg:col-span-2 xl:col-span-1">
+          <Bone className="h-3 w-full rounded-full" />
+          <div className="flex flex-col gap-3 mt-5">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="flex items-center gap-3">
+                <Bone className="h-2.5 w-2.5 shrink-0 rounded-full" />
+                <Bone className="h-3.5 rounded-md" style={{ width: 110 - i * 15 }} />
+                <Bone className="ml-auto h-3.5 w-8 rounded-md" />
+                <Bone className="h-3.5 w-20 rounded-md" />
+              </div>
+            ))}
+          </div>
+        </DashboardPanelSkeleton>
+      </div>
+
+      <DashboardPanelSkeleton title="Branches today">
+        <SkeletonTable
+          frameClassName="rounded-xl border border-border"
+          thClassName="px-5 py-4 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider"
+          cellClassName="px-5 py-4"
+          minWidth={640}
+          rows={3}
+          columns={[
+            { label: "Branch", kind: "text", className: "w-[36%]" },
+            { label: "Shift", kind: "badge", className: "w-[20%]" },
+            { label: "Collected today", kind: "short", className: "w-[22%]" },
+            { label: "Cash count", kind: "text" },
+          ]}
+        />
+      </DashboardPanelSkeleton>
+    </div>
+  );
+}
+
+/** The whole owner dashboard while the route loads: greeting, period, branch and refresh controls, then the body. */
 export function DashboardSkeleton() {
   return (
     <div role="status" aria-label="Loading dashboard" className="px-4 py-7 sm:px-8">
@@ -967,14 +1131,13 @@ export function DashboardSkeleton() {
             <Bone className="h-8 w-64 rounded-lg" />
             <Bone className="h-4 w-80 max-w-full rounded-md" />
           </div>
-          <Bone className="h-10 w-72 rounded-xl" />
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+            <Bone className="h-10 w-full sm:w-[180px] rounded-xl" />
+            <Bone className="h-10 w-full sm:w-56 rounded-xl" />
+            <Bone className="h-10 w-full sm:w-10 rounded-xl" />
+          </div>
         </div>
-        <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-          {[0, 1, 2, 3].map((i) => (
-            <Bone key={i} className="h-32" />
-          ))}
-        </div>
-        <Bone className="h-80" />
+        <OwnerDashboardBodySkeleton />
       </div>
     </div>
   );
