@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { PackageX, RefreshCw } from "lucide-react";
+import { Eye, PackageX, RefreshCw } from "lucide-react";
 
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,22 @@ export const STOCK_LOSS_REASONS = [
 ] as const;
 
 export type StockLossReason = (typeof STOCK_LOSS_REASONS)[number]["value"];
+
+/** Who signs for a loss (api-pos StockLossSigners): it follows the reason. */
+export type StockLossSignerRole = "PersonResponsible" | "VerifiedBy";
+
+export function signerRoleFor(reason: string): StockLossSignerRole | null {
+  if (reason === "Damaged" || reason === "Mishandled") return "PersonResponsible";
+  if (reason === "Expired" || reason === "Spoiled") return "VerifiedBy";
+  return null;
+}
+
+export function signerRoleLabel(role: StockLossSignerRole | null | undefined): string {
+  return role === "VerifiedBy" ? "Verified by" : "Person responsible";
+}
+
+/** Shown where a loss recorded before signatures were required has no signer. */
+export const NOT_RECORDED = "Not recorded";
 
 /** A recorded stock loss (api-pos StockLossResponseDto). */
 export interface StockLossRecord {
@@ -32,6 +48,10 @@ export interface StockLossRecord {
   lossValue?: number | null;
   recordedByName?: string | null;
   recordedAt: string;
+  signerRole?: StockLossSignerRole | null;
+  signerRoleLabel?: string | null;
+  /** Null on losses recorded before signatures were required. */
+  signerName?: string | null;
 }
 
 const pesoFmt = new Intl.NumberFormat("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -42,12 +62,15 @@ const sizeLabel = (name: string) => (name.includes("|") ? name.split("|").slice(
 const reasonLabel = (value: string) => STOCK_LOSS_REASONS.find((r) => r.value === value)?.label ?? value;
 
 /** Every stock loss recorded at the selected branch, with units and sales value written off. */
-export function StockLossTable({ losses, isLoading, onRefresh, showBranch }: {
+export function StockLossTable({ losses, isLoading, onRefresh, showBranch, onView }: {
   losses: StockLossRecord[];
   isLoading: boolean;
   onRefresh: () => void;
   showBranch: boolean;
+  /** Opens the read-only details of one loss. */
+  onView?: (loss: StockLossRecord) => void;
 }) {
+  const columns = 7 + (showBranch ? 1 : 0);
   const [reason, setReason] = useState("all");
 
   const visible = useMemo(
@@ -87,7 +110,7 @@ export function StockLossTable({ losses, isLoading, onRefresh, showBranch }: {
 
       <div className="overflow-hidden rounded-2xl border border-border bg-card">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[820px] text-left text-sm">
+          <table className="w-full min-w-[900px] text-left text-sm">
             <thead>
               <tr className="border-b border-border bg-muted/40 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <th className="px-5 py-3.5">Recorded</th>
@@ -97,14 +120,15 @@ export function StockLossTable({ losses, isLoading, onRefresh, showBranch }: {
                 <th className="px-5 py-3.5 text-left">Units</th>
                 <th className="px-5 py-3.5 text-left">Value lost</th>
                 <th className="px-5 py-3.5">Recorded by</th>
+                <th className="px-5 py-3.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
               {isLoading ? (
-                <tr><td colSpan={showBranch ? 7 : 6} className="px-5 py-10 text-center text-muted-foreground">Loading stock losses…</td></tr>
+                <tr><td colSpan={columns} className="px-5 py-10 text-center text-muted-foreground">Loading stock losses…</td></tr>
               ) : visible.length === 0 ? (
                 <tr>
-                  <td colSpan={showBranch ? 7 : 6} className="px-5 py-12 text-center text-muted-foreground">
+                  <td colSpan={columns} className="px-5 py-12 text-center text-muted-foreground">
                     <PackageX className="mx-auto mb-2 h-6 w-6 opacity-60" aria-hidden />
                     No stock losses recorded. Use Record loss on an item in Stock Levels.
                   </td>
@@ -133,6 +157,19 @@ export function StockLossTable({ losses, isLoading, onRefresh, showBranch }: {
                       {l.unitPrice != null && <div className="text-xs text-muted-foreground">{peso(l.unitPrice)} each</div>}
                     </td>
                     <td className="px-5 py-3.5 align-top text-muted-foreground">{l.recordedByName || "—"}</td>
+                    <td className="px-5 py-3.5 text-right align-top">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="gap-1.5 rounded-lg"
+                        onClick={() => onView?.(l)}
+                        disabled={!onView}
+                        aria-label={`View loss #${l.lossId}`}
+                      >
+                        <Eye className="h-3.5 w-3.5" aria-hidden />
+                        View
+                      </Button>
+                    </td>
                   </tr>
                 ))
               )}
