@@ -26,6 +26,18 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { orderTablePageSize } from "@/lib/orderTablePageSize";
 import { cn } from "@/lib/utils";
+import type { CompletePaymentEvidence, CompletePaymentOutcome } from "@/components/module-pos/ViewOrderModal";
+
+/** api-pos GcashPaymentEvidenceDto (issue #28). */
+type GcashPaymentDto = {
+  id: number;
+  label?: string;
+  amount?: number;
+  reference?: string;
+  confirmedAt?: string;
+  confirmedByName?: string | null;
+  receiptPending?: boolean;
+};
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { orderListColumns, OrderListSkeleton, OrderManagementSkeleton } from "@/components/shared/PageSkeleton";
@@ -229,6 +241,15 @@ export default function ViewOrderManagement() {
     seniorPwdZipCode: (dto as any).seniorPwdZipCode || "",
     seniorPwdType: (dto as any).seniorPwdType ?? null,
     seniorPwdDiscount: (dto as any).seniorPwdDiscount ?? null,
+    gcashPayments: ((dto as { gcashPayments?: GcashPaymentDto[] }).gcashPayments ?? []).map((p) => ({
+      id: Number(p.id),
+      label: String(p.label ?? ""),
+      amount: Number(p.amount) || 0,
+      reference: String(p.reference ?? ""),
+      confirmedAt: String(p.confirmedAt ?? ""),
+      confirmedByName: p.confirmedByName ?? null,
+      receiptPending: !!p.receiptPending,
+    })),
     statusHistory: (dto as any).statusHistory
       ? (dto as any).statusHistory.map((h: any) => ({ id: h.id, orderId: h.orderId, oldStatus: h.oldStatus, newStatus: h.newStatus, changedBy: h.changedBy, changedByName: h.changedByName ?? null, remarks: h.remarks, createdAt: h.createdAt }))
       : [],
@@ -273,18 +294,21 @@ export default function ViewOrderManagement() {
       signal: AbortSignal.timeout(25_000),
     });
     const responseBody = await response.text();
-    let data: { message?: string } | null = null;
+    let data: { message?: string; field?: string } | null = null;
     try {
-      data = JSON.parse(responseBody) as { message?: string };
+      data = JSON.parse(responseBody) as { message?: string; field?: string };
     } catch {
       data = null;
     }
     if (!response.ok) {
-      throw new Error(
+      const error = new Error(
         typeof data?.message === "string"
           ? data.message
           : responseBody.trim() || `Request failed (${response.status}).`,
-      );
+      ) as Error & { field?: string };
+      // GCash refusals name the input to fix ("reference", "receipt" or "payment").
+      if (typeof data?.field === "string") error.field = data.field;
+      throw error;
     }
     if (!responseBody) return null;
     try {
@@ -569,9 +593,10 @@ export default function ViewOrderManagement() {
   };
 
   // Institutional GCash downpayment: the remaining balance has reflected in the company wallet.
-  const completePayment = async (orderId: string): Promise<boolean> => {
+  // Issue #28: settled only with a new reference and its own receipt. A refusal keeps the dialog open.
+  const completePayment = async (orderId: string, evidence: CompletePaymentEvidence): Promise<CompletePaymentOutcome> => {
     try {
-      await requestManagerEndpoint(`order-management/orders/${orderId}/complete-payment`, {});
+      await requestManagerEndpoint(`order-management/orders/${orderId}/complete-payment`, evidence);
       const paidOrder = orders.find((o) => o.id === orderId);
       toast.success({
         title: "Payment completed",
@@ -579,11 +604,13 @@ export default function ViewOrderManagement() {
         note: "The order is ready for shipment.",
       });
       fetchOrders();
-      return true;
+      return { ok: true };
     } catch (err) {
       console.error("Failed to complete payment:", err);
-      toast.error(err instanceof Error && err.message ? err.message : "Failed to complete payment.");
-      return false;
+      const message = err instanceof Error && err.message ? err.message : "Failed to complete payment.";
+      const field = (err as { field?: string } | null)?.field;
+      if (!field) toast.error(message);
+      return { ok: false, refusal: { message, field } };
     }
   };
 
@@ -875,7 +902,7 @@ export default function ViewOrderManagement() {
                         onApplyRefund={() => handleApproveRefund(order)}
                         onRejectRefund={() => handleRejectRefund(order)}
                         onStatusUpdate={(status, reference) => updateOrderStatus(order.id, status, reference)}
-                        onCompletePayment={() => completePayment(order.id)}
+                        onCompletePayment={(evidence) => completePayment(order.id, evidence)}
                         onConfirmDelivery={(details: DeliveryConfirmationInput) => confirmDelivery(order.id, details)}
                         isMobile={isMobile}
                         viewMode="list"

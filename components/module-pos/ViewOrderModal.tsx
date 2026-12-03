@@ -12,6 +12,12 @@ import { toast } from "@/lib/toast";
 import { useAuth } from "@/context/AuthContext";
 import { POS_MODULES } from "@/lib/permissions";
 import { idTypeLabel, maskId, peso2 } from "./seniorPwdDiscount";
+import { GcashWalletCheckFields, useGcashWalletCheck } from "./GcashWalletCheck";
+import type { GcashEvidence, GcashRefusal } from "./gcashReference";
+
+/** Sent with the remaining-payment confirmation (issue #28). */
+export type CompletePaymentEvidence = GcashEvidence & { attemptId: string };
+export type CompletePaymentOutcome = { ok: true } | { ok: false; refusal: GcashRefusal };
 
 interface ViewOrderModalProps {
   order: Order;
@@ -23,7 +29,7 @@ interface ViewOrderModalProps {
   text: string;
   cardBg: string;
   onStatusUpdate?: (status: OrderStatus, shipmentCourierReference?: string) => Promise<boolean | void>;
-  onCompletePayment?: () => Promise<boolean | void>;
+  onCompletePayment?: (evidence: CompletePaymentEvidence) => Promise<CompletePaymentOutcome>;
   onConfirmDelivery?: (details: DeliveryConfirmationInput) => Promise<SubmitOutcome>;
   onRequestRefund?: () => void;
 onRequestVoid?: () => void;
@@ -68,6 +74,31 @@ onRejectVoid,
   const [cancelToConfirm, setCancelToConfirm] = useState(false);
   const [completePaymentToConfirm, setCompletePaymentToConfirm] = useState(false);
   const [isCompletingPayment, setIsCompletingPayment] = useState(false);
+  // One id per settlement attempt: its receipt is only good for it, and a retry after a lost
+  // response returns the recorded result instead of settling twice.
+  const [settleAttemptId, setSettleAttemptId] = useState<string | null>(null);
+  const [shownReceipt, setShownReceipt] = useState<number | null>(null);
+  const balanceCheck = useGcashWalletCheck({
+    active: completePaymentToConfirm,
+    orderId: order?.id,
+    attemptId: settleAttemptId ?? undefined,
+  });
+  const openCompletePayment = () => {
+    setSettleAttemptId(crypto.randomUUID());
+    setCompletePaymentToConfirm(true);
+  };
+  const confirmRemainingPayment = async () => {
+    const evidence = balanceCheck.evidence();
+    if (!onCompletePayment || !evidence || !settleAttemptId || isCompletingPayment) return;
+    setIsCompletingPayment(true);
+    try {
+      const outcome = await onCompletePayment({ ...evidence, attemptId: settleAttemptId });
+      if (outcome.ok) setCompletePaymentToConfirm(false);
+      else balanceCheck.applyRefusal(outcome.refusal);
+    } finally {
+      setIsCompletingPayment(false);
+    }
+  };
   const [showConfirmDelivery, setShowConfirmDelivery] = useState(false);
 
   useEffect(() => {
@@ -370,11 +401,11 @@ onRejectVoid,
               {isPartiallyPaid && onCompletePayment && !["cancelled", "rejected", "void_requested", "voided", "refund_requested", "refunded"].includes(order.status) && (
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t pt-3" style={{ borderColor: border }}>
                   <p className="text-[11px] text-gray-500 dark:text-gray-400 m-0">
-                    Click once the remaining balance has reflected in the company GCash wallet.
+                    Once the remaining balance has reflected in the company GCash wallet, confirm it with the transfer&apos;s reference and receipt.
                   </p>
                   <button
                     type="button"
-                    onClick={() => setCompletePaymentToConfirm(true)}
+                    onClick={openCompletePayment}
                     disabled={isCompletingPayment}
                     className="px-4 py-2 text-xs font-black uppercase rounded-lg text-white active:scale-95 transition-all whitespace-nowrap disabled:opacity-60"
                     style={{ background: primary }}
@@ -383,6 +414,44 @@ onRejectVoid,
                   </button>
                 </div>
               )}
+            </div>
+          )}
+
+          {(order.gcashPayments?.length ?? 0) > 0 && (
+            <div className="p-4 rounded-xl border mb-8 flex flex-col gap-3" style={{ borderColor: border, background: cardBg }}>
+              <p className="text-xs font-black uppercase tracking-wider m-0" style={{ color: text }}>GCash payments</p>
+              {order.gcashPayments!.map((payment) => (
+                <div key={payment.id} className="flex flex-col gap-2 border-t pt-3 first:border-t-0 first:pt-0" style={{ borderColor: border }}>
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-[13px] sm:text-sm">
+                    <span className="font-bold" style={{ color: text }}>{payment.label}</span>
+                    <span className="font-bold tabular-nums" style={{ color: text }}>₱{payment.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-xs" style={{ color: muted }}>
+                    <span>Reference <span className="font-mono font-semibold" style={{ color: text }}>{payment.reference}</span></span>
+                    <span>
+                      Confirmed {payment.confirmedAt ? new Date(payment.confirmedAt).toLocaleString() : "—"}
+                      {payment.confirmedByName ? ` by ${payment.confirmedByName}` : ""}
+                    </span>
+                  </div>
+                  {shownReceipt === payment.id ? (
+                    <ProofPhoto
+                      src={`/api/pos/order-management/orders/${order.id}/gcash-receipts/${payment.id}`}
+                      alt={`${payment.label} GCash receipt`}
+                      border={border}
+                      muted={muted}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setShownReceipt(payment.id)}
+                      className="self-start text-xs font-semibold hover:underline"
+                      style={{ color: primary }}
+                    >
+                      View receipt{payment.receiptPending ? " (still saving)" : ""}
+                    </button>
+                  )}
+                </div>
+              ))}
             </div>
           )}
 
@@ -1022,7 +1091,8 @@ onRejectVoid,
               transform: "translate(-50%, -50%)",
               zIndex: 100002,
               width: "calc(100% - 32px)",
-              maxWidth: 420,
+              maxWidth: 480,
+              maxHeight: "calc(100vh - 32px)",
               backgroundColor: cardBg,
               borderRadius: "var(--modal-top-radius, 1rem) var(--modal-top-radius, 1rem) var(--modal-bottom-radius, 1rem) var(--modal-bottom-radius, 1rem)",
               boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
@@ -1038,13 +1108,16 @@ onRejectVoid,
                 </h2>
               </div>
             </div>
-            <div style={{ padding: "24px" }}>
-              <p style={{ margin: 0, fontSize: 14, color: muted }}>
-                Has the customer paid the remaining balance of{" "}
-                <span style={{ fontWeight: "bold", color: text }}>₱{remainingBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>{" "}
-                for Order {order.orderNumber ?? `#${order.id}`}, and has it reflected in the company GCash wallet balance?
-              </p>
-              <p style={{ margin: "12px 0 0", fontSize: 12, color: muted }}>
+            <div style={{ padding: "24px", overflowY: "auto" }}>
+              <GcashWalletCheckFields
+                check={balanceCheck}
+                stage="Final payment"
+                amount={remainingBalance}
+                disabled={isCompletingPayment}
+                idPrefix={`order-${order.id}`}
+              />
+              <p style={{ margin: "16px 0 0", fontSize: 13, color: muted }}>
+                Check the company GCash wallet for Order {order.orderNumber ?? `#${order.id}`}: confirm only after this amount has arrived.
                 The order will be marked fully paid and moved to Paid (ready for shipment).
               </p>
             </div>
@@ -1063,23 +1136,18 @@ onRejectVoid,
                 onClick={() => setCompletePaymentToConfirm(false)}
                 style={{ padding: "8px 16px", borderRadius: 8, border: `1px solid ${border}`, background: cardBg, color: text, fontSize: 14, fontWeight: 600, cursor: "pointer" }}
               >
-                Not Yet
+                Cancel
               </button>
               <button
-                disabled={isCompletingPayment}
-                onClick={async () => {
-                  if (!onCompletePayment) return;
-                  setIsCompletingPayment(true);
-                  try {
-                    await onCompletePayment();
-                  } finally {
-                    setIsCompletingPayment(false);
-                    setCompletePaymentToConfirm(false);
-                  }
+                disabled={!balanceCheck.ready || isCompletingPayment}
+                onClick={confirmRemainingPayment}
+                style={{
+                  padding: "8px 16px", borderRadius: 8, border: "none", background: primary, color: "white", fontSize: 14, fontWeight: 600,
+                  cursor: isCompletingPayment ? "wait" : !balanceCheck.ready ? "not-allowed" : "pointer",
+                  opacity: isCompletingPayment || !balanceCheck.ready ? 0.6 : 1,
                 }}
-                style={{ padding: "8px 16px", borderRadius: 8, border: "none", background: primary, color: "white", fontSize: 14, fontWeight: 600, cursor: isCompletingPayment ? "wait" : "pointer", opacity: isCompletingPayment ? 0.7 : 1 }}
               >
-                {isCompletingPayment ? "Confirming..." : "Yes, Payment Received"}
+                {isCompletingPayment ? "Confirming..." : "Confirm payment"}
               </button>
             </div>
           </div>

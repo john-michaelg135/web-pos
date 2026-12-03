@@ -37,8 +37,13 @@ const EXPIRED = "The attached photo expired before it was saved. Attach it again
 /**
  * Picks, shrinks, previews locally and uploads a proof photo for one order and purpose. Resets
  * whenever `active` turns on (the dialog opens) or the order changes.
+ *
+ * A GCash receipt (issue #28) belongs to one payment attempt: `attemptId` is required, and at
+ * checkout, before the sale exists, `orderId` is undefined. Receipts always go to file storage.
  */
-export function useProofPhoto(orderId: string | undefined, kind: ProofKind, active: boolean): ProofPhotoState {
+export function useProofPhoto(orderId: string | undefined, kind: ProofKind, active: boolean, attemptId?: string): ProofPhotoState {
+  const isReceipt = kind === "gcash-receipt";
+  const useStorage = proofUploadsUseStorage || isReceipt;
   const [status, setStatus] = useState<ProofPhotoStatus>("empty");
   const [preview, setPreview] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -78,7 +83,7 @@ export function useProofPhoto(orderId: string | undefined, kind: ProofKind, acti
   }, [release]);
 
   // A fresh picker each time the dialog opens or switches order (state reset during render).
-  const session = active ? orderId ?? "" : null;
+  const session = active ? `${orderId ?? ""}|${attemptId ?? ""}` : null;
   const [shownSession, setShownSession] = useState<string | null>(null);
   if (session !== shownSession) {
     setShownSession(session);
@@ -88,7 +93,7 @@ export function useProofPhoto(orderId: string | undefined, kind: ProofKind, acti
   useEffect(() => (session === null ? undefined : release), [session, release]);
 
   const upload = useCallback(async (blob: Blob) => {
-    if (!orderId) return;
+    if (isReceipt ? !attemptId : !orderId) return;
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -97,7 +102,7 @@ export function useProofPhoto(orderId: string | undefined, kind: ProofKind, acti
     setCanRetry(false);
     resultRef.current = {};
     try {
-      const uploaded = await uploadProofPhoto(orderId, kind, blob, controller.signal);
+      const uploaded = await uploadProofPhoto(orderId, kind, blob, controller.signal, attemptId);
       if (controller.signal.aborted) return;
       resultRef.current = { proofReference: uploaded.proofReference };
       setStatus("ready");
@@ -117,7 +122,7 @@ export function useProofPhoto(orderId: string | undefined, kind: ProofKind, acti
       // Retrying starts a fresh upload of the same shrunk photo, so nothing has to be chosen again.
       setCanRetry(true);
     }
-  }, [orderId, kind]);
+  }, [orderId, kind, attemptId, isReceipt]);
 
   const choose = useCallback((file: File | undefined) => {
     if (!file) return;
@@ -130,7 +135,7 @@ export function useProofPhoto(orderId: string | undefined, kind: ProofKind, acti
     setStatus("processing");
     void (async () => {
       try {
-        if (!proofUploadsUseStorage) {
+        if (!useStorage) {
           const dataUrl = await shrinkImage(file);
           previewRef.current = dataUrl;
           setPreview(dataUrl);
@@ -149,7 +154,7 @@ export function useProofPhoto(orderId: string | undefined, kind: ProofKind, acti
         setError(err instanceof Error ? err.message : "Couldn't process the photo.");
       }
     })();
-  }, [clear, upload]);
+  }, [clear, upload, useStorage]);
 
   const retry = useCallback(() => {
     if (blobRef.current) void upload(blobRef.current);
@@ -188,9 +193,13 @@ interface ProofPhotoFieldProps {
   proof: ProofPhotoState;
   alt: string;
   hint?: string;
+  /** Status words, e.g. "Uploaded" for a GCash receipt instead of "Photo attached". */
+  labels?: Partial<Record<"uploading" | "ready" | "failed" | "add", string>>;
+  /** Accessible name of the file input. */
+  inputLabel?: string;
 }
 
-export function ProofPhotoField({ proof, alt, hint }: ProofPhotoFieldProps) {
+export function ProofPhotoField({ proof, alt, hint, labels, inputLabel }: ProofPhotoFieldProps) {
   const busy = proof.status === "processing" || proof.status === "uploading";
   return (
     <div>
@@ -205,7 +214,10 @@ export function ProofPhotoField({ proof, alt, hint }: ProofPhotoFieldProps) {
               }`}
               role="status"
             >
-              {proof.status === "uploading" ? "Uploading photo..." : proof.status === "ready" ? "Photo attached" : proof.status === "failed" ? "Not attached" : "Processing photo..."}
+              {proof.status === "uploading" ? labels?.uploading ?? "Uploading photo..."
+                : proof.status === "ready" ? labels?.ready ?? "Photo attached"
+                : proof.status === "failed" ? labels?.failed ?? "Not attached"
+                : "Processing photo..."}
             </span>
             <div className="flex flex-wrap gap-3">
               {proof.status === "failed" && proof.canRetry && (
@@ -222,13 +234,14 @@ export function ProofPhotoField({ proof, alt, hint }: ProofPhotoFieldProps) {
       ) : (
         <label className="flex flex-col items-center justify-center gap-1 px-4 py-5 rounded-xl border border-dashed border-gray-300 dark:border-gray-600 text-center cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
           <span className="text-sm font-semibold text-gray-700 dark:text-gray-200">
-            {proof.status === "processing" ? "Processing photo..." : "Add a photo"}
+            {proof.status === "processing" ? "Processing photo..." : labels?.add ?? "Add a photo"}
           </span>
           {hint && <span className="text-xs text-gray-500 dark:text-gray-400">{hint}</span>}
           <input
             type="file"
             accept="image/*"
             className="sr-only"
+            aria-label={inputLabel}
             disabled={busy}
             onChange={(e) => { proof.choose(e.target.files?.[0]); e.target.value = ""; }}
           />

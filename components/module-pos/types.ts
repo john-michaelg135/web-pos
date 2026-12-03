@@ -28,6 +28,19 @@ export type OrderStatusHistory = {
   createdAt: string;
 };
 
+/** One GCash transfer the cashier confirmed, with its reference and receipt (issue #28). */
+export type GcashPaymentRecord = {
+  id: number;
+  /** "Full payment", "Downpayment" or "Final payment". */
+  label: string;
+  amount: number;
+  reference: string;
+  confirmedAt: string;
+  confirmedByName?: string | null;
+  /** Saved; storage is still finishing keeping the receipt. */
+  receiptPending: boolean;
+};
+
 export type Order = {
   id: string;
   /** Human-readable order number (e.g. ORD-20260911-0002). Falls back to `#<id>` when unavailable. */
@@ -78,6 +91,8 @@ export type Order = {
   /** Issue #17: "Senior" or "PWD", and the discount saved with the sale. Absent on older (20%) orders. */
   seniorPwdType?: string | null;
   seniorPwdDiscount?: SeniorPwdOrderDiscount | null;
+  /** Issue #28: empty on orders from before references and receipts were collected. */
+  gcashPayments?: GcashPaymentRecord[];
   statusHistory?: OrderStatusHistory[];
   /** ISO timestamp the order was placed (`date` is display-only). */
   createdAt?: string;
