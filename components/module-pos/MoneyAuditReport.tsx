@@ -21,7 +21,8 @@ export interface MoneyAuditMeta {
 export const MONEY_AUDIT_NOTES = [
   "All amounts are in Philippine pesos (₱).",
   "Expected cash is the shift's starting cash plus the cash received from customers, less the change given back and refunds on cash-paid orders.",
-  "Cash received is what customers handed over; change given is what went back out of the drawer. Received less change is the cash sales.",
+  "Cash received is what customers handed over; change given is what went back out of the drawer. Received less change is the cash sales plus any change kept.",
+  "Change kept is change a customer let the store keep. It is not handed back, so it stays in the drawer and is part of expected cash; the Sales Report shows it as other income.",
   "Shifts not yet closed show their running figures up to the time the report was generated.",
   "GCash and other non-cash payments go to the company wallet, not the drawer, so they are shown separately and are not part of expected cash.",
   "Variance is the counted cash less the expected cash: negative is short, positive is over.",
@@ -74,6 +75,7 @@ function totalsOf(records: StartingCashRecord[]) {
     sales: sum(records, (r) => r.successfulSalesAmount),
     tendered: sum(records, (r) => r.cashTenderedAmount),
     change: sum(records, (r) => r.changeGivenAmount),
+    kept: sum(records, (r) => r.keptChangeAmount),
     refunds: sum(records, (r) => r.approvedRefundAmount),
     nonCash: sum(records, (r) => r.nonCashSalesAmount),
     expected: sum(records, (r) => r.expectedCash),
@@ -224,7 +226,10 @@ export function MoneyAuditPrint({ records, meta, signature }: {
                         {multiBranch && <td className={TD}>{r.locationName || `Branch ${r.locationId}`}</td>}
                         <td className={cn(TD, NUM)}>{peso(r.amount)}</td>
                         <td className={cn(TD, NUM)}>{orDash(r.cashTenderedAmount)}</td>
-                        <td className={cn(TD, NUM)}>{orDash(r.changeGivenAmount)}</td>
+                        <td className={cn(TD, NUM)}>
+                          {orDash(r.changeGivenAmount)}
+                          {!!r.keptChangeAmount && <span className="block text-xs text-muted-foreground">kept {peso(r.keptChangeAmount)}</span>}
+                        </td>
                         <td className={cn(TD, NUM)}>{orDash(r.approvedRefundAmount)}</td>
                         <td className={cn(TD, NUM)}>{orDash(r.expectedCash)}</td>
                         <td className={cn(TD, NUM)}>{r.autoClosed ? "Not counted" : orDash(r.endShiftAmount)}</td>
@@ -240,7 +245,10 @@ export function MoneyAuditPrint({ records, meta, signature }: {
                     <td className={TD} colSpan={multiBranch ? 3 : 2}>Total ({t.shifts} shifts)</td>
                     <td className={cn(TD, NUM)}>{peso(t.startingCash)}</td>
                     <td className={cn(TD, NUM)}>{peso(t.tendered)}</td>
-                    <td className={cn(TD, NUM)}>{peso(t.change)}</td>
+                    <td className={cn(TD, NUM)}>
+                      {peso(t.change)}
+                      {!!t.kept && <span className="block text-xs font-normal text-muted-foreground">kept {peso(t.kept)}</span>}
+                    </td>
                     <td className={cn(TD, NUM)}>{peso(t.refunds)}</td>
                     <td className={cn(TD, NUM)}>{peso(t.expected)}</td>
                     <td className={cn(TD, NUM)}>{peso(t.counted)}</td>
@@ -290,8 +298,8 @@ export function moneyAuditXlsx(records: StartingCashRecord[], meta: MoneyAuditMe
   ]);
   blank();
 
-  section("Shift details", 15);
-  rows.push(header("Date", "Started", "Cashier", "Branch", "Starting cash", "Cash received", "Change given", "Cash sales", "Cash refunds", "Expected cash", "Counted cash", "Variance", "GCash (not in drawer)", "Closed by", "Status"));
+  section("Shift details", 16);
+  rows.push(header("Date", "Started", "Cashier", "Branch", "Starting cash", "Cash received", "Change given", "Change kept", "Cash sales", "Cash refunds", "Expected cash", "Counted cash", "Variance", "GCash (not in drawer)", "Closed by", "Status"));
   records.forEach((r) =>
     rows.push([
       // Real dates so the column sorts and filters as dates.
@@ -302,6 +310,7 @@ export function moneyAuditXlsx(records: StartingCashRecord[], meta: MoneyAuditMe
       money(r.amount),
       money(r.cashTenderedAmount),
       money(r.changeGivenAmount),
+      money(r.keptChangeAmount ?? 0),
       money(r.successfulSalesAmount),
       money(r.approvedRefundAmount),
       money(r.expectedCash),
@@ -320,6 +329,7 @@ export function moneyAuditXlsx(records: StartingCashRecord[], meta: MoneyAuditMe
     { v: t.startingCash, s: "totalMoney" },
     { v: t.tendered, s: "totalMoney" },
     { v: t.change, s: "totalMoney" },
+    { v: t.kept, s: "totalMoney" },
     { v: t.sales, s: "totalMoney" },
     { v: t.refunds, s: "totalMoney" },
     { v: t.expected, s: "totalMoney" },

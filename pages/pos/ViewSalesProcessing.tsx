@@ -245,6 +245,9 @@ export default function ViewSalesProcessing() {
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "gcash">("cash");
   // Institutional + GCash only: customer pays a 50% downpayment now, balance later.
   const [isPartialPayment, setIsPartialPayment] = useState(false);
+  // In-store cash only: the customer lets the store keep the change. No change is handed back;
+  // api-pos records the amount as other income and counts it in the shift's expected cash.
+  const [keepChange, setKeepChange] = useState(false);
   const [showGcashConfirm, setShowGcashConfirm] = useState(false);
   const [showCheckoutDialog, setShowCheckoutDialog] = useState(false);
   const [amountPaid, setAmountPaid] = useState("");
@@ -590,6 +593,9 @@ export default function ViewSalesProcessing() {
   };
 
   const isGcashDownpayment = paymentMethod === "gcash" && isInstitutional && isPartialPayment;
+  const cashChange = Math.max(0, (parseFloat(amountPaid) || 0) - total);
+  // Only a walk-in cash sale with change to give can keep it.
+  const isKeepingChange = keepChange && !isInstitutional && paymentMethod === "cash" && cashChange > 0;
   const gcashAmountDue = isGcashDownpayment ? Math.round(total * 50) / 100 : total;
 
   const confirmSale = async () => {
@@ -687,7 +693,8 @@ export default function ViewSalesProcessing() {
             clientRequestId: checkoutRequestId.current,
             items: items,
             amountTendered: !isInstitutional && paymentMethod === "cash" && amountPaid.trim() !== "" ? parseFloat(amountPaid) : null,
-            changeAmount: !isInstitutional && paymentMethod === "cash" && amountPaid.trim() !== "" ? Math.max(0, parseFloat(amountPaid) - total) : null,
+            changeAmount: !isInstitutional && paymentMethod === "cash" && amountPaid.trim() !== "" ? (isKeepingChange ? 0 : Math.max(0, parseFloat(amountPaid) - total)) : null,
+            keepChange: isKeepingChange,
             seniorPwdId: isSeniorPWD ? idNumber : null,
             seniorPwdName: isSeniorPWD ? [pwdFirstName, pwdMiddleName, pwdLastName, pwdSuffix].filter(Boolean).join(" ") : null,
             seniorPwdStreet: isSeniorPWD ? pwdStreet : null,
@@ -733,9 +740,11 @@ export default function ViewSalesProcessing() {
         {
           title: `${orderId} completed`,
           meta: `Total ${peso(total)} · ${paymentMethod === "cash" ? "Cash" : "GCash"}`,
-          // Cash sales: the change to hand back (the total is already in the line above).
+          // Cash sales: the change to hand back (the total is already in the line above), or that it was kept.
           details: tendered != null
-            ? [{ label: "Change", value: peso(Math.max(0, tendered - total)), tone: "positive" as const }]
+            ? [isKeepingChange
+                ? { label: "Change kept by the store", value: peso(cashChange), tone: "positive" as const }
+                : { label: "Change", value: peso(Math.max(0, tendered - total)), tone: "positive" as const }]
             : undefined,
         },
         { duration: 5000 },
@@ -758,6 +767,7 @@ export default function ViewSalesProcessing() {
       setContactNumber("");
       setInstitutionalSelected(false);
       setIsPartialPayment(false);
+      setKeepChange(false);
       setAmountPaid("");
       setIsPreOrder(false);
       clearSeniorPwd();
@@ -1424,9 +1434,35 @@ export default function ViewSalesProcessing() {
                       <div className="flex justify-between items-end pt-1">
                         <span className="text-sm font-bold text-muted-foreground uppercase tracking-wider">Change</span>
                         <span className="text-xl font-bold text-foreground">
-                          ₱{Math.max(0, (parseFloat(amountPaid) || 0) - total).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          ₱{(isKeepingChange ? 0 : cashChange).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </span>
                       </div>
+                      {!isInstitutional && (
+                        <label
+                          htmlFor="cashKeepChange"
+                          className={cn(
+                            "flex items-start gap-3 p-3 rounded-xl border border-border bg-muted/40",
+                            cashChange > 0 ? "cursor-pointer" : "cursor-not-allowed opacity-60"
+                          )}
+                        >
+                          <input
+                            type="checkbox"
+                            id="cashKeepChange"
+                            checked={isKeepingChange}
+                            disabled={cashChange <= 0}
+                            onChange={(e) => setKeepChange(e.target.checked)}
+                            className="w-4 h-4 mt-0.5 cursor-pointer accent-foreground rounded border-border disabled:cursor-not-allowed"
+                          />
+                          <span className="flex flex-col gap-0.5">
+                            <span className="text-sm font-bold text-foreground">
+                              Keep change{isKeepingChange ? ` (₱${cashChange.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})` : ""}
+                            </span>
+                            <span className="text-xs text-muted-foreground">
+                              The customer lets the store keep the change. No change is given; it stays in the drawer and is recorded as other income.
+                            </span>
+                          </span>
+                        </label>
+                      )}
                     </div>
                   )}
                 </div>

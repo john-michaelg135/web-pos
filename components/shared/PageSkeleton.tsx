@@ -571,6 +571,7 @@ const SUMMARY_SKELETON_ROWS: { label: string; indent?: boolean; strong?: boolean
   { label: "Less: Sales returns (approved refunds)", indent: true },
   { label: "Net sales", strong: true },
   { label: "Other income: forfeited deposits", indent: true },
+  { label: "Other income: kept change (misc.)", indent: true },
   { label: "Net sales and other income", subtotal: true },
 ];
 const STATS_SKELETON_ROWS = [
@@ -807,7 +808,7 @@ export function ReportSkeleton({ showBranches = true, daily = true }: { showBran
         ))}
       </div>
 
-      <ReportSectionSkeleton number={next()} title="Sales summary" subtitle="This period against the previous period of the same length">
+      <ReportSectionSkeleton number={next()} title="Sales summary" subtitle="This period against the matching earlier period">
         <SalesSummarySkeleton />
       </ReportSectionSkeleton>
 
@@ -1025,7 +1026,7 @@ export function OwnerDashboardBodySkeleton() {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <DashboardStatSkeleton label="Other income: forfeited deposits" note />
+        <DashboardStatSkeleton label="Other income" note />
         <DashboardStatSkeleton label="Stock losses (at selling price)" note />
       </div>
 
