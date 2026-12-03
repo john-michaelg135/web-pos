@@ -123,35 +123,16 @@ export default function PwdFormModal({
     onProceed();
   };
 
+  // Same rule as the storefront for both ID types: letters, digits, hyphens and spaces, up to 30.
+  // A PWD number typed as plain digits is still dashed as RR-PPMM-BBB-NNNNNNN for readability.
   const handleIdChange = (val: string) => {
-    if (idType === "Senior") {
-      // OSCA numbers differ by city: keep what is typed, letters, digits and dashes only.
-      setIdNumber(val.replace(/[^0-9A-Za-z-]/g, "").slice(0, 30));
-      if (errors.idNumber) setErrors((prev) => { const { idNumber, ...rest } = prev; return rest; });
-      return;
+    let next = val.replace(/[^0-9A-Za-z -]/g, "").slice(0, 30);
+    const digits = next.replace(/\D/g, "");
+    const growing = next.length > idNumber.length;
+    if (idType === "PWD" && growing && /^[\d-]+$/.test(next) && digits.length <= 16) {
+      next = [digits.slice(0, 2), digits.slice(2, 6), digits.slice(6, 9), digits.slice(9, 16)].filter(Boolean).join("-");
     }
-    if (val.length < idNumber.length) {
-      if (idNumber.endsWith("-") && !val.endsWith("-")) {
-        const clean = val.replace(/\D/g, "");
-        const digits = clean.slice(0, clean.length - 1);
-        let formatted = "";
-        if (digits.length > 0) formatted += digits.substring(0, 2);
-        if (digits.length > 2) formatted += "-" + digits.substring(2, 6);
-        if (digits.length > 6) formatted += "-" + digits.substring(6, 9);
-        if (digits.length > 9) formatted += "-" + digits.substring(9, 16);
-        setIdNumber(formatted);
-      } else {
-        setIdNumber(val);
-      }
-    } else {
-      const digits = val.replace(/\D/g, "").slice(0, 16);
-      let formatted = "";
-      if (digits.length > 0) formatted += digits.substring(0, 2);
-      if (digits.length > 2) formatted += "-" + digits.substring(2, 6);
-      if (digits.length > 6) formatted += "-" + digits.substring(6, 9);
-      if (digits.length > 9) formatted += "-" + digits.substring(9, 16);
-      setIdNumber(formatted);
-    }
+    setIdNumber(next);
     if (errors.idNumber) setErrors((prev) => { const { idNumber, ...rest } = prev; return rest; });
   };
 
@@ -223,7 +204,7 @@ export default function PwdFormModal({
             <div className="sm:col-span-2">
               <Label>ID Number <span className="text-destructive">*</span></Label>
               <Input
-                maxLength={idType === "PWD" ? 20 : 30}
+                maxLength={30}
                 placeholder={idType === "PWD" ? "13-7600-000-0000123" : "OSCA ID number"}
                 value={idNumber}
                 onChange={(e) => handleIdChange(e.target.value)}

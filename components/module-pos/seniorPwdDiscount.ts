@@ -152,15 +152,22 @@ export const idTypeLabel = (type?: string | null) =>
 /** "••••4567": receipts never show the full ID number. */
 export function maskId(id?: string | null): string | null {
   if (!id) return null;
-  const key = id.replace(/[^0-9a-z]/gi, "").toUpperCase();
+  const key = normalizeIdNumber(id);
   return key.length <= 4 ? "••••" : `••••${key.slice(-4)}`;
 }
 
-/** PWD IDs follow RR-PPMM-BBB-NNNNNNN; Senior Citizen (OSCA) numbers vary by city, so any 4–30 letters, digits or dashes. */
-export function idNumberError(type: SeniorPwdIdType, id: string): string | null {
+/**
+ * The storefront's rule for both ID types (brenraphaels-ecommerce lib/senior-pwd/id-fields.ts): 4–30 characters,
+ * starting with a letter or digit, then letters, digits, hyphens or spaces. An ID valid online is valid in-store.
+ */
+export function idNumberError(_type: SeniorPwdIdType, id: string): string | null {
   const trimmed = id.trim();
   if (!trimmed) return "Required";
-  if (type === "PWD") return /^\d{2}-\d{4}-\d{3}-\d{7}$/.test(trimmed) ? null : "Invalid format. Expected: RR-PPMM-BBB-NNNNNNN";
-  if (!/^[0-9A-Za-z-]{4,30}$/.test(trimmed) || trimmed.replace(/-/g, "").length < 4) return "Enter the ID number as printed (letters, digits and dashes)";
+  if (trimmed.length < 4) return "The ID number must be at least 4 characters";
+  if (trimmed.length > 30) return "The ID number must be at most 30 characters";
+  if (!/^[A-Za-z0-9][A-Za-z0-9 -]*$/.test(trimmed)) return "Enter the letters, digits and hyphens from the ID number";
   return null;
 }
+
+/** Spaces, hyphens and case never make a different ID (storefront normalizeIdNumber). */
+export const normalizeIdNumber = (id: string) => id.replace(/[\s-]+/g, "").toUpperCase();

@@ -8,6 +8,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import axios from "axios";
 import { toast } from "@/lib/toast";
 import {
   DISCOUNT_PERIODS,
@@ -26,7 +27,16 @@ const text = (hundredths: number) => String(hundredths / 100);
 const sameRule = (a: SeniorPwdDiscount, b: SeniorPwdDiscount) =>
   a.kind === b.kind && a.hundredths === b.hundredths && a.limitInCentavos === b.limitInCentavos && a.per === b.per;
 
-type Load = { state: "loading" } | { state: "failed" } | { state: "ready"; saved: SavedSeniorPwdDiscount };
+type Load = { state: "loading" } | { state: "failed"; reason: string } | { state: "ready"; saved: SavedSeniorPwdDiscount };
+
+/** Why the saved rule couldn't be read, in words that say what to do. */
+function loadFailure(err: unknown): string {
+  const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+  if (status === 404) return "api-pos doesn't have the Senior/PWD discount yet. Update api-pos and apply its database migration.";
+  if (status === 401 || status === 403) return "Your POS session can't read the discount. Sign in again.";
+  if (status === undefined) return "api-pos could not be reached.";
+  return apiMessage(err, "The current discount could not be loaded.");
+}
 
 /**
  * Issue #17: the Senior/PWD discount on Pricing Configuration, ported from the CRMS form.
@@ -55,7 +65,7 @@ export function SeniorPwdDiscountCard({ canEdit }: { canEdit: boolean }) {
     let active = true;
     fetchSeniorPwdDiscount().then(
       (saved) => { if (active) { setLoad({ state: "ready", saved }); fill(saved); } },
-      () => { if (active) setLoad({ state: "failed" }); },
+      (err) => { if (active) setLoad({ state: "failed", reason: loadFailure(err) }); },
     );
     return () => { active = false; };
   }, [loadKey]);
@@ -65,7 +75,9 @@ export function SeniorPwdDiscountCard({ canEdit }: { canEdit: boolean }) {
   const filled = amount.trim() !== "" && limit.trim() !== "";
   const error = filled && !parsed.ok ? parsed.reason : null;
   const unchanged = parsed.ok && current !== null && sameRule(parsed.discount, current);
-  const editable = canEdit && current !== null;
+  // As in CRMS, a manager can still set the rule when the saved one couldn't be read;
+  // the summary says it is unknown and the confirmation says so too.
+  const editable = canEdit && load.state !== "loading";
 
   const save = async () => {
     if (!parsed.ok || saving) return;
@@ -103,7 +115,8 @@ export function SeniorPwdDiscountCard({ canEdit }: { canEdit: boolean }) {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-[1fr_11rem] items-end gap-3 max-w-xl">
+        {/* Arbitrary width: this project's --spacing-xl token hijacks Tailwind's max-w-xl. */}
+        <div className="grid w-full grid-cols-1 sm:grid-cols-[minmax(0,1fr)_11rem] items-end gap-3 max-w-[40rem]">
           <div className="space-y-1.5">
             <Label htmlFor="pwd-discount-amount">Discount</Label>
             <Input
@@ -153,8 +166,8 @@ export function SeniorPwdDiscountCard({ canEdit }: { canEdit: boolean }) {
           {load.state === "loading" && <p className="m-0 text-xs text-muted-foreground">Loading the current discount…</p>}
           {load.state === "failed" && (
             <p role="status" className="m-0 text-xs text-amber-700 dark:text-amber-400">
-              The current discount could not be loaded.{" "}
-              <button type="button" onClick={reload} className="underline font-semibold">Reload</button> before changing it.
+              The current discount could not be loaded: {load.reason}{" "}
+              <button type="button" onClick={reload} className="underline font-semibold">Reload</button>
             </p>
           )}
           {current && (

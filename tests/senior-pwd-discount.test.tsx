@@ -27,12 +27,18 @@ describe("Senior/PWD rule (CRMS port)", () => {
     expect(parseDiscount({ kind: "pesos", amount: "200", limit: "125", per: "week" })).toEqual({ ok: false, reason: "A discount of ₱200 is over the limit of ₱125 per week." });
   });
 
-  it("checks PWD and Senior Citizen ID numbers and masks them for receipts", () => {
-    expect(idNumberError("PWD", "13-7600-000-0000123")).toBeNull();
-    expect(idNumberError("PWD", "1376000000000123")).toMatch(/Invalid format/);
-    expect(idNumberError("Senior", "QC-2019-00451")).toBeNull();
-    expect(idNumberError("Senior", "12")).not.toBeNull();
+  it("checks both ID types with the storefront's rule and masks them for receipts", () => {
+    for (const type of ["PWD", "Senior"] as const) {
+      expect(idNumberError(type, "13-7600-000-0000123")).toBeNull();
+      expect(idNumberError(type, "1376000000000123")).toBeNull();
+      expect(idNumberError(type, "QC 2019 00451")).toBeNull();
+      expect(idNumberError(type, "123")).toMatch(/at least 4/);
+      expect(idNumberError(type, "-1234")).toMatch(/letters, digits and hyphens/);
+      expect(idNumberError(type, "12/34#56")).toMatch(/letters, digits and hyphens/);
+      expect(idNumberError(type, "1".repeat(31))).toMatch(/at most 30/);
+    }
     expect(maskId("13-7600-000-0000123")).toBe("••••0123");
+    expect(maskId("qc 2019 00451")).toBe("••••0451");
   });
 });
 
@@ -70,12 +76,19 @@ describe("SeniorPwdDiscountCard", () => {
     expect(screen.getByText("5% off, up to ₱125 per week")).toBeTruthy();
   });
 
-  it("says when the rule could not be read instead of showing the default", async () => {
-    api.get.mockRejectedValue(new Error("503"));
+  it("says why the rule could not be read, never shows a default, and still lets a manager set one", async () => {
+    api.get.mockRejectedValue(Object.assign(new Error("404"), { isAxiosError: true, response: { status: 404, data: "" } }));
+    api.put.mockResolvedValue({ data: { ...saved, kind: "pesos", hundredths: 3000, summary: "₱30 off, up to ₱125 per week" } });
     render(<SeniorPwdDiscountCard canEdit />);
-    expect(await screen.findByText(/could not be loaded/)).toBeTruthy();
+    expect(await screen.findByText(/api-pos doesn't have the Senior\/PWD discount yet/)).toBeTruthy();
     expect(screen.queryByText(/5% off/)).toBeNull();
-    expect((screen.getByRole("button", { name: "Save discount" }) as HTMLButtonElement).disabled).toBe(true);
+
+    const amount = screen.getByLabelText("Discount") as HTMLInputElement;
+    expect(amount.disabled).toBe(false);
+    fireEvent.change(amount, { target: { value: "5" } });
+    fireEvent.change(screen.getByLabelText("Limit (₱)"), { target: { value: "125" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save discount" }));
+    expect(screen.getByRole("alertdialog").textContent).toContain("From an unknown rule to 5% off, up to ₱125 per week");
   });
 
   it("is read-only for staff who cannot change prices", async () => {
