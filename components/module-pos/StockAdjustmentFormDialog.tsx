@@ -108,8 +108,7 @@ export default function StockAdjustmentFormDialog({
   const onHand = stock?.quantity ?? 0;
   const lossQty = Number(lossQuantity);
   const lossQtyValid = lossQuantity !== "" && Number.isInteger(lossQty) && lossQty >= 1 && lossQty <= onHand;
-  const lossNotesValid = lossReason !== "Other" || lossNotes.trim().length > 0;
-  const canSubmitLoss = !!onRecordLoss && lossQtyValid && lossNotesValid && !/[<>]/.test(lossNotes) && !isRecordingLoss;
+  const canSubmitLoss = !!onRecordLoss && lossQtyValid && !/[<>]/.test(lossNotes) && !isRecordingLoss;
 
   // Request stock: whole units from 1 to 10000 and a note. Other open requests for the item don't block a new one.
   const openRequests = requests.filter(isOpenStockRequest);
@@ -394,7 +393,7 @@ export default function StockAdjustmentFormDialog({
               </fieldset>
               <div>
                 <Label htmlFor="loss-notes">
-                  What happened {lossReason === "Other" ? <span className="text-destructive">*</span> : <span className="text-muted-foreground">(optional)</span>}
+                  What happened <span className="text-muted-foreground">(optional)</span>
                 </Label>
                 <Textarea
                   id="loss-notes"

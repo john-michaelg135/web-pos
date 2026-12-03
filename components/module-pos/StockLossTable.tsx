@@ -9,10 +9,10 @@ import { cn } from "@/lib/utils";
 
 /** Why units became unsellable (same values as api-pos StockLossReasons). */
 export const STOCK_LOSS_REASONS = [
-  { value: "Expired", label: "Expired", hint: "Past its best-before or expiry date." },
+  { value: "Mishandled", label: "Mishandled", hint: "Made unsellable by incorrect handling or storage." },
   { value: "Damaged", label: "Damaged", hint: "Broken, dented, leaking or contaminated packaging." },
-  { value: "Mishandled", label: "Mishandled / spoiled", hint: "Spoiled through handling or storage (e.g. left unrefrigerated)." },
-  { value: "Other", label: "Other", hint: "Anything else; describe what happened." },
+  { value: "Expired", label: "Expired", hint: "Past its best-before or expiry date." },
+  { value: "Spoiled", label: "Spoiled", hint: "The product has gone bad." },
 ] as const;
 
 export type StockLossReason = (typeof STOCK_LOSS_REASONS)[number]["value"];

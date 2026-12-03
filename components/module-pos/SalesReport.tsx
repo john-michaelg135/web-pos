@@ -127,7 +127,7 @@ export const SALES_REPORT_NOTES = [
   "Refund requests still waiting for a manager's decision are not deducted from sales, since they may be rejected; they are disclosed under Refund requests pending. A rejected request never changes sales, so the figures of a period already reported never change.",
   "Senior Citizen / PWD discounts are the 20% discount and the 12% VAT exemption given at checkout, shown against the regular selling price.",
   "Misc. sales are downpayments kept when a client cancelled an institutional order (non-refundable), on the date it was cancelled. In the branch, channel, payment and daily tables they are included in gross sales.",
-  "System losses are stock that can no longer be sold, valued at the selling price: stock a manager wrote off (expired, damaged or mishandled) on the date recorded; refunded goods that were unsellable, on the date the refund was approved; and units reported damaged when a delivery was received. They are not sales or returns, so net sales are shown before them; net sales after system losses deducts them.",
+  "System losses are stock that can no longer be sold, valued at the selling price: stock a manager wrote off (expired, damaged, mishandled or spoiled) on the date recorded; refunded goods that were unsellable, on the date the refund was approved; and units reported damaged when a delivery was received. They are not sales or returns, so net sales are shown before them; net sales after system losses deducts them.",
   `${COMPANY_NAME} is not VAT-registered; no output VAT is included in these amounts.`,
 ];
 
@@ -262,7 +262,6 @@ function Empty({ children }: { children: ReactNode }) {
   return <p className="text-sm text-muted-foreground m-0 py-6 text-center">{children}</p>;
 }
 
-const lossLabel = (label: string) => (label === "Mishandled" ? "Mishandled / spoiled" : label);
 
 /** Loss lines under their source (recorded, refunded as unsellable, damaged on delivery), with subtotals. */
 function groupLosses(lines: SalesLossLine[]) {
@@ -978,7 +977,7 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
                         </tr>
                         {g.lines.map((l) => (
                           <tr key={`${g.source}|${l.label}`} className={TR}>
-                            <td className={cn(TD, "pl-9 text-muted-foreground")}>{lossLabel(l.label)}</td>
+                            <td className={cn(TD, "pl-9 text-muted-foreground")}>{l.label}</td>
                             <td className={cn(TD, NUM, "text-muted-foreground")}>{count(l.lossCount)}</td>
                             <td className={cn(TD, NUM, "text-muted-foreground")}>{count(l.unitsLost)}</td>
                             <td className={cn(TD, NUM, "text-muted-foreground")}>{deduction(l.systemLosses)}</td>
@@ -1205,7 +1204,7 @@ export function salesReportXlsx(data: SalesReportData, meta: SalesReportMeta): B
   rows.push(header("Source / reason", "Losses recorded", "Units written off", "Value lost", "% of losses"));
   groupLosses(data.byLossReason ?? []).forEach((g) => {
     rows.push([{ v: g.source, s: "totalLabel" }, { v: g.lossCount, s: "totalCount" }, { v: g.unitsLost, s: "totalCount" }, { v: -g.systemLosses, s: "totalMoney" }, { v: g.share, s: "totalPercent" }]);
-    g.lines.forEach((l) => rows.push([`    ${lossLabel(l.label)}`, l.lossCount, l.unitsLost, less(l.systemLosses), share(l.share)]));
+    g.lines.forEach((l) => rows.push([`    ${l.label}`, l.lossCount, l.unitsLost, less(l.systemLosses), share(l.share)]));
   });
   rows.push([
     { v: "Total", s: "totalLabel" },
