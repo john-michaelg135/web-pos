@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
@@ -131,7 +131,14 @@ export function ViewStartingCash({
     };
   }, [authUser?.isSuperUser, effectiveLocationId]);
 
+  const todayIso = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const queryKey = JSON.stringify([activeDateFrom, activeDateTo, effectiveLocationId, todayIso]);
+  const requestId = useRef(0);
+  const [verifiedShift, setVerifiedShift] = useState<{ key: string; records: StartingCashRecord[] } | null>(null);
   const fetchRecords = useCallback(async () => {
+    const id = ++requestId.current;
+    setVerifiedShift(null);
+    setShowAddModal(false);
     setIsLoading(true);
     try {
       const params: Record<string, string> = {};
@@ -139,39 +146,35 @@ export function ViewStartingCash({
       if (activeDateTo) params.to = activeDateTo;
       if (effectiveLocationId) params.locationId = String(effectiveLocationId);
       const res = await apiClient.instance.get("/api-pos/starting-cash", { headers, params });
+      if (id !== requestId.current) return;
       setRecords(Array.isArray(res.data) ? res.data : []);
+      const excludesToday = (activeDateFrom && activeDateFrom > todayIso) || (activeDateTo && activeDateTo < todayIso);
+      const shift = excludesToday
+        ? await apiClient.instance.get("/api-pos/starting-cash", { headers, params: { ...params, from: todayIso, to: todayIso } })
+        : res;
+      if (id === requestId.current && Array.isArray(shift.data)) {
+        setVerifiedShift({ key: queryKey, records: shift.data });
+      }
     } catch (err: any) {
       console.warn("Failed to load starting cash records:", err?.message || "Unknown error");
       const data = err?.response?.data;
       toast.error(typeof data === "string" && data ? data : data?.message || "Failed to load starting cash records.");
     } finally {
-      setIsLoading(false);
+      if (id === requestId.current) setIsLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeDateFrom, activeDateTo, effectiveLocationId]);
+  }, [activeDateFrom, activeDateTo, effectiveLocationId, todayIso, queryKey]);
 
   useEffect(() => {
     if (hasAccess) fetchRecords();
   }, [hasAccess, fetchRecords]);
 
-  // Determine if starting cash was already declared for this shift (today UTC+8)
-  const todayIso = useMemo(() => {
-    const d = new Date();
-    const utc8 = new Date(d.getTime() + (d.getTimezoneOffset() + 480) * 60000);
-    return utc8.toISOString().slice(0, 10);
-  }, []);
-
-  const hasDeclaredForShift = useMemo(() => {
-    const locIdToCheck = effectiveLocationId || selectedBranchId;
-    if (!locIdToCheck) {
-      return records.some((r) => r.businessDate === todayIso);
-    }
-    return records.some(
-      (r) => r.businessDate === todayIso && r.locationId === locIdToCheck
-    );
-  }, [records, selectedBranchId, effectiveLocationId, todayIso]);
+  const targetBranch = effectiveLocationId || selectedBranchId;
+  const canAddStartingCash = !isLoading && !!targetBranch && verifiedShift?.key === queryKey &&
+    !verifiedShift.records.some((record) => record.businessDate === todayIso && record.locationId === targetBranch);
 
   const handleAddStartingCash = async () => {
+    if (!canAddStartingCash || isSubmitting) return;
     const value = parseFloat(modalAmount);
     const wholeDigits = modalAmount.split(".")[0] ?? "";
     if (isNaN(value) || value < MIN_STARTING_CASH || wholeDigits.length > 6) {
@@ -304,7 +307,7 @@ export function ViewStartingCash({
             <RefreshCw className={cn("h-3.5 w-3.5", isLoading && "animate-spin")} />
             Refresh
           </Button>
-          {!hasDeclaredForShift && (
+          {canAddStartingCash && (
             <Button
               size="sm"
               className="rounded-lg gap-1.5"
@@ -334,89 +337,38 @@ export function ViewStartingCash({
       {/* Records Table */}
       <div className="border border-border rounded-xl bg-card overflow-hidden shadow-none print:border print:border-gray-300 print:rounded-lg print:overflow-hidden print:bg-white print:mt-4 print:shadow-none">
         <div className="overflow-x-auto print:overflow-hidden">
-          <table className="w-full min-w-[900px] text-sm print:min-w-0 print:text-xs print:border-collapse">
-            <thead>
-              <tr className="border-b border-border bg-muted/30 text-[11px] uppercase tracking-wider text-muted-foreground print:bg-gray-100 print:border-b-2 print:border-gray-300 print:text-gray-700">
-                <th className="px-5 py-3.5 text-left font-bold print:px-2 print:py-2">Date &amp; Time</th>
-                <th className="px-5 py-3.5 text-left font-bold print:px-2 print:py-2">Cashier</th>
-                <th className="px-5 py-3.5 text-left font-bold print:px-2 print:py-2">Branch</th>
-                <th className="px-5 py-3.5 text-left font-bold print:px-2 print:py-2">Cash Summary</th>
-                <th className="px-5 py-3.5 text-left font-bold print:px-2 print:py-2">Closed By</th>
-                <th className="px-5 py-3.5 text-left font-bold print:px-2 print:py-2">Closing Summary</th>
-                <th className="px-5 py-3.5 text-left font-bold print:px-2 print:py-2">Status</th>
+          <table className="block w-full min-w-[1000px] text-sm print:min-w-0 print:text-xs print:border-collapse">
+            <thead className="block">
+              <tr className="grid grid-cols-6 border-b border-border bg-muted/30 text-[11px] uppercase tracking-wider text-muted-foreground print:bg-gray-100 print:border-b-2 print:border-gray-300 print:text-gray-700">
+                <th className="px-4 py-3.5 text-left font-bold print:px-2 print:py-2">Shift</th>
+                <th className="px-4 py-3.5 text-left font-bold print:px-2 print:py-2">Staff</th>
+                <th className="px-4 py-3.5 text-left font-bold print:px-2 print:py-2">Drawer</th>
+                <th className="px-4 py-3.5 text-left font-bold print:px-2 print:py-2">Cash Sales</th>
+                <th className="px-4 py-3.5 text-left font-bold print:px-2 print:py-2">GCash</th>
+                <th className="px-4 py-3.5 text-left font-bold print:px-2 print:py-2">Closing</th>
               </tr>
             </thead>
-            <tbody>
-              {isLoading ? (
-                <SkeletonRows columns={MONEY_AUDIT_COLUMNS} rows={5} cellClassName="px-5 py-3.5" />
-              ) : visible.length === 0 ? (
+            {isLoading ? (
+              <tbody className="table w-full table-fixed"><SkeletonRows columns={MONEY_AUDIT_COLUMNS} rows={5} cellClassName="px-4 py-3.5" /></tbody>
+            ) : visible.length === 0 ? (
+              <tbody className="table w-full table-fixed">
                 <tr>
-                  <td colSpan={7} className="px-4 py-12 text-center text-muted-foreground print:py-8 print:text-gray-500">
+                  <td colSpan={6} className="px-4 py-12 text-center text-muted-foreground print:py-8 print:text-gray-500">
                     No starting cash records found.
                   </td>
                 </tr>
-              ) : (
-                visible.map((r) => (
-                  <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/30 transition-colors print:border-b print:border-gray-200 print:hover:bg-transparent">
-                    <td className="px-5 py-3.5 font-medium text-foreground print:px-2 print:py-2 print:text-gray-900">
-                      <div>{new Date(`${r.businessDate}T00:00:00`).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" })}</div>
-                      <div className="mt-1 text-xs font-normal text-muted-foreground">
-                        {new Date(r.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                      </div>
+              </tbody>
+            ) : (
+              <tbody className="block">
+                {visible.map((r) => (
+                  <tr key={r.id} className="grid grid-cols-6 border-b border-border/60 last:border-0 hover:bg-muted/30 print:break-inside-avoid">
+                    <td className="row-span-2 grid [grid-template-rows:subgrid]">
+                      <div className="px-4 pt-3 pb-2 print:px-2"><strong>{new Date(`${r.businessDate}T00:00:00`).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" })}</strong> · {new Date(r.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</div>
+                      <div className="border-t border-border/60 px-4 pt-2 pb-3 print:px-2">{r.locationName || `Branch ${r.locationId}`}</div>
                     </td>
-                    <td className="px-5 py-3.5 text-foreground print:px-2 print:py-2">{r.cashierName}</td>
-                    <td className="max-w-[220px] px-5 py-3.5 text-muted-foreground print:px-2 print:py-2 print:text-gray-700">
-                      {r.locationName || `Branch ${r.locationId}`}
-                    </td>
-                    <td className="px-5 py-3.5 print:px-2 print:py-2">
-                      <div className="space-y-1.5">
-                        <div><span className="text-muted-foreground">Starting:</span> <span className="font-semibold text-foreground">{peso(r.amount)}</span></div>
-                        <div title="Cash customers handed over for cash sales.">
-                          <span className="text-muted-foreground">Cash received:</span> <span className="text-foreground">{r.cashTenderedAmount == null ? "—" : peso(r.cashTenderedAmount)}</span>
-                        </div>
-                        <div title="Change handed back from the drawer.">
-                          <span className="text-muted-foreground">Change given:</span> <span className="text-foreground">{r.changeGivenAmount == null ? "—" : `−${peso(r.changeGivenAmount)}`}</span>
-                        </div>
-                        <div className="text-xs">
-                          <span className="text-muted-foreground">Net cash sales:</span> <span className="text-muted-foreground">{r.successfulSalesAmount == null ? "—" : peso(r.successfulSalesAmount)}</span>
-                        </div>
-                        <div><span className="text-muted-foreground">Cash refunds:</span> <span className="text-foreground">{r.approvedRefundAmount == null ? "—" : r.approvedRefundAmount ? `−${peso(r.approvedRefundAmount)}` : peso(0)}</span></div>
-                        {r.nonCashSalesAmount != null && r.nonCashSalesAmount !== 0 && (
-                          <div className="text-xs" title="GCash goes to the company wallet, so it isn't part of the expected cash in the drawer.">
-                            <span className="text-muted-foreground">GCash (not in drawer):</span> <span className="text-muted-foreground">{peso(r.nonCashSalesAmount)}</span>
-                          </div>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-5 py-3.5 text-foreground print:px-2 print:py-2">
-                      {r.autoClosed ? (
-                        <span className="text-muted-foreground">System (end of day)</span>
-                      ) : (
-                        r.endShiftCashierName || "—"
-                      )}
-                    </td>
-                    <td className="px-5 py-3.5 print:px-2 print:py-2">
-                      <div className="space-y-1.5">
-                        <div><span className="text-muted-foreground">End:</span> <span className="font-semibold text-foreground">{r.endShiftAmount != null ? peso(r.endShiftAmount) : r.autoClosed ? <span className="font-normal text-muted-foreground">Not counted</span> : "—"}</span></div>
-                        <div title="Starting cash + cash received − change given − cash refunds.">
-                          <span className="text-muted-foreground">Expected{r.isLive ? " so far" : ""}:</span>{" "}
-                          <span className="font-semibold text-foreground">{r.expectedCash == null ? "—" : peso(r.expectedCash)}</span>
-                        </div>
-                        <div>
-                          <span className="text-muted-foreground">Variance:</span>{" "}
-                          <span className={cn(
-                            "font-medium",
-                            r.cashVariance == null ? "text-muted-foreground" : r.cashVariance < 0 ? "text-destructive" : r.cashVariance > 0 ? "text-primary" : "text-foreground"
-                          )}>
-                            {r.cashVariance == null
-                              ? "—"
-                              : `${r.cashVariance > 0 ? "+" : ""}${peso(r.cashVariance)}`}
-                          </span>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-5 py-3.5 print:px-2 print:py-2">
-                      {r.autoClosed ? (
+                    <td className="row-span-2 grid [grid-template-rows:subgrid]">
+                      <div className="px-4 pt-3 pb-2 print:px-2"><strong>Opened:</strong> {r.cashierName}</div>
+                      <div className="border-t border-border/60 px-4 pt-2 pb-3 print:px-2"><strong>Closed:</strong> {r.autoClosed ? "System (end of day)" : r.endShiftCashierName || "—"} · {r.autoClosed ? (
                         <span
                           className="inline-flex items-center gap-2 whitespace-nowrap text-xs font-semibold text-slate-600 dark:text-slate-300"
                           title="No cashier ended this shift, so it was closed automatically at the end of the day."
@@ -447,18 +399,41 @@ export function ViewStartingCash({
                           <span className="h-2 w-2 rounded-full bg-foreground" />
                           Balanced
                         </span>
-                      )}
+                      )}</div>
+                    </td>
+                    <td className="row-span-2 grid [grid-template-rows:subgrid]">
+                      <div className="px-4 pt-3 pb-2 print:px-2"><strong>Starting:</strong> {peso(r.amount)}</div>
+                      <div className="border-t border-border/60 px-4 pt-2 pb-3 print:px-2"><strong>Expected{r.isLive ? " so far" : ""}:</strong> {r.expectedCash == null ? "—" : peso(r.expectedCash)}</div>
+                    </td>
+                    <td className="row-span-2 grid [grid-template-rows:subgrid]">
+                      <div className="px-4 pt-3 pb-2 print:px-2"><strong>Received:</strong> {r.cashTenderedAmount == null ? "—" : peso(r.cashTenderedAmount)}<br /><strong>Change:</strong> {r.changeGivenAmount == null ? "—" : peso(-r.changeGivenAmount || 0)}</div>
+                      <div className="border-t border-border/60 px-4 pt-2 pb-3 print:px-2"><strong>Net cash sales:</strong> {r.successfulSalesAmount == null ? "—" : peso(r.successfulSalesAmount)}<br /><strong>Refunds:</strong> {r.approvedRefundAmount == null ? "—" : peso(-r.approvedRefundAmount || 0)}</div>
+                    </td>
+                    <td className="row-span-2 grid [grid-template-rows:subgrid]">
+                      <div className="px-4 pt-3 pb-2 print:px-2"><span className="text-muted-foreground">Outside drawer</span></div>
+                      <div className="border-t border-border/60 px-4 pt-2 pb-3 print:px-2">{r.nonCashSalesAmount == null ? "—" : peso(r.nonCashSalesAmount)}</div>
+                    </td>
+                    <td className="row-span-2 grid [grid-template-rows:subgrid]">
+                      <div className="px-4 pt-3 pb-2 print:px-2"><strong>End:</strong> {r.endShiftAmount != null ? peso(r.endShiftAmount) : r.autoClosed ? "Not counted" : "—"}</div>
+                      <div className="border-t border-border/60 px-4 pt-2 pb-3 print:px-2"><strong>Variance:</strong> <span className={cn(
+                            "font-medium",
+                            r.cashVariance == null ? "text-muted-foreground" : r.cashVariance < 0 ? "text-destructive" : r.cashVariance > 0 ? "text-primary" : "text-foreground"
+                          )}>
+                            {r.cashVariance == null
+                              ? "—"
+                              : `${r.cashVariance > 0 ? "+" : ""}${peso(r.cashVariance)}`}
+                          </span></div>
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
+                ))}
+              </tbody>
+            )}
           </table>
         </div>
       </div>
 
       {/* Add Starting Cash Modal for Manager */}
-      {showAddModal &&
+      {showAddModal && canAddStartingCash &&
         typeof document !== "undefined" &&
         createPortal(
           <>

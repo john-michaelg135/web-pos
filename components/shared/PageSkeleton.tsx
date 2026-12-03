@@ -919,8 +919,7 @@ export function SalesReportPageSkeleton() {
 
 // ── Money Audit ─────────────────────────────────────────────────────
 
-/** Column shapes of the Money Audit records table (7 columns). */
-export const MONEY_AUDIT_COLUMNS: CellKind[] = ["stack", "text", "text", "stack", "text", "stack", "badge"];
+export const MONEY_AUDIT_COLUMNS: CellKind[] = Array(6).fill("stack");
 
 export function MoneyAuditSkeleton({ showCardIcons = true }: { showCardIcons?: boolean }) {
   return (
@@ -942,16 +941,15 @@ export function MoneyAuditSkeleton({ showCardIcons = true }: { showCardIcons?: b
         headRowClassName="text-[11px]"
         thClassName="px-5 py-3.5 text-left font-bold text-[11px] uppercase tracking-wider text-muted-foreground"
         cellClassName="px-5 py-3.5"
-        minWidth={900}
+        minWidth={1000}
         rows={5}
         columns={[
-          { label: "Date & Time", kind: "stack" },
-          { label: "Cashier", kind: "text" },
-          { label: "Branch", kind: "text" },
-          { label: "Cash Summary", kind: "stack" },
-          { label: "Closed By", kind: "text" },
-          { label: "Closing Summary", kind: "stack" },
-          { label: "Status", kind: "badge" },
+          { label: "Shift", kind: "stack" },
+          { label: "Staff", kind: "stack" },
+          { label: "Drawer", kind: "stack" },
+          { label: "Cash Sales", kind: "stack" },
+          { label: "GCash", kind: "stack" },
+          { label: "Closing", kind: "stack" },
         ]}
       />
     </div>
