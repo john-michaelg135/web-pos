@@ -110,7 +110,8 @@ export function SeniorPwdDiscountCard({ canEdit }: { canEdit: boolean }) {
             <h3 className="m-0 text-base font-bold text-foreground">Senior/PWD discount</h3>
             <p className="m-0 mt-1 text-sm text-muted-foreground">
               What a Senior Citizen or PWD gets off one item in an in-store sale, after the cashier checks their ID, and the most
-              they can get in a period. Sales already made keep the rule they were made under.
+              they can get in a period. The discount is rounded to the nearest peso so the customer pays a whole
+              peso amount. Sales already made keep the rule they were made under.
             </p>
           </div>
         </div>

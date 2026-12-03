@@ -38,13 +38,15 @@ export function parseDiscount(input: unknown): DiscountResult {
   if (!per) return { ok: false, reason: "Choose whether the limit is per day, week or month." };
 
   const amount = hundredths(o.amount);
-  if (amount === null) return { ok: false, reason: kind === "percent" ? "Enter the discount as a percentage such as 5 or 7.5." : "Enter the discount in pesos such as 125 or 125.50." };
+  if (amount === null) return { ok: false, reason: kind === "percent" ? "Enter the discount as a percentage such as 5 or 7.5." : "Enter the discount in whole pesos such as 30." };
+  // POS only (api-pos checks the same): whole pesos, so the drawer never runs centavos short or over.
+  if (kind === "pesos" && amount % 100 !== 0) return { ok: false, reason: "Enter the discount in whole pesos such as 30." };
   if (amount <= 0) return { ok: false, reason: "The discount must be more than zero." };
   if (kind === "percent" && amount > 10000) return { ok: false, reason: "A percentage discount can be at most 100%." };
   if (kind === "pesos" && amount > MAX_IN_CENTAVOS) return { ok: false, reason: `The discount can be at most ${pesos(MAX_IN_CENTAVOS)}.` };
 
   const limit = hundredths(o.limit);
-  if (limit === null) return { ok: false, reason: "Enter the limit in pesos such as 1500." };
+  if (limit === null || limit % 100 !== 0) return { ok: false, reason: "Enter the limit in whole pesos such as 1500." };
   if (limit <= 0) return { ok: false, reason: "The limit must be more than ₱0." };
   if (limit > MAX_IN_CENTAVOS) return { ok: false, reason: `The limit can be at most ${pesos(MAX_IN_CENTAVOS)}.` };
   if (kind === "pesos" && amount > limit) return { ok: false, reason: `A discount of ${pesos(amount)} is over the limit of ${pesos(limit)} per ${per}.` };
