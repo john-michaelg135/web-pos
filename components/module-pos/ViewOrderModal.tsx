@@ -634,7 +634,7 @@ onRejectVoid,
             {isAuthorizedToEdit && isInstitutional && isPartiallyPaid && ["pending", "awaiting_stock", "processing"].includes(order.status) && onStatusUpdate && (
               <button
                 onClick={() => setCancelToConfirm(true)}
-                className="px-4 py-2 text-xs font-bold uppercase text-red-600 border border-red-500/40 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/20 active:scale-95 transition-all"
+                className="px-4 py-2 text-xs font-bold text-red-600 border border-red-500/40 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/20 active:scale-95 transition-all"
               >
                 Cancel Order
               </button>

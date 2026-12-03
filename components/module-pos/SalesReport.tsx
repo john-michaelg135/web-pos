@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import {
   COMPANY_NAME,
@@ -24,6 +24,8 @@ export interface SalesTotals {
   returns: number;
   /** Refund requests rejected in the period, added back to sales. */
   returnsReversed?: number;
+  /** Misc. sales: forfeited (non-refundable) downpayments on cancelled orders. */
+  miscSales?: number;
   netSales: number;
   transactions: number;
   unitsSold: number;
@@ -39,6 +41,8 @@ export interface SalesTotals {
 
 /** System losses grouped by reason (Expired, Damaged, ...). */
 export interface SalesLossLine {
+  /** Recorded by a manager, Refunded as unsellable, or Damaged on delivery. */
+  source?: string;
   label: string;
   lossCount: number;
   unitsLost: number;
@@ -123,7 +127,8 @@ export const SALES_REPORT_NOTES = [
   "Sales returns are recognised on the date the refund was requested (accrual basis), in the same period as the request, whether it is later approved or not. Until a manager decides, the amount is a refund payable owed to the customer (see Refunds payable).",
   "A refund request rejected in a later period is added back to sales in the period it was rejected, so the figures of a period already reported never change.",
   "Senior Citizen / PWD discounts are the 20% discount and the 12% VAT exemption given at checkout, shown against the regular selling price.",
-  "System losses are stock a manager wrote off as unsellable (expired, damaged or mishandled), on the date it was recorded and valued at the selling price at that time. They are not sales or returns, so net sales are shown before them; net sales after system losses deducts them.",
+  "Misc. sales are downpayments kept when a client cancelled an institutional order (non-refundable), on the date it was cancelled. In the branch, channel, payment and daily tables they are included in gross sales.",
+  "System losses are stock that can no longer be sold, valued at the selling price: stock a manager wrote off (expired, damaged or mishandled) on the date recorded; refunded goods that were unsellable, on the date the refund was approved; and units reported damaged when a delivery was received. They are not sales or returns, so net sales are shown before them; net sales after system losses deducts them.",
   `${COMPANY_NAME} is not VAT-registered; no output VAT is included in these amounts.`,
 ];
 
@@ -158,6 +163,8 @@ const count = (n: number) => n.toLocaleString("en-PH");
 /** Returns less rejected requests added back; positive lowers net sales. */
 const netReturns = (t: { returns: number; returnsReversed?: number }) => t.returns - (t.returnsReversed ?? 0);
 /** Net returns as a deduction: (₱310.00), or a plain amount when rejections outweigh returns. */
+/** Gross sales with misc. sales folded in, for the breakdown and daily tables. */
+const grossWithMisc = (t: { grossSales: number; miscSales?: number }) => t.grossSales + (t.miscSales ?? 0);
 const returnsCell = (t: { returns: number; returnsReversed?: number }) => peso(-netReturns(t));
 const pct = (n: number) => `${n.toFixed(1)}%`;
 
@@ -249,6 +256,24 @@ function Empty({ children }: { children: ReactNode }) {
   return <p className="text-sm text-muted-foreground m-0 py-6 text-center">{children}</p>;
 }
 
+const lossLabel = (label: string) => (label === "Mishandled" ? "Mishandled / spoiled" : label);
+
+/** Loss lines under their source (recorded, refunded as unsellable, damaged on delivery), with subtotals. */
+function groupLosses(lines: SalesLossLine[]) {
+  const groups: { source: string; lossCount: number; unitsLost: number; systemLosses: number; share: number; lines: SalesLossLine[] }[] = [];
+  for (const l of lines) {
+    const source = l.source || "Recorded by a manager";
+    let g = groups.find((x) => x.source === source);
+    if (!g) groups.push((g = { source, lossCount: 0, unitsLost: 0, systemLosses: 0, share: 0, lines: [] }));
+    g.lossCount += l.lossCount;
+    g.unitsLost += l.unitsLost;
+    g.systemLosses += l.systemLosses;
+    g.share += l.share;
+    g.lines.push(l);
+  }
+  return groups;
+}
+
 /** Refunds payable roll-forward, then the requests still waiting for a manager. */
 function RefundsPayableTable({ payable }: { payable: RefundsPayable }) {
   const lines: { label: string; value: string; strong?: boolean; indent?: boolean }[] = [
@@ -330,7 +355,7 @@ function BreakdownTable({ heading, lines, total, detailed }: {
           <tr key={l.label} className={TR}>
             <td className={cn(TD, "font-medium text-muted-foreground")}>{l.label}</td>
             <td className={cn(TD, NUM)}>{count(l.transactions)}</td>
-            {detailed && <td className={cn(TD, NUM)}>{peso(l.grossSales)}</td>}
+            {detailed && <td className={cn(TD, NUM)}>{peso(grossWithMisc(l))}</td>}
             {detailed && <td className={cn(TD, NUM)}>{deduction(l.discounts)}</td>}
             {detailed && <td className={cn(TD, NUM)}>{returnsCell(l)}</td>}
             <td className={cn(TD, NUM, "font-semibold text-foreground")}>{peso(l.netSales)}</td>
@@ -341,7 +366,7 @@ function BreakdownTable({ heading, lines, total, detailed }: {
         <tr className={TOTAL_ROW}>
           <td className={TD}>Total</td>
           <td className={cn(TD, NUM)}>{count(total.transactions)}</td>
-          {detailed && <td className={cn(TD, NUM)}>{peso(total.grossSales)}</td>}
+          {detailed && <td className={cn(TD, NUM)}>{peso(grossWithMisc(total))}</td>}
           {detailed && <td className={cn(TD, NUM)}>{deduction(total.discounts)}</td>}
           {detailed && <td className={cn(TD, NUM)}>{returnsCell(total)}</td>}
           <td className={cn(TD, NUM)}>{peso(total.netSales)}</td>
@@ -667,11 +692,12 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
 
   const summaryRows: { label: string; current: number; previous?: number; kind: "money" | "deduction" | "count"; strong?: boolean; indent?: boolean }[] = [
     { label: "Gross sales", current: cur.grossSales, previous: prev?.grossSales, kind: "money" },
-    { label: "Less: Senior Citizen / PWD discounts", current: cur.discounts, previous: prev?.discounts, kind: "deduction", indent: true },
     { label: "Less: Sales returns and refunds (requested)", current: cur.returns, previous: prev?.returns, kind: "deduction", indent: true },
     ...(cur.returnsReversed || prev?.returnsReversed
       ? [{ label: "Add: Rejected refund requests reversed", current: cur.returnsReversed ?? 0, previous: prev ? prev.returnsReversed ?? 0 : undefined, kind: "money" as const, indent: true }]
       : []),
+    { label: "Less: Senior Citizen / PWD discounts", current: cur.discounts, previous: prev?.discounts, kind: "deduction", indent: true },
+    { label: "Add: Misc. sales (forfeited downpayments)", current: cur.miscSales ?? 0, previous: prev ? prev.miscSales ?? 0 : undefined, kind: "money", indent: true },
     { label: "Net sales", current: cur.netSales, previous: prev?.netSales, kind: "money", strong: true },
     { label: "Less: System losses (stock written off)", current: cur.systemLosses ?? 0, previous: prev?.systemLosses, kind: "deduction", indent: true },
     { label: "Net sales after system losses", current: cur.netAfterLosses ?? cur.netSales, previous: prev?.netAfterLosses, kind: "money", strong: true },
@@ -695,6 +721,7 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
   );
   const hasLosses = (cur.systemLosses ?? 0) > 0;
   const lossReasons = data.byLossReason ?? [];
+  const lossGroups = groupLosses(lossReasons);
   const payable = data.refundsPayable;
 
   return (
@@ -893,7 +920,7 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
             <Section
               number={next()}
               title="System losses"
-              subtitle="Stock written off as unsellable, by reason, valued at the selling price when recorded"
+              subtitle="Stock that can no longer be sold, by where the loss came from, valued at the selling price"
             >
               {lossReasons.length === 0 ? (
                 <Empty>No stock was written off in this period.</Empty>
@@ -901,7 +928,7 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
                 <TableFrame minWidth={620}>
                   <thead>
                     <tr className="border-b border-border bg-muted/30">
-                      <th className={TH}>Reason</th>
+                      <th className={TH}>Source / reason</th>
                       <th className={cn(TH, "!text-right")}>Losses recorded</th>
                       <th className={cn(TH, "!text-right")}>Units written off</th>
                       <th className={cn(TH, "!text-right")}>Value lost</th>
@@ -909,14 +936,25 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
                     </tr>
                   </thead>
                   <tbody>
-                    {lossReasons.map((l) => (
-                      <tr key={l.label} className={TR}>
-                        <td className={cn(TD, "font-medium text-muted-foreground")}>{l.label === "Mishandled" ? "Mishandled / spoiled" : l.label}</td>
-                        <td className={cn(TD, NUM)}>{count(l.lossCount)}</td>
-                        <td className={cn(TD, NUM)}>{count(l.unitsLost)}</td>
-                        <td className={cn(TD, NUM, "font-semibold text-foreground")}>{deduction(l.systemLosses)}</td>
-                        <td className={cn(TD, NUM, "text-muted-foreground")}>{pct(l.share)}</td>
-                      </tr>
+                    {lossGroups.map((g) => (
+                      <Fragment key={g.source}>
+                        <tr className="border-b border-border bg-muted/20">
+                          <td className={cn(TD, "font-semibold text-foreground")}>{g.source}</td>
+                          <td className={cn(TD, NUM, "font-semibold text-foreground")}>{count(g.lossCount)}</td>
+                          <td className={cn(TD, NUM, "font-semibold text-foreground")}>{count(g.unitsLost)}</td>
+                          <td className={cn(TD, NUM, "font-semibold text-foreground")}>{deduction(g.systemLosses)}</td>
+                          <td className={cn(TD, NUM, "font-semibold text-foreground")}>{pct(g.share)}</td>
+                        </tr>
+                        {g.lines.map((l) => (
+                          <tr key={`${g.source}|${l.label}`} className={TR}>
+                            <td className={cn(TD, "pl-9 text-muted-foreground")}>{lossLabel(l.label)}</td>
+                            <td className={cn(TD, NUM, "text-muted-foreground")}>{count(l.lossCount)}</td>
+                            <td className={cn(TD, NUM, "text-muted-foreground")}>{count(l.unitsLost)}</td>
+                            <td className={cn(TD, NUM, "text-muted-foreground")}>{deduction(l.systemLosses)}</td>
+                            <td className={cn(TD, NUM, "text-muted-foreground")}>{pct(l.share)}</td>
+                          </tr>
+                        ))}
+                      </Fragment>
                     ))}
                     <tr className={TOTAL_ROW}>
                       <td className={TD}>Total</td>
@@ -953,14 +991,14 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
                   </thead>
                   <tbody>
                     {data.trend.map((d) => {
-                      const idle = d.grossSales === 0 && netReturns(d) === 0 && d.returns === 0;
+                      const idle = grossWithMisc(d) === 0 && netReturns(d) === 0 && d.returns === 0;
                       const dash = <span className="text-muted-foreground/60">—</span>;
                       return (
                         <tr key={d.label} className={cn(TR, idle && "text-muted-foreground")}>
                           <td className={cn(TD, "font-medium text-muted-foreground whitespace-nowrap")}>{trendLabel(d.label, data.trendGranularity)}</td>
                           <td className={cn(TD, NUM)}>{d.transactions ? count(d.transactions) : dash}</td>
                           <td className={cn(TD, NUM)}>{d.unitsSold ? count(d.unitsSold) : dash}</td>
-                          <td className={cn(TD, NUM)}>{d.grossSales ? peso(d.grossSales) : dash}</td>
+                          <td className={cn(TD, NUM)}>{grossWithMisc(d) ? peso(grossWithMisc(d)) : dash}</td>
                           <td className={cn(TD, NUM)}>{d.discounts ? deduction(d.discounts) : dash}</td>
                           <td className={cn(TD, NUM)}>{netReturns(d) ? returnsCell(d) : dash}</td>
                           <td className={cn(TD, NUM, !idle && "font-semibold text-foreground")}>{idle ? dash : peso(d.netSales)}</td>
@@ -972,7 +1010,7 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
                       <td className={TD}>Total</td>
                       <td className={cn(TD, NUM)}>{count(cur.transactions)}</td>
                       <td className={cn(TD, NUM)}>{count(cur.unitsSold)}</td>
-                      <td className={cn(TD, NUM)}>{peso(cur.grossSales)}</td>
+                      <td className={cn(TD, NUM)}>{peso(grossWithMisc(cur))}</td>
                       <td className={cn(TD, NUM)}>{deduction(cur.discounts)}</td>
                       <td className={cn(TD, NUM)}>{returnsCell(cur)}</td>
                       <td className={cn(TD, NUM)}>{peso(cur.netSales)}</td>
@@ -1017,10 +1055,11 @@ export function salesReportXlsx(data: SalesReportData, meta: SalesReportMeta): B
   section("Sales summary", 3);
   rows.push(header("Particulars", "This period", "Previous period"));
   rows.push(["Gross sales", money(data.current.grossSales), prev ? money(prev.grossSales) : null]);
-  rows.push(["Less: Senior Citizen / PWD discounts", less(data.current.discounts), prev ? less(prev.discounts) : null]);
   rows.push(["Less: Sales returns and refunds (requested)", less(data.current.returns), prev ? less(prev.returns) : null]);
   if (data.current.returnsReversed || prev?.returnsReversed)
     rows.push(["Add: Rejected refund requests reversed", money(data.current.returnsReversed ?? 0), prev ? money(prev.returnsReversed ?? 0) : null]);
+  rows.push(["Less: Senior Citizen / PWD discounts", less(data.current.discounts), prev ? less(prev.discounts) : null]);
+  rows.push(["Add: Misc. sales (forfeited downpayments)", money(data.current.miscSales ?? 0), prev ? money(prev.miscSales ?? 0) : null]);
   rows.push([
     { v: "Net sales", s: "totalLabel" },
     { v: data.current.netSales, s: "totalMoney" },
@@ -1070,13 +1109,13 @@ export function salesReportXlsx(data: SalesReportData, meta: SalesReportMeta): B
     section(title, 7);
     rows.push(header(heading, "Transactions", "Gross sales", "Discounts", "Returns", "Net sales", "% of net"));
     lines.forEach((l) =>
-      rows.push([l.label, l.transactions, money(l.grossSales), less(l.discounts), less(netReturns(l)), money(l.netSales), share(l.share)])
+      rows.push([l.label, l.transactions, money(l.grossSales + (l.miscSales ?? 0)), less(l.discounts), less(netReturns(l)), money(l.netSales), share(l.share)])
     );
     const c = data.current;
     rows.push([
       { v: "Total", s: "totalLabel" },
       { v: c.transactions, s: "totalCount" },
-      { v: c.grossSales, s: "totalMoney" },
+      { v: c.grossSales + (c.miscSales ?? 0), s: "totalMoney" },
       { v: c.discounts ? -c.discounts : 0, s: "totalMoney" },
       { v: -netReturns(c), s: "totalMoney" },
       { v: c.netSales, s: "totalMoney" },
@@ -1130,10 +1169,11 @@ export function salesReportXlsx(data: SalesReportData, meta: SalesReportMeta): B
   blank();
 
   section("System losses", 5);
-  rows.push(header("Reason", "Losses recorded", "Units written off", "Value lost", "% of losses"));
-  (data.byLossReason ?? []).forEach((l) =>
-    rows.push([l.label === "Mishandled" ? "Mishandled / spoiled" : l.label, l.lossCount, l.unitsLost, less(l.systemLosses), share(l.share)])
-  );
+  rows.push(header("Source / reason", "Losses recorded", "Units written off", "Value lost", "% of losses"));
+  groupLosses(data.byLossReason ?? []).forEach((g) => {
+    rows.push([{ v: g.source, s: "totalLabel" }, { v: g.lossCount, s: "totalCount" }, { v: g.unitsLost, s: "totalCount" }, { v: -g.systemLosses, s: "totalMoney" }, { v: g.share, s: "totalPercent" }]);
+    g.lines.forEach((l) => rows.push([`    ${lossLabel(l.label)}`, l.lossCount, l.unitsLost, less(l.systemLosses), share(l.share)]));
+  });
   rows.push([
     { v: "Total", s: "totalLabel" },
     { v: data.current.lossCount ?? 0, s: "totalCount" },
@@ -1152,7 +1192,7 @@ export function salesReportXlsx(data: SalesReportData, meta: SalesReportMeta): B
       daily ? { v: new Date(`${d.label}T00:00:00Z`), s: "date" } : trendLabel(d.label, "month"),
       d.transactions,
       d.unitsSold,
-      money(d.grossSales),
+      money(grossWithMisc(d)),
       less(d.discounts),
       less(netReturns(d)),
       money(d.netSales),
@@ -1164,7 +1204,7 @@ export function salesReportXlsx(data: SalesReportData, meta: SalesReportMeta): B
     { v: "Total", s: "totalLabel" },
     { v: c.transactions, s: "totalCount" },
     { v: c.unitsSold, s: "totalCount" },
-    { v: c.grossSales, s: "totalMoney" },
+    { v: grossWithMisc(c), s: "totalMoney" },
     { v: c.discounts ? -c.discounts : 0, s: "totalMoney" },
     { v: -netReturns(c), s: "totalMoney" },
     { v: c.netSales, s: "totalMoney" },
@@ -1177,7 +1217,8 @@ export function salesReportXlsx(data: SalesReportData, meta: SalesReportMeta): B
     "Amounts in Philippine pesos; amounts in parentheses are deductions or decreases.",
     "Sales are recognised on the date the order was placed; returns on the date the refund was requested (accrual basis). Requests not yet decided are refunds payable.",
     "A refund request rejected in a later period is added back to sales in the period it was rejected; reported periods never change.",
-    "System losses are stock written off as unsellable, on the date recorded and valued at the selling price then. They are not sales or returns; net sales after system losses deducts them.",
+    "Misc. sales are non-refundable downpayments kept on cancelled orders. The branch, channel, payment and daily tables include them in gross sales.",
+    "System losses are stock that can no longer be sold, at selling price: write-offs recorded by a manager, unsellable refunded goods (on the approval date) and units damaged on delivery (on the receiving date). They are not sales or returns; net sales after system losses deducts them.",
     `${COMPANY_NAME} is not VAT-registered; no output VAT is included in these amounts.`,
   ].forEach((n, i) => rows.push([{ v: `${i + 1}. ${n}`, s: "note" }]));
 
