@@ -566,10 +566,11 @@ export function SalesProcessingSkeleton() {
  * The Sales summary while it loads: the same rows as the live table (summary lines, the two
  * bold totals, then the sales statistics), with placeholders where the figures go.
  */
-const SUMMARY_SKELETON_ROWS: { label: string; indent?: boolean; strong?: boolean }[] = [
+const SUMMARY_SKELETON_ROWS: { label: string; indent?: boolean; strong?: boolean; subtotal?: boolean }[] = [
   { label: "Gross sales" },
   { label: "Less: Sales returns and refunds (approved)", indent: true },
   { label: "Less: Senior Citizen / PWD discounts", indent: true },
+  { label: "Net product sales", subtotal: true },
   { label: "Add: Misc. sales (forfeited downpayments)", indent: true },
   { label: "Net sales", strong: true },
   { label: "Less: System losses (stock written off)", indent: true },
@@ -609,9 +610,21 @@ function SalesSummarySkeleton() {
             {SUMMARY_SKELETON_ROWS.map((r) => (
               <tr
                 key={r.label}
-                className={r.strong ? "border-t-2 border-border bg-primary/5" : "border-b border-border last:border-b-0"}
+                className={
+                  r.strong
+                    ? "border-t-2 border-border bg-primary/5"
+                    : r.subtotal
+                      ? "border-t border-b border-border"
+                      : "border-b border-border last:border-b-0"
+                }
               >
-                <td className={cn(TD, r.indent && "pl-9", r.strong ? "font-bold text-foreground" : "font-medium text-muted-foreground")}>
+                <td
+                  className={cn(
+                    TD,
+                    r.indent && "pl-9",
+                    r.strong ? "font-bold text-foreground" : r.subtotal ? "font-semibold text-foreground" : "font-medium text-muted-foreground"
+                  )}
+                >
                   {r.label}
                 </td>
                 {figures(r.strong)}

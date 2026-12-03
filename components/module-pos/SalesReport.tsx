@@ -696,13 +696,20 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
   let n = 0;
   const next = () => ++n;
 
-  const summaryRows: { label: string; current: number; previous?: number; kind: "money" | "deduction" | "count"; strong?: boolean; indent?: boolean; detail?: boolean }[] = [
+  const summaryRows: { label: string; current: number; previous?: number; kind: "money" | "deduction" | "count"; strong?: boolean; subtotal?: boolean; indent?: boolean; detail?: boolean }[] = [
     { label: "Gross sales", current: cur.grossSales, previous: prev?.grossSales, kind: "money" },
     { label: "Less: Sales returns and refunds (approved)", current: cur.returns, previous: prev?.returns, kind: "deduction", indent: true },
     ...(cur.returnsOfEarlierSales || prev?.returnsOfEarlierSales
-      ? [{ label: "of which: refunds of sales from earlier periods", current: cur.returnsOfEarlierSales ?? 0, previous: prev ? prev.returnsOfEarlierSales ?? 0 : undefined, kind: "deduction" as const, detail: true }]
+      ? [{ label: "Includes: refunds of sales from earlier periods", current: cur.returnsOfEarlierSales ?? 0, previous: prev ? prev.returnsOfEarlierSales ?? 0 : undefined, kind: "deduction" as const, detail: true }]
       : []),
     { label: "Less: Senior Citizen / PWD discounts", current: cur.discounts, previous: prev?.discounts, kind: "deduction", indent: true },
+    {
+      label: "Net product sales",
+      current: cur.grossSales - cur.returns - cur.discounts,
+      previous: prev ? prev.grossSales - prev.returns - prev.discounts : undefined,
+      kind: "money",
+      subtotal: true,
+    },
     { label: "Add: Misc. sales (forfeited downpayments)", current: cur.miscSales ?? 0, previous: prev ? prev.miscSales ?? 0 : undefined, kind: "money", indent: true },
     { label: "Net sales", current: cur.netSales, previous: prev?.netSales, kind: "money", strong: true },
     { label: "Less: System losses (stock written off)", current: cur.systemLosses ?? 0, previous: prev?.systemLosses, kind: "deduction", indent: true },
@@ -796,26 +803,31 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
                       <tr
                         key={r.label}
                         className={cn(
-                          r.strong ? "border-t-2 border-border bg-primary/5 font-bold text-foreground" : TR
+                          r.strong
+                            ? "border-t-2 border-border bg-primary/5 font-bold text-foreground"
+                            : r.subtotal
+                              ? "border-t border-b border-border font-semibold text-foreground"
+                              : TR
                         )}
                       >
                         <td
                           className={cn(
                             TD,
                             r.indent && "pl-9",
-                            r.detail && "pl-14 italic text-xs",
-                            r.strong ? "text-foreground" : "text-muted-foreground font-medium"
+                            r.detail && "pl-16 text-xs",
+                            r.strong || r.subtotal ? "text-foreground" : "text-muted-foreground font-medium"
                           )}
                         >
                           {r.label}
                         </td>
                         <td className={cn(TD, NUM, r.strong && "underline decoration-double underline-offset-4", r.detail && "text-xs text-muted-foreground")}>{fmt(r.current)}</td>
                         <td className={cn(TD, NUM, "text-muted-foreground", r.detail && "text-xs")}>{fmt(r.previous)}</td>
+                        {/* An "Includes:" line only explains the line above, so it shows no change of its own. */}
                         <td className={cn(TD, NUM, r.detail && "text-xs")}>
-                          <ChangeText current={r.current} previous={r.previous} goodWhen={goodWhen} />
+                          {r.detail ? <span className="text-muted-foreground">—</span> : <ChangeText current={r.current} previous={r.previous} goodWhen={goodWhen} />}
                         </td>
                         <td className={cn(TD, NUM, r.detail && "text-xs")}>
-                          <PercentChange current={r.current} previous={r.previous} goodWhen={goodWhen} />
+                          {r.detail ? <span className="text-muted-foreground">—</span> : <PercentChange current={r.current} previous={r.previous} goodWhen={goodWhen} />}
                         </td>
                       </tr>
                     );
@@ -1072,8 +1084,10 @@ export function salesReportXlsx(data: SalesReportData, meta: SalesReportMeta): B
   rows.push(["Gross sales", money(data.current.grossSales), prev ? money(prev.grossSales) : null]);
   rows.push(["Less: Sales returns and refunds (approved)", less(data.current.returns), prev ? less(prev.returns) : null]);
   if (data.current.returnsOfEarlierSales || prev?.returnsOfEarlierSales)
-    rows.push(["    of which: refunds of sales from earlier periods", less(data.current.returnsOfEarlierSales ?? 0), prev ? less(prev.returnsOfEarlierSales ?? 0) : null]);
+    rows.push(["        Includes: refunds of sales from earlier periods", less(data.current.returnsOfEarlierSales ?? 0), prev ? less(prev.returnsOfEarlierSales ?? 0) : null]);
   rows.push(["Less: Senior Citizen / PWD discounts", less(data.current.discounts), prev ? less(prev.discounts) : null]);
+  const productNet = (t: SalesTotals) => t.grossSales - t.returns - t.discounts;
+  rows.push(["Net product sales", money(productNet(data.current)), prev ? money(productNet(prev)) : null]);
   rows.push(["Add: Misc. sales (forfeited downpayments)", money(data.current.miscSales ?? 0), prev ? money(prev.miscSales ?? 0) : null]);
   rows.push([
     { v: "Net sales", s: "totalLabel" },
