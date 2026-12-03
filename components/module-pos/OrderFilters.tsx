@@ -1,6 +1,5 @@
 "use client";
 
-import { ModalCloseButton } from "@/components/ui/modal-close-button";
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { STATUS_LABELS } from "@/components/module-pos/types";
@@ -110,7 +109,6 @@ export default function OrderFilters({
                 Refine your order management view
               </p>
             </div>
-            <ModalCloseButton onClick={onClose} />
           </div>
         </div>
 

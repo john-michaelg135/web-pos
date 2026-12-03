@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { OrderStatusBadge } from "./OrderStatusBadge";
 import { ViewOrderModal } from "./ViewOrderModal";
 
 import { CalenderIcon } from "@/icons/index";
@@ -15,8 +16,6 @@ const TYPE_BADGE: Record<string, React.CSSProperties> = {
   institutional: { background: "var(--badge-indigo)", color: "var(--badge-indigo-foreground)", borderColor: "color-mix(in oklch, var(--badge-indigo-foreground) 20%, transparent)" },
   online: { background: "var(--badge-teal)", color: "var(--badge-teal-foreground)", borderColor: "color-mix(in oklch, var(--badge-teal-foreground) 20%, transparent)" },
 };
-
-const SHIPPED_BADGE = TYPE_BADGE.institutional;
 
 interface OrderCardProps {
   order: Order;
@@ -66,11 +65,6 @@ onRejectVoid,
   const canManageRefunds = can(POS_MODULES.ORDER_MANAGEMENT, "approve");
 
   const isWebOrder = order.type === "online" || order.source?.toLowerCase() === "e-commerce" || order.source?.toLowerCase() === "ecommerce";
-  const isPending = order.status === "pending";
-  // Shipped orders are institutional deliveries, so they wear the institutional badge colour.
-  const isShipped = order.status === "shipped";
-  const isRejected = order.status === "rejected";
-  const isCompleted = order.status === "completed" || (isWebOrder && order.status === "delivered");
   const [showViewModal, setShowViewModal] = useState(false);
 
   const modal = (
@@ -98,11 +92,6 @@ onRejectVoid,
   // Phones: one tappable card per order with just what is needed to pick it out.
   if (viewMode === "compact") {
     const itemCount = order.items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
-    const statusStyle = {
-      background: isShipped ? SHIPPED_BADGE.background : isPending ? "#fafafa" : isRejected ? "#fef2f2" : isCompleted ? "#f4f4f5" : `${primary}0D`,
-      color: isShipped ? SHIPPED_BADGE.color : isPending ? "#71717a" : isRejected ? "#dc2626" : isCompleted ? "#18181b" : primary,
-      borderColor: isShipped ? SHIPPED_BADGE.borderColor : isPending ? "#e4e4e7" : isRejected ? "#fee2e2" : isCompleted ? "#e4e4e7" : `${primary}26`,
-    };
     return (
       <>
         <button
@@ -112,13 +101,7 @@ onRejectVoid,
         >
           <span className="flex items-start justify-between gap-3 w-full">
             <span className="text-sm font-bold text-foreground truncate min-w-0">{order.orderNumber || order.id}</span>
-            <span
-              className="inline-flex items-center gap-1.5 shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wide"
-              style={statusStyle}
-            >
-              <span className="h-1.5 w-1.5 rounded-full" style={{ background: "currentColor" }} />
-              {STATUS_LABELS[order.status]}
-            </span>
+            <OrderStatusBadge status={order.status} />
           </span>
           <span className="flex flex-col gap-0.5 min-w-0">
             <span className="text-[15px] font-semibold text-foreground truncate">{order.customer}</span>
@@ -162,7 +145,7 @@ onRejectVoid,
             <span className="block truncate" title={order.customer}>{order.customer}</span>
             <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
               <span
-                className="inline-flex items-center text-[10px] font-bold uppercase px-2 py-0.5 rounded-[6px] border"
+                className="inline-flex items-center text-[10px] font-bold uppercase px-2 py-0.5 rounded-[6px]"
                 style={TYPE_BADGE[order.type] ?? TYPE_BADGE.store}
               >
                 {order.type === "walk-in" ? "Walk-in" : order.type}
@@ -187,14 +170,7 @@ onRejectVoid,
             ₱{order.total.toLocaleString()}
           </td>
           <td className="px-3 py-1 whitespace-nowrap align-middle">
-            <div className="inline-flex max-w-full items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase" style={{
-              background: isShipped ? SHIPPED_BADGE.background : isPending ? "#fafafa" : isRejected ? "#fef2f2" : isCompleted ? "#f4f4f5" : `${primary}08`,
-              color: isShipped ? SHIPPED_BADGE.color : isPending ? "#71717a" : isRejected ? "#dc2626" : isCompleted ? "#18181b" : primary,
-              border: `1px solid ${isShipped ? SHIPPED_BADGE.borderColor : isPending ? "#e4e4e7" : isRejected ? "#fee2e2" : isCompleted ? "#e4e4e7" : `${primary}15`}`
-            }}>
-              <div style={{ width: 6, height: 6, borderRadius: "50%", background: "currentColor" }} />
-              <span className="truncate" title={STATUS_LABELS[order.status]}>{STATUS_LABELS[order.status]}</span>
-            </div>
+            <OrderStatusBadge status={order.status} />
           </td>
           <td className="px-3 py-1 whitespace-nowrap align-middle">
             <button
@@ -324,57 +300,7 @@ onRejectVoid={onRejectVoid}
             </span>
           </div>
         </div>
-        <div
-          style={{
-            padding: "8px 20px",
-            borderRadius: 16,
-            background: isShipped
-              ? SHIPPED_BADGE.background
-              : isPending
-              ? "#fafafa"
-              : isRejected
-              ? "#fef2f2"
-              : isCompleted
-              ? "#f4f4f5"
-              : `${primary}08`,
-            border: `1px solid ${
-              isShipped
-                ? SHIPPED_BADGE.borderColor
-                : isPending
-                ? "#e4e4e7"
-                : isRejected
-                ? "#fee2e2"
-                : isCompleted
-                ? "#e4e4e7"
-                : `${primary}15`
-            }`,
-            color: isShipped
-              ? SHIPPED_BADGE.color
-              : isPending
-              ? "#71717a"
-              : isRejected
-              ? "#dc2626"
-              : isCompleted
-              ? "#18181b"
-              : primary,
-            fontSize: 11,
-            fontWeight: 700,
-            textTransform: "uppercase",
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-          }}
-        >
-          <div
-            style={{
-              width: 8,
-              height: 8,
-              background: "currentColor",
-              borderRadius: "50%",
-            }}
-          />
-          {STATUS_LABELS[order.status]}
-        </div>
+        <OrderStatusBadge status={order.status} />
       </div>
 
       {!["rejected", "cancelled", "refunded", "refund_requested", "voided", "void_requested"].includes(order.status) && (

@@ -1,6 +1,5 @@
 "use client";
 
-import { ModalCloseButton } from "@/components/ui/modal-close-button";
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
@@ -183,7 +182,6 @@ export default function PwdFormModal({
             <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0, color: "#111827" }}>
               Senior/PWD Details
             </h2>
-            <ModalCloseButton onClick={onClose} />
           </div>
         </div>
 

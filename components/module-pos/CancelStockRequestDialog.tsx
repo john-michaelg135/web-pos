@@ -1,6 +1,5 @@
 "use client";
 
-import { ModalCloseButton } from "@/components/ui/modal-close-button";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Ban, Loader2 } from "lucide-react";
@@ -76,7 +75,6 @@ export function CancelStockRequestDialog({ request, onClose, onConfirm }: Cancel
               IMS will be told to drop it. This can&apos;t be undone, but you can send a new request any time.
             </p>
           </div>
-          <ModalCloseButton onClick={close} disabled={isCancelling} />
         </div>
         <dl className="mx-6 mt-5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-xl border border-border bg-muted/30 p-4 text-sm">
           <dt className="text-muted-foreground">Item</dt>

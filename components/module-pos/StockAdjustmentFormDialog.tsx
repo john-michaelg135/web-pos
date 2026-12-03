@@ -1,6 +1,5 @@
 "use client";
 
-import { ModalCloseButton } from "@/components/ui/modal-close-button";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle, ArrowDown, ArrowRight, ArrowUp, Boxes, Loader2, MapPin, Package, Plus } from "lucide-react";
@@ -207,7 +206,6 @@ export default function StockAdjustmentFormDialog({
                 </p>
               </div>
             </div>
-            <ModalCloseButton onClick={onClose} disabled={isRecordingLoss || isSubmittingRequest} />
           </div>
         </div>
 
@@ -619,7 +617,6 @@ export default function StockAdjustmentFormDialog({
                 <h2 id="confirm-loss-title" className="m-0 text-lg font-bold">
                   Write off {lossQty} unit{lossQty === 1 ? "" : "s"}?
                 </h2>
-                <ModalCloseButton onClick={() => setConfirmingLoss(false)} disabled={isRecordingLoss} />
               </div>
               <p id="confirm-loss-body" className="m-0 mt-1 text-sm text-muted-foreground">
                 They come out of stock straight away and are kept on record as a stock loss. This can&apos;t be undone from here.

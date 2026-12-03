@@ -1,5 +1,6 @@
 "use client";
 
+import { StatusBadge, type StatusTone } from "./StatusBadge";
 import { Ban, CheckCircle2, Circle, PackageCheck, Send, Truck, XCircle, type LucideIcon } from "lucide-react";
 
 /** A branch's request to IMS for more stock (api-pos StockRequestResponseDto). */
@@ -62,14 +63,14 @@ export function newClientRequestId(): string {
 /** Key for maps of open requests per item at a branch. */
 export const stockRequestKey = (variationId: number | string, locationId: number | string) => `${Number(variationId)}:${Number(locationId)}`;
 
-const BADGE: Record<StockRequestStatus, string> = {
-  Sending: "bg-zinc-500/10 text-zinc-600 dark:text-zinc-300",
-  Submitted: "bg-blue-500/10 text-blue-600 dark:text-blue-300",
-  Approved: "bg-purple-500/10 text-purple-700 dark:text-purple-300",
-  "In Transit": "bg-amber-500/10 text-amber-700 dark:text-amber-300",
-  Fulfilled: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-  Rejected: "bg-destructive/10 text-destructive",
-  Cancelled: "bg-zinc-500/10 text-zinc-600 dark:text-zinc-300",
+const BADGE: Record<StockRequestStatus, StatusTone> = {
+  Sending: "neutral",
+  Submitted: "blue",
+  Approved: "purple",
+  "In Transit": "amber",
+  Fulfilled: "green",
+  Rejected: "red",
+  Cancelled: "neutral",
 };
 
 const LABEL: Record<StockRequestStatus, string> = {
@@ -87,9 +88,9 @@ export const stockRequestStatusLabel = (request: Pick<StockRequestRecord, "statu
 
 export function StockRequestStatusBadge({ request }: { request: Pick<StockRequestRecord, "status" | "refusedOnSubmit"> }) {
   return (
-    <span className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-bold ${BADGE[request.status] ?? BADGE.Sending}`}>
+    <StatusBadge tone={BADGE[request.status] ?? BADGE.Sending}>
       {stockRequestStatusLabel(request)}
-    </span>
+    </StatusBadge>
   );
 }
 

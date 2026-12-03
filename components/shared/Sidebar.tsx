@@ -5,7 +5,7 @@ import { BrandLockup } from "@/components/brand/BrandLockup";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronsUpDown, Check } from "lucide-react";
-import { ModalCloseButton } from "@/components/ui/modal-close-button";
+import { Button } from "@/components/ui/button";
 import {
   SidebarHeader,
   SidebarContent,
@@ -144,9 +144,6 @@ export function Sidebar() {
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
-            {isMobile && (
-              <ModalCloseButton aria-label="Close sidebar" onClick={() => setOpenMobile(false)} />
-            )}
           </div>
         </SidebarHeader>
 
@@ -202,6 +199,7 @@ export function Sidebar() {
         </SidebarContent>
 
         <SidebarFooter className="py-3.5 pl-4 pr-3 border-t border-sidebar-border">
+          {isMobile && <Button variant="outline" onClick={() => setOpenMobile(false)}>Cancel</Button>}
           <SidebarProfileFooter />
         </SidebarFooter>
 

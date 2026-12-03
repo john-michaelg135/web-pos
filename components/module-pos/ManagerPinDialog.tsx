@@ -3,7 +3,6 @@ import { createPortal } from "react-dom";
 import { Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ModalCloseButton } from "@/components/ui/modal-close-button";
 
 const COLORS = { border: "#e4e4e7", text: "#18181b", cardBg: "#ffffff" };
 
@@ -143,7 +142,6 @@ export default function ManagerPinDialog({ onClose, reveal = revealManagerPin }:
           <h2 id={titleId} className="text-xl font-bold" style={{ color: COLORS.text }}>
             {pin === null ? "Confirm your password" : "Manager PIN"}
           </h2>
-          <ModalCloseButton onClick={close} />
         </div>
 
         {pin === null ? (

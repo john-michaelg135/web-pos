@@ -1,6 +1,5 @@
 "use client";
 
-import { ModalCloseButton } from "@/components/ui/modal-close-button";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { variationLabel } from "@/components/module-pos/utils";
@@ -59,13 +58,8 @@ export default function ApproveRefundDialog({
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-3 sm:px-6 sm:py-4 border-b border-gray-200 dark:border-gray-700 sticky top-0 bg-white dark:bg-gray-900 z-10 rounded-t-2xl">
           <h2 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
-            <svg viewBox="0 0 24 24" className="w-5 h-5 text-emerald-500" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="12" cy="12" r="10"></circle>
-              <polyline points="22 4 12 14.01 9 11.01"></polyline>
-            </svg>
             Approve Refund Request
           </h2>
-          <ModalCloseButton onClick={onClose} />
         </div>
 
         {/* Body */}
@@ -129,11 +123,6 @@ export default function ApproveRefundDialog({
 
             <div className="sm:col-span-2 mt-2">
               <div className="p-4 rounded-xl border border-emerald-100 dark:border-emerald-900 bg-emerald-50/30 dark:bg-emerald-950/10 text-emerald-800 dark:text-emerald-300 text-sm font-semibold flex items-start gap-2.5">
-                <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0 text-emerald-500 mt-0.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="10"></circle>
-                  <line x1="12" y1="16" x2="12" y2="12"></line>
-                  <line x1="12" y1="8" x2="12.01" y2="8"></line>
-                </svg>
                 <span>
                   {isPartial ? (
                     <>Are you sure you want to approve this partial refund? Only the items above are refunded; the order keeps its current status for the rest of its items.</>

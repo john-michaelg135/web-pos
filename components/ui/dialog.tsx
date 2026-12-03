@@ -1,6 +1,5 @@
 "use client"
 
-import { ModalCloseButton } from "@/components/ui/modal-close-button";
 import * as React from "react"
 import * as DialogPrimitive from "@radix-ui/react-dialog"
 
@@ -44,9 +43,6 @@ const DialogContent = React.forwardRef<
       {...props}
     >
       {children}
-      <DialogPrimitive.Close asChild>
-        <ModalCloseButton className="absolute right-4 top-3 z-20" />
-      </DialogPrimitive.Close>
     </DialogPrimitive.Content>
   </DialogPortal>
 ))
@@ -58,7 +54,7 @@ const DialogHeader = ({
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      "flex flex-col space-y-1.5 border-b border-border pb-4 text-left [&>*]:pr-8",
+      "flex flex-col space-y-1.5 border-b border-border pb-4 text-left",
       className
     )}
     {...props}

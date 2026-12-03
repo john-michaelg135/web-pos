@@ -1,6 +1,5 @@
 "use client";
 
-import { ModalCloseButton } from "@/components/ui/modal-close-button";
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import type { Variation, Product } from "@/components/module-pos/types";
@@ -254,7 +253,6 @@ export function VariationFormDialog({
             <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0, color: "#18181b" }}>
               {isEdit ? "Edit Variation" : "Add Variation"}
             </h2>
-            <ModalCloseButton onClick={() => { if (!saving) onClose(); }} />
           </div>
         </div>
 

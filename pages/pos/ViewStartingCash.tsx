@@ -1,6 +1,5 @@
 "use client";
 
-import { ModalCloseButton } from "@/components/ui/modal-close-button";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -501,7 +500,6 @@ export function ViewStartingCash({
                   <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0, color: "#18181b" }}>
                     Add Starting Cash
                   </h2>
-                  <ModalCloseButton onClick={() => setShowAddModal(false)} disabled={isSubmitting} />
                 </div>
               </div>
 

@@ -1,6 +1,5 @@
 "use client";
 
-import { ModalCloseButton } from "@/components/ui/modal-close-button";
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import type { Product, ProductCategory } from "@/components/module-pos/types";
@@ -145,7 +144,6 @@ export function ProductFormDialog({ isOpen, onClose, onSubmit, initial }: Produc
             <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0, color: "#18181b" }}>
               {isEdit ? "Edit Product" : "Add Product"}
             </h2>
-            <ModalCloseButton onClick={handleCancel} />
           </div>
         </div>
 
@@ -270,7 +268,6 @@ export function ProductFormDialog({ isOpen, onClose, onSubmit, initial }: Produc
               <h3 style={{ fontSize: 18, fontWeight: 600, margin: 0, color: "#18181b" }}>
                 {confirmAction === "add" ? "Confirm Add Product" : "Discard Changes"}
               </h3>
-              <ModalCloseButton onClick={() => setConfirmAction(null)} />
             </div>
             <p style={{ fontSize: 14, color: "#71717a", margin: 0 }}>
               {confirmAction === "add"

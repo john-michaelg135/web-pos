@@ -8,7 +8,8 @@ import { apiClient } from "@/components/module-pos/api";
 import { SearchInput } from "@/components/module-pos/SearchInput";
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
 import type { Product, Variation } from "@/components/module-pos/types";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogFooter, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
 /** One price a variation has had, with the price it replaced (api-pos PriceChangeDto). */
@@ -283,6 +284,9 @@ function PriceTimeline({ variation, productName }: { variation: Variation; produ
             </ol>
           )}
         </div>
+        <DialogFooter className="px-6 pb-3">
+          <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
+        </DialogFooter>
       </DialogContent>
   );
 }

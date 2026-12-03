@@ -1,7 +1,6 @@
 "use client";
 
 import { setUrlTab, useUrlTab } from "@/lib/useUrlTab";
-import { ModalCloseButton } from "@/components/ui/modal-close-button";
 import { useEffect, useState, useCallback, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -135,7 +134,6 @@ function ModalShell({
           }}
         >
           <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0, color: "#18181b" }}>{title}</h2>
-          <ModalCloseButton onClick={onClose} />
         </div>
 
         {/* Body */}

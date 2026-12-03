@@ -1,6 +1,5 @@
 "use client";
 
-import { ModalCloseButton } from "@/components/ui/modal-close-button";
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -242,7 +241,6 @@ export default function StartingCashGate({ locationId, onChange }: StartingCashG
                   <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0, color: "#18181b" }}>
                     Starting Cash
                   </h2>
-                  {isOptional && <ModalCloseButton onClick={handleCancel} disabled={isSaving} />}
                 </div>
               </div>
 
@@ -421,7 +419,6 @@ export default function StartingCashGate({ locationId, onChange }: StartingCashG
                 <h2 id="end-shift-title" style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>
                   End Shift
                 </h2>
-                <ModalCloseButton onClick={() => setShowEndShiftModal(false)} disabled={isEndingShift} />
               </div>
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "20px 24px" }}>

@@ -1,6 +1,5 @@
 "use client";
 
-import { ModalCloseButton } from "@/components/ui/modal-close-button";
 import { useState, useMemo, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import { Search } from "lucide-react";
 import { DeliveryConfirmationInput, Order, OrderStatus, REFUND_METHOD_HINT, STATUS_LABELS, SubmitOutcome, latestRefundWasRejected, pendingRefundLines, refundMethodOf } from "@/components/module-pos/types";
@@ -637,13 +636,13 @@ export default function ViewOrderManagement() {
 
   useEffect(() => { if (!authLoading && !hasAccess) router.replace("/no-access"); }, [authUser, authLoading, hasAccess, router]);
 
-  const statusTabs: { key: typeof activeTab; label: string; count: number; destructive?: boolean }[] = [
+  const statusTabs: { key: typeof activeTab; label: string; count: number }[] = [
     { key: "active", label: "Active", count: activeOrders.length },
     { key: "paid", label: "Paid", count: paidOrders.length },
     { key: "completed", label: "Completed", count: completedOrders.length },
-    { key: "refunds", label: "Refunds", count: allRefunds.length, destructive: true },
-    { key: "voids", label: "Voids", count: allVoids.length, destructive: true },
-    { key: "cancelled", label: "Cancelled", count: cancelledOrders.length, destructive: true },
+    { key: "refunds", label: "Refunds", count: allRefunds.length },
+    { key: "voids", label: "Voids", count: allVoids.length },
+    { key: "cancelled", label: "Cancelled", count: cancelledOrders.length },
   ];
 
   const currentOrders = {
@@ -791,11 +790,8 @@ export default function ViewOrderManagement() {
       )}
 
       {/* Status Tabs */}
-      <div role="tablist" className={cn(
-        "flex overflow-x-auto gap-1",
-        isMobile && "-mx-4 px-4 scroll-px-4 snap-x [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      )}>
-        {statusTabs.map(({ key, label, count, destructive }) => {
+      <div role="tablist" aria-label="Order status" className="flex flex-wrap gap-1.5 rounded-xl border border-border bg-card p-3 md:p-4">
+        {statusTabs.map(({ key, label, count }) => {
           const selected = activeTab === key;
           return (
             <button
@@ -805,16 +801,14 @@ export default function ViewOrderManagement() {
               aria-selected={selected}
               onClick={() => setActiveTab(key)}
               className={cn(
-                "shrink-0 snap-start inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs whitespace-nowrap transition-colors",
-                selected && !destructive && "bg-primary/10 text-primary font-medium",
-                selected && destructive && "bg-destructive/10 text-destructive font-medium",
-                !selected && "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                "inline-flex items-center gap-2 rounded-[10px] px-3 py-2 text-sm font-medium transition-colors",
+                selected ? "bg-primary/10 font-semibold text-primary" : "text-muted-foreground hover:bg-muted"
               )}
             >
               {label}
               <span className={cn(
-                "min-w-4 h-4 px-1 inline-flex items-center justify-center rounded-full text-[10px] tabular-nums",
-                selected ? "bg-background text-foreground" : "bg-muted text-muted-foreground"
+                "rounded-full px-2 text-xs font-semibold tabular-nums",
+                selected ? "bg-primary text-primary-foreground" : "bg-muted-foreground/15"
               )}>
                 {count}
               </span>

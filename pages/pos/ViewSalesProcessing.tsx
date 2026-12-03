@@ -1,6 +1,5 @@
 "use client";
 
-import { ModalCloseButton } from "@/components/ui/modal-close-button";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import axios from "axios";
@@ -199,7 +198,7 @@ export default function ViewSalesProcessing() {
     setShowClearCartConfirm(false);
   };
 
-  const [isInstitutional, setIsInstitutional] = useState(false);
+  const [institutionalSelected, setInstitutionalSelected] = useState(false);
   const [isPreOrder, setIsPreOrder] = useState(false);
   const [notes, setNotes] = useState("");
   const [street, setStreet] = useState("");
@@ -360,10 +359,12 @@ export default function ViewSalesProcessing() {
   const institutionalWeightKg = useMemo(
     () => cart.reduce((sum, item) => {
       const packageWeightKg = getVariationWeightKg(item.variation);
-      return sum + (packageWeightKg ?? 0) * (Number(item.quantity) || 0);
-    }, 0),
+      const packageWeightMg = Math.round((packageWeightKg ?? 0) * 1_000_000);
+      return sum + packageWeightMg * (Number(item.quantity) || 0);
+    }, 0) / 1_000_000,
     [cart]
   );
+  const isInstitutional = institutionalSelected || (!isPreOrder && institutionalWeightKg >= 20);
 
   const pwdDetails = useMemo(() => {
     if (!isSeniorPWD) {
@@ -698,7 +699,7 @@ export default function ViewSalesProcessing() {
       setContactSuffix("");
       setContactPerson("");
       setContactNumber("");
-      setIsInstitutional(false);
+      setInstitutionalSelected(false);
       setIsPartialPayment(false);
       setAmountPaid("");
       setIsPreOrder(false);
@@ -766,9 +767,6 @@ export default function ViewSalesProcessing() {
       <CardHeader className={cn("flex flex-row items-center justify-between border-b border-border bg-muted/50 px-4 py-3 shrink-0", isMobile && "px-4 py-3")}>
         <h2 className="text-title-lg font-bold text-foreground">Cart</h2>
         <div className="flex items-center gap-2">
-          {isMobile && (
-            <ModalCloseButton onClick={() => setShowMobileCart(false)} />
-          )}
 
           {/* Clear Cart */}
           <Button
@@ -805,7 +803,7 @@ export default function ViewSalesProcessing() {
                   <button
                     key={opt.label}
                     onClick={() => {
-                      setIsInstitutional(opt.institutional);
+                      setInstitutionalSelected(opt.institutional);
                       setIsPreOrder(false);
                       setShowOrderTypeDropdown(false);
                     }}
@@ -973,6 +971,7 @@ export default function ViewSalesProcessing() {
           </div>
         </div>
 
+        {isMobile && <Button variant="outline" onClick={() => setShowMobileCart(false)}>Cancel</Button>}
         <Button
           disabled={cart.length === 0 || salesLocked || (isInstitutional && institutionalWeightKg < 20)}
           onClick={handleCheckout}
@@ -1209,7 +1208,6 @@ export default function ViewSalesProcessing() {
                 <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0, color: "#18181b" }}>
                   {isPreOrder ? "Complete Pre-order" : "Confirm Sale"}
                 </h2>
-                <ModalCloseButton onClick={() => setShowCheckoutDialog(false)} />
               </div>
             </div>
 
@@ -1452,7 +1450,6 @@ export default function ViewSalesProcessing() {
             <div className="px-6 py-4 border-b border-border">
               <div className="flex items-center justify-between gap-3">
                 <h2 id="gcash-confirm-title" className="text-lg font-semibold m-0">Confirm GCash Payment</h2>
-                <ModalCloseButton onClick={() => setShowGcashConfirm(false)} />
               </div>
             </div>
             <div className="px-6 py-5 flex flex-col gap-3 text-sm text-muted-foreground">

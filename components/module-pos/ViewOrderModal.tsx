@@ -1,7 +1,7 @@
 "use client";
 
+import { OrderStatusBadge } from "./OrderStatusBadge";
 import { Button } from "@/components/ui/button";
-import { ModalCloseButton } from "@/components/ui/modal-close-button";
 import { useMemo, useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { CheckCircleIcon } from "@/icons/index";
@@ -197,27 +197,8 @@ onRejectVoid,
             <h2 className="text-base sm:text-xl font-bold truncate" style={{ color: text }}>
               <span className="hidden sm:inline">Manage Order </span>{order.orderNumber || order.id}
             </h2>
-            <span
-              className="self-start sm:self-auto px-2.5 py-0.5 rounded-full text-[10px] sm:text-xs font-bold uppercase tracking-wider whitespace-nowrap"
-              style={
-                // Shipped orders use the institutional (indigo) badge colour, as in the order list.
-                order.status === "shipped"
-                  ? {
-                      background: "var(--badge-indigo)",
-                      color: "var(--badge-indigo-foreground)",
-                      border: "1px solid color-mix(in oklch, var(--badge-indigo-foreground) 20%, transparent)",
-                    }
-                  : {
-                      background: `${primary}15`,
-                      color: primary,
-                      border: `1px solid ${primary}30`,
-                    }
-              }
-            >
-              {STATUS_LABELS[order.status]}
-            </span>
+            <OrderStatusBadge status={order.status} />
           </div>
-          <ModalCloseButton onClick={onClose} />
         </div>
 
         {/* Body */}
@@ -977,7 +958,6 @@ onRejectVoid,
                 <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0, color: text }}>
                   Confirm Status Update
                 </h2>
-                <ModalCloseButton onClick={() => setStatusToConfirm(null)} />
               </div>
             </div>
             <div style={{ padding: "24px" }}>
@@ -1044,7 +1024,6 @@ onRejectVoid,
                 <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0, color: text }}>
                   Confirm Remaining Payment
                 </h2>
-                <ModalCloseButton onClick={() => setCompletePaymentToConfirm(false)} disabled={isCompletingPayment} />
               </div>
             </div>
             <div style={{ padding: "24px" }}>
@@ -1124,7 +1103,6 @@ onRejectVoid,
                 <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0, color: "#dc2626" }}>
                   Cancel Order
                 </h2>
-                <ModalCloseButton onClick={() => setCancelToConfirm(false)} />
               </div>
             </div>
             <div style={{ padding: "24px" }}>

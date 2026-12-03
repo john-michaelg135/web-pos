@@ -1,6 +1,6 @@
 "use client"
 
-import { ModalCloseButton } from "@/components/ui/modal-close-button";
+import { Button } from "@/components/ui/button";
 import * as React from "react"
 import * as SheetPrimitive from "@radix-ui/react-dialog"
 import { cva, type VariantProps } from "class-variance-authority"
@@ -64,10 +64,10 @@ const SheetContent = React.forwardRef<
       className={cn(sheetVariants({ side }), className)}
       {...props}
     >
-      <SheetPrimitive.Close asChild>
-        <ModalCloseButton className="absolute right-4 top-3 z-20" />
-      </SheetPrimitive.Close>
       {children}
+      <div className="flex justify-end border-t p-3">
+        <SheetPrimitive.Close asChild><Button variant="outline">Cancel</Button></SheetPrimitive.Close>
+      </div>
     </SheetPrimitive.Content>
   </SheetPortal>
 ))
