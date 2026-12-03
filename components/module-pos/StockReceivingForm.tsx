@@ -439,8 +439,8 @@ export function StockReceivingForm({ onSuccess, onReceived, initialSearch }: Sto
                         </span>
                       </td>
                       <td className="px-6 py-4">
-                        <StatusBadge tone="amber" className="bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400">
-                          {t.status.toUpperCase()}
+                        <StatusBadge tone="amber" className="bg-[#fbe6df] text-sm font-medium text-[#ad360d] dark:bg-orange-950 dark:text-orange-200">
+                          {t.status.toLowerCase().replace(/\b[a-z]/g, letter => letter.toUpperCase())}
                         </StatusBadge>
                       </td>
                       <td className="px-6 py-4">
