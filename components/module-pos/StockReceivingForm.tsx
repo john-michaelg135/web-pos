@@ -439,7 +439,7 @@ export function StockReceivingForm({ onSuccess, onReceived, initialSearch }: Sto
                         </span>
                       </td>
                       <td className="px-6 py-4">
-                        <StatusBadge tone="amber" className="bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-900/30 whitespace-nowrap">
+                        <StatusBadge tone="amber" className="bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400">
                           {t.status.toUpperCase()}
                         </StatusBadge>
                       </td>
