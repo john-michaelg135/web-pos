@@ -30,4 +30,12 @@ describe("POS proxy allowlist", () => {
     expect(isAllowedPosEndpoint("PUT", "order-management/orders/7/approve-refund")).toBe(true);
     expect(isAllowedPosEndpoint("POST", "order-management/orders/7/proof-uploads/refund/confirm")).toBe(true);
   });
+
+  it("lets Stock Losses read one loss's signature image, and nothing else under losses", () => {
+    expect(isAllowedPosEndpoint("GET", "inventory/adjustments/losses/42/signature")).toBe(true);
+    expect(isAllowedPosEndpoint("GET", "inventory/adjustments/losses/42")).toBe(false);
+    expect(isAllowedPosEndpoint("GET", "inventory/adjustments/losses/abc/signature")).toBe(false);
+    expect(isAllowedPosEndpoint("GET", "inventory/adjustments/losses/42/signature/extra")).toBe(false);
+    expect(isAllowedPosEndpoint("POST", "inventory/adjustments/losses/42/signature")).toBe(false);
+  });
 });

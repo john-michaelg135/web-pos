@@ -10,7 +10,8 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { StockInventoryMovement } from "@/components/module-pos/StockInventoryTable";
-import { STOCK_LOSS_REASONS, type StockLossReason } from "@/components/module-pos/StockLossTable";
+import { STOCK_LOSS_REASONS, signerRoleFor, signerRoleLabel, type StockLossReason } from "@/components/module-pos/StockLossTable";
+import { SignaturePad } from "@/components/module-pos/SignaturePad";
 import {
   StockRequestStatusBadge,
   describeStockRequest,
@@ -27,6 +28,38 @@ export interface StockLossInput {
   quantity: number;
   lossReason: StockLossReason;
   notes: string;
+  /** Person responsible (Damaged, Mishandled) or the verifier (Expired, Spoiled); not the recording manager. */
+  signerName: string;
+  /** The signer's drawing as a PNG data URL. */
+  signature: string;
+}
+
+/** Field problems the API reported for a loss (keys as api-pos names them). */
+export interface StockLossFieldErrors {
+  signerName?: string;
+  signature?: string;
+}
+
+/** The signer fields named in an api-pos validation problem ({ errors: { SignerName: [...] } }), if any. */
+export function signerFieldErrors(data: unknown): StockLossFieldErrors | null {
+  const errors = (data as { errors?: Record<string, unknown> } | null | undefined)?.errors;
+  if (!errors || typeof errors !== "object") return null;
+  const first = (key: string) => {
+    const entry = Object.entries(errors).find(([k]) => k.toLowerCase() === key.toLowerCase())?.[1];
+    return Array.isArray(entry) && typeof entry[0] === "string" ? entry[0] : undefined;
+  };
+  const result: StockLossFieldErrors = { signerName: first("signerName"), signature: first("signature") };
+  return result.signerName || result.signature ? result : null;
+}
+
+/** What the signer fields say is wrong, by reason; empty when both are filled in. */
+export function stockLossSignerErrors(reason: string, signerName: string, signature: string | null): StockLossFieldErrors {
+  const verifier = signerRoleFor(reason) === "VerifiedBy";
+  const errors: StockLossFieldErrors = {};
+  if (!signerName.trim()) errors.signerName = verifier ? "Enter the name of the person who verified the loss." : "Enter the name of the person responsible.";
+  else if (/[<>]/.test(signerName)) errors.signerName = "The name can't contain < or >.";
+  if (!signature) errors.signature = verifier ? "The verifier must sign before you save." : "The person responsible must sign before you save.";
+  return errors;
 }
 
 interface StockAdjustmentFormDialogProps {
@@ -48,8 +81,8 @@ interface StockAdjustmentFormDialogProps {
   isMobile?: boolean;
   movements?: StockInventoryMovement[];
   isMovementsLoading?: boolean;
-  /** Managers: write off unsellable units. Resolves true once recorded. */
-  onRecordLoss?: (loss: StockLossInput) => Promise<boolean>;
+  /** Managers: write off unsellable units. Resolves true once recorded, or the fields the API refused. */
+  onRecordLoss?: (loss: StockLossInput) => Promise<boolean | StockLossFieldErrors>;
   /** This item's requests to IMS at this branch, newest first. */
   requests?: StockRequestRecord[];
   isRequestsLoading?: boolean;
@@ -86,6 +119,12 @@ export default function StockAdjustmentFormDialog({
   const [lossNotes, setLossNotes] = useState("");
   const [confirmingLoss, setConfirmingLoss] = useState(false);
   const [isRecordingLoss, setIsRecordingLoss] = useState(false);
+  const [signerName, setSignerName] = useState("");
+  const [signature, setSignature] = useState<string | null>(null);
+  const [signatureCleared, setSignatureCleared] = useState(false);
+  const [signerChecked, setSignerChecked] = useState(false);
+  const [serverErrors, setServerErrors] = useState<StockLossFieldErrors>({});
+  const [padKey, setPadKey] = useState(0);
   const [showRequestForm, setShowRequestForm] = useState(false);
 
   useEffect(() => {
@@ -103,12 +142,44 @@ export default function StockAdjustmentFormDialog({
     setLossNotes("");
     setConfirmingLoss(false);
     setShowRequestForm(false);
+    resetSigner();
   }
 
   const onHand = stock?.quantity ?? 0;
   const lossQty = Number(lossQuantity);
   const lossQtyValid = lossQuantity !== "" && Number.isInteger(lossQty) && lossQty >= 1 && lossQty <= onHand;
   const canSubmitLoss = !!onRecordLoss && lossQtyValid && !/[<>]/.test(lossNotes) && !isRecordingLoss;
+
+  // The signer's role, labels and messages follow the reason as it is now.
+  const signerRole = signerRoleFor(lossReason);
+  const signerLabel = signerRoleLabel(signerRole);
+  const signatureLabel = signerRole === "VerifiedBy" ? "Signature of the verifier" : "Signature of the person responsible";
+  const localSignerErrors = stockLossSignerErrors(lossReason, signerName, signature);
+  const signerNameError = serverErrors.signerName ?? (signerChecked ? localSignerErrors.signerName : undefined);
+  const signatureError = serverErrors.signature
+    ?? (signerChecked || signatureCleared ? (signatureCleared && !signature ? "The signature was cleared. Ask the signer to sign again." : localSignerErrors.signature) : undefined);
+  const signerValid = !localSignerErrors.signerName && !localSignerErrors.signature;
+
+  function resetSigner() {
+    setSignerName("");
+    setSignature(null);
+    setSignatureCleared(false);
+    setSignerChecked(false);
+    setServerErrors({});
+    setPadKey((k) => k + 1);
+  }
+
+  /** Record loss: check the signer first and point at what's missing, then confirm. */
+  const reviewLoss = () => {
+    if (!canSubmitLoss) return;
+    setSignerChecked(true);
+    if (!signerValid) {
+      const first = localSignerErrors.signerName ? "loss-signer-name" : "loss-signature";
+      if (typeof document !== "undefined") document.getElementById(first)?.focus();
+      return;
+    }
+    setConfirmingLoss(true);
+  };
 
   // Request stock: whole units from 1 to 10000 and a note. Other open requests for the item don't block a new one.
   const openRequests = requests.filter(isOpenStockRequest);
@@ -127,13 +198,18 @@ export default function StockAdjustmentFormDialog({
   };
 
   const submitLoss = async () => {
-    if (!onRecordLoss || !canSubmitLoss) return;
+    if (!onRecordLoss || !canSubmitLoss || !signerValid || !signature) return;
     setIsRecordingLoss(true);
     try {
-      const ok = await onRecordLoss({ quantity: lossQty, lossReason, notes: lossNotes.trim() });
-      if (ok) {
+      const result = await onRecordLoss({ quantity: lossQty, lossReason, notes: lossNotes.trim(), signerName: signerName.trim(), signature });
+      if (result === true) {
         setLossQuantity("");
         setLossNotes("");
+        setConfirmingLoss(false);
+        resetSigner();
+      } else if (result && typeof result === "object") {
+        // The API refused the signer details: back to the form with the fields marked.
+        setServerErrors(result);
         setConfirmingLoss(false);
       }
     } finally {
@@ -405,6 +481,51 @@ export default function StockAdjustmentFormDialog({
                   className="mt-1.5 resize-none"
                 />
               </div>
+              <div className="rounded-xl border border-border bg-muted/20 p-4">
+                <p className="m-0 text-sm font-semibold text-foreground">{signerLabel}</p>
+                <p className="m-0 mt-0.5 text-xs text-muted-foreground">
+                  {signerRole === "VerifiedBy"
+                    ? `The person who verified that the stock ${lossReason === "Spoiled" ? "spoiled" : "expired"} enters their name and signs.`
+                    : "The person responsible for the loss enters their name and signs."}
+                  {" "}You stay on record as the manager who recorded it.
+                </p>
+                <div className="mt-3">
+                  <Label htmlFor="loss-signer-name">{signerLabel} <span className="text-destructive">*</span></Label>
+                  <Input
+                    id="loss-signer-name"
+                    value={signerName}
+                    onChange={(e) => { setSignerName(e.target.value); setConfirmingLoss(false); setServerErrors((x) => ({ ...x, signerName: undefined })); }}
+                    placeholder="Full name"
+                    maxLength={100}
+                    autoComplete="off"
+                    aria-invalid={!!signerNameError || undefined}
+                    aria-describedby={signerNameError ? "loss-signer-name-error" : undefined}
+                    className={`mt-1.5 h-11 ${signerNameError ? "border-destructive focus-visible:ring-destructive" : ""}`}
+                  />
+                  {signerNameError && <p id="loss-signer-name-error" role="alert" className="m-0 mt-1 text-xs text-destructive">{signerNameError}</p>}
+                </div>
+                <div className="mt-3">
+                  <Label htmlFor="loss-signature">{signatureLabel} <span className="text-destructive">*</span></Label>
+                  <div className="mt-1.5">
+                    <SignaturePad
+                      key={padKey}
+                      id="loss-signature"
+                      label={signatureLabel}
+                      invalid={!!signatureError}
+                      describedBy={signatureError ? "loss-signature-error" : undefined}
+                      disabled={isRecordingLoss}
+                      onChange={(value) => {
+                        if (!value && signature) setSignatureCleared(true);
+                        if (value) setSignatureCleared(false);
+                        setSignature(value);
+                        setConfirmingLoss(false);
+                        setServerErrors((x) => ({ ...x, signature: undefined }));
+                      }}
+                    />
+                  </div>
+                  {signatureError && <p id="loss-signature-error" role="alert" className="m-0 mt-1 text-xs text-destructive">{signatureError}</p>}
+                </div>
+              </div>
             </div>
             </>
             ) : (
@@ -569,7 +690,7 @@ export default function StockAdjustmentFormDialog({
           {mode === "loss" && onRecordLoss ? (
             <Button
               variant="destructive"
-              onClick={() => setConfirmingLoss(true)}
+              onClick={reviewLoss}
               disabled={!canSubmitLoss}
             >
               Record loss
@@ -587,7 +708,7 @@ export default function StockAdjustmentFormDialog({
       </div>
 
       {/* Write-off confirmation: a popup over the inventory dialog. */}
-      {confirmingLoss && lossQtyValid && (
+      {confirmingLoss && lossQtyValid && signerValid && (
         <>
           <div
             onClick={() => !isRecordingLoss && setConfirmingLoss(false)}
@@ -634,6 +755,8 @@ export default function StockAdjustmentFormDialog({
                   <dd className="m-0 min-w-0 break-words">{lossNotes.trim()}</dd>
                 </>
               )}
+              <dt className="text-muted-foreground">{signerLabel}</dt>
+              <dd className="m-0 min-w-0 break-words font-medium">{signerName.trim()} <span className="text-xs font-normal text-muted-foreground">(signed)</span></dd>
               <dt className="text-muted-foreground">Stock</dt>
               <dd className="m-0 font-semibold tabular-nums">
                 {onHand} → <span className="text-destructive">{onHand - lossQty}</span>

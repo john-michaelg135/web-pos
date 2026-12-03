@@ -15,7 +15,7 @@ import { StockLevelGrid } from "@/components/module-pos/StockLevelGrid";
 import { StockReceivingForm } from "@/components/module-pos/StockReceivingForm";
 import { StockMovementTable } from "@/components/module-pos/StockMovementTable";
 import { StockInventoryMovement } from "@/components/module-pos/StockInventoryTable";
-import StockAdjustmentFormDialog, { MAX_STOCK_REQUEST_QUANTITY, type StockLossInput } from "@/components/module-pos/StockAdjustmentFormDialog";
+import StockAdjustmentFormDialog, { MAX_STOCK_REQUEST_QUANTITY, signerFieldErrors, type StockLossFieldErrors, type StockLossInput } from "@/components/module-pos/StockAdjustmentFormDialog";
 import {
   newClientRequestId,
   stockRequestItemLabel,
@@ -26,6 +26,7 @@ import { StockRequestsPanel } from "@/components/module-pos/StockRequestsPanel";
 import { StockRequestDetailDialog } from "@/components/module-pos/StockRequestDetailDialog";
 import { CancelStockRequestDialog } from "@/components/module-pos/CancelStockRequestDialog";
 import { StockLossTable, type StockLossRecord } from "@/components/module-pos/StockLossTable";
+import { StockLossDetailDialog } from "@/components/module-pos/StockLossDetailDialog";
 import { isManager as isManagerRole } from "@/lib/portal/roles";
 import { DeleteConfirmDialog } from "@/components/module-pos/DeleteConfirmDialog";
 import { SearchInput } from "@/components/module-pos/SearchInput";
@@ -117,6 +118,7 @@ export function ViewStockManagement() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [losses, setLosses] = useState<StockLossRecord[]>([]);
   const [isLossesLoading, setIsLossesLoading] = useState(false);
+  const [viewingLoss, setViewingLoss] = useState<StockLossRecord | null>(null);
 
   // Managers (and the owner) record stock losses; the API enforces the same rule.
   const canRecordLoss = !!authUser && (authUser.isSuperUser || isManagerRole(authUser.role));
@@ -137,7 +139,7 @@ export function ViewStockManagement() {
     }
   };
 
-  const handleRecordLoss = async (loss: StockLossInput) => {
+  const handleRecordLoss = async (loss: StockLossInput): Promise<boolean | StockLossFieldErrors> => {
     if (!selectedStock) return false;
     try {
       await apiClient.instance.post("/api-pos/inventory/adjustments/losses", {
@@ -146,6 +148,8 @@ export function ViewStockManagement() {
         quantity: loss.quantity,
         lossReason: loss.lossReason,
         notes: loss.notes || null,
+        signerName: loss.signerName,
+        signature: loss.signature,
       });
       toast.success(`Recorded a stock loss of ${loss.quantity} unit${loss.quantity === 1 ? "" : "s"}.`);
       setSelectedStock({ ...selectedStock, quantity: selectedStock.quantity - loss.quantity });
@@ -155,6 +159,11 @@ export function ViewStockManagement() {
       return true;
     } catch (err) {
       const data = (err as { response?: { data?: unknown } })?.response?.data;
+      const fieldErrors = signerFieldErrors(data);
+      if (fieldErrors) {
+        toast.error("Check the signer's name and signature.");
+        return fieldErrors;
+      }
       const message = typeof data === "string" && data
         ? data
         : (data as { message?: string } | undefined)?.message;
@@ -600,7 +609,9 @@ export function ViewStockManagement() {
             isLoading={isLossesLoading}
             onRefresh={fetchLosses}
             showBranch={selectedLocation === "All"}
+            onView={setViewingLoss}
           />
+          <StockLossDetailDialog loss={viewingLoss} onClose={() => setViewingLoss(null)} />
         </TabsContent>
       </Tabs>
 
