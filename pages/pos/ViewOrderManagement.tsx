@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo, useEffect, useLayoutEffect, useCallback, useRef } from "react";
-import { Search } from "lucide-react";
+import { Key, Search } from "lucide-react";
 import { DeliveryConfirmationInput, Order, OrderStatus, REFUND_METHOD_HINT, STATUS_LABELS, SubmitOutcome, latestRefundWasRejected, pendingRefundLines, refundMethodOf } from "@/components/module-pos/types";
 import OrderCard from "@/components/module-pos/OrderCard";
 import RefundFormDialog from "@/components/module-pos/RefundFormDialog";
@@ -716,7 +716,7 @@ export default function ViewOrderManagement() {
     <div className="w-full min-h-full px-4 pt-8 pb-4 md:px-5 space-y-3 animate-page-in">
       {/* Header */}
       <div className={cn("mx-2 flex justify-between gap-5 pb-3 md:mx-3", isMobile ? "flex-col gap-4" : "items-center")}>
-        <div className="flex items-start justify-between gap-3 min-w-0">
+        <div className="flex w-full min-w-0 items-start justify-between gap-3">
           <div className="min-w-0">
             <h1 className="text-headline-md font-bold tracking-tight text-foreground">Order Management</h1>
             <div className="flex items-center gap-2 mt-1 flex-wrap">
@@ -726,32 +726,15 @@ export default function ViewOrderManagement() {
               </Badge>
             </div>
           </div>
-          {isMobile && !isCashierLevel && (
-            <button
+          {!isCashierLevel && (
+            <Button
+              type="button"
               onClick={handleViewManagerPin}
-              aria-label="View my PIN"
-              className="h-10 px-3 shrink-0 bg-primary/10 text-primary hover:bg-primary/20 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5"
+              className="h-9 shrink-0 gap-2 rounded-xl bg-primary px-3.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
             >
-              <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-              </svg>
-              PIN
-            </button>
-          )}
-        </div>
-        <div className={cn("flex items-center gap-3", (isMobile || isCashierLevel) && "hidden")}>
-          {!isMobile && !isCashierLevel && (
-            <button
-              onClick={handleViewManagerPin}
-              className="px-3 py-2 shrink-0 bg-primary/10 text-primary hover:bg-primary/20 rounded-xl text-sm font-semibold transition-colors flex items-center gap-2"
-            >
-              <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-              </svg>
-              View My PIN
-            </button>
+              <Key aria-hidden="true" className="size-4" />
+              View pin
+            </Button>
           )}
         </div>
       </div>
