@@ -2,12 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import {
-  ArrowDownRight,
-  ArrowUpRight,
-  Info,
-  RefreshCw,
-} from "lucide-react";
+import { CheckCircle2, Info, RefreshCw } from "lucide-react";
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
 import { OwnerDashboardBodySkeleton } from "@/components/shared/PageSkeleton";
 import { Input } from "@/components/ui/input";
@@ -30,7 +25,12 @@ interface OwnerDashboard {
   dateTo: string;
   /** Null for "All dates", which has no earlier period to compare with. */
   previousDateFrom: string | null;
+  /** The last date the figures are compared through (Nov 4 for Dec 1–31 viewed on Dec 4). */
   previousDateTo: string | null;
+  /** The whole earlier period, drawn on the chart (Nov 30 for Dec 1–31). */
+  previousPeriodTo: string | null;
+  /** The period runs past now: the figures are so far. */
+  isInProgress: boolean;
   granularity: Granularity;
   generatedAt: string;
   /** Gross sales − discounts − returns: the same figure as the Sales Report. */
@@ -44,6 +44,8 @@ interface OwnerDashboard {
   keptChange: number;
   /** Money received: successful payments and kept change, minus approved refunds. */
   collections: Kpi;
+  /** payments + keptChange − refunds = collections.current */
+  collectionsBreakdown: { payments: number; keptChange: number; refunds: number };
   /** Refund requests waiting for a manager at the end of the period. Never deducted from sales. */
   refundsPending: { amount: number; count: number; asOf: string };
   transactions: Kpi;
@@ -54,7 +56,7 @@ interface OwnerDashboard {
   stockLosses: Kpi;
   unitsLost: number;
   /** Collections over the period. */
-  trend: { label: string; collections: number; previousCollections: number; isFuture: boolean }[];
+  trend: { label: string; previousLabel: string | null; collections: number; previousCollections: number; isFuture: boolean }[];
   salesByBranch: { locationId: number; name: string; netSales: number; otherIncome: number; collections: number; refundsPending: number; transactions: number }[];
   topProducts: { productName: string; variationName: string; unitsSold: number; netSales: number }[];
   salesByChannel: { channel: string; netSales: number; otherIncome: number; collections: number; transactions: number }[];
@@ -153,42 +155,56 @@ function Panel({ title, subtitle, action, children, className }: {
   );
 }
 
-/** Whether a rise is good for the business (sales) or bad (losses). */
-type GoodWhen = "up" | "down";
+/** Whether a rise is good for the business (sales), bad (losses), or neither (other income). */
+type GoodWhen = "up" | "down" | "neutral";
 
-function Change({ kpi, compareTo, goodWhen = "up" }: { kpi: Kpi; compareTo: string | null; goodWhen?: GoodWhen }) {
-  if (!compareTo) {
-    return <p className="text-xs text-muted-foreground m-0">All recorded sales</p>;
-  }
-  if (kpi.previous === 0) {
+/**
+ * Below these the earlier figure is too small for a percentage to mean anything (one ₱12,500
+ * deposit against ₱300 is "+4067%"), so the line names the earlier figure instead. The same rule
+ * applies to every card.
+ */
+const MIN_BASE = { money: 100, count: 5 } as const;
+const MAX_PERCENT = 999;
+
+function Change({ kpi, compareTo, goodWhen = "up", kind = "money" }: {
+  kpi: Kpi;
+  compareTo: string | null;
+  goodWhen?: GoodWhen;
+  kind?: "money" | "count";
+}) {
+  const line = "text-xs text-muted-foreground m-0";
+  if (!compareTo) return <p className={line}>All recorded sales</p>;
+  const { current, previous } = kpi;
+  if (previous === 0) {
     return (
-      <p className="text-xs text-muted-foreground m-0">
-        {kpi.current === 0 ? `No change vs ${compareTo}` : `No figures for ${compareTo} to compare with`}
+      <p className={line}>
+        {current === 0 ? `None in this period or ${compareTo}` : `New: nothing in ${compareTo} to compare with`}
       </p>
     );
   }
-  const change = ((kpi.current - kpi.previous) / Math.abs(kpi.previous)) * 100;
-  if (Math.abs(change) < 0.5) {
-    return <p className="text-xs text-muted-foreground m-0">No change vs {compareTo}</p>;
-  }
-  const up = change > 0;
-  const good = up === (goodWhen === "up");
-  const Icon = up ? ArrowUpRight : ArrowDownRight;
+  const change = ((current - previous) / Math.abs(previous)) * 100;
+  if (Math.abs(change) < 0.5) return <p className={line}>No change vs {compareTo}</p>;
+  const up = current > previous;
+  const color =
+    goodWhen === "neutral" ? "var(--foreground)"
+    : up === (goodWhen === "up") ? "var(--metric-positive)"
+    : "var(--metric-negative)";
+  const smallBase = Math.abs(previous) < MIN_BASE[kind] || Math.abs(change) > MAX_PERCENT;
+  const earlier = kind === "money" ? peso(previous) : count(previous);
   return (
-    <p className="text-xs text-muted-foreground m-0 flex items-center gap-1 flex-wrap">
-      <span
-        className="inline-flex items-center gap-0.5 font-semibold"
-        style={{ color: good ? "var(--metric-positive)" : "var(--metric-negative)" }}
-      >
-        <Icon className="h-3.5 w-3.5" aria-hidden />
-        {Math.abs(change).toFixed(Math.abs(change) < 10 ? 1 : 0)}%
+    <p className={cn(line, "flex items-center gap-1 flex-wrap")}>
+      {/* The glyph and the sign carry the direction, so it never rests on colour alone. */}
+      <span className="inline-flex items-center gap-1 font-semibold" style={{ color }}>
+        <span aria-hidden>{up ? "▲" : "▼"}</span>
+        {smallBase
+          ? `${up ? "Up" : "Down"} from ${earlier}`
+          : `${up ? "+" : "−"}${Math.abs(change).toFixed(Math.abs(change) < 10 ? 1 : 0)}%`}
       </span>
-      vs {compareTo}
+      {smallBase ? `in ${compareTo}` : `vs ${compareTo}`}
     </p>
   );
 }
 
-/** Headline figure: the two money totals the owner reads first. */
 /** "i" next to a card's label; hovering or focusing it shows the explanation. */
 function InfoTip({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -216,94 +232,92 @@ function InfoTip({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function PrimaryKpiCard({ label, basis, value, kpi, compareTo, hint, note, info }: {
-  label: string;
-  /** Short line saying how the figure is counted, e.g. "Cash basis". */
-  basis: string;
-  value: number;
-  kpi: Kpi;
-  compareTo: string | null;
-  hint: string;
-  /** Extra line under the figure, e.g. why it is negative. */
-  note?: string;
-  /** Longer explanation behind an "i" next to the label (replaces the hover hint). */
-  info?: ReactNode;
-}) {
-  const negative = value < 0;
-  return (
-    <div className="relative rounded-2xl border border-border bg-card p-5 sm:p-6 flex flex-col gap-2 min-w-0 overflow-hidden" title={info ? undefined : hint}>
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0 inline-flex items-center gap-1.5">
-          {label}
-          {info && <InfoTip label={label}>{info}</InfoTip>}
-        </p>
-        <p className="text-[11px] text-muted-foreground m-0 truncate">{basis}</p>
-      </div>
-      <p
-        className={cn(
-          "text-3xl sm:text-4xl font-bold m-0 tabular-nums truncate",
-          negative ? "text-metric-negative" : "text-foreground"
-        )}
-      >
-        {peso(value)}
-      </p>
-      {note && <p className="text-xs text-muted-foreground m-0">{note}</p>}
-      <Change kpi={kpi} compareTo={compareTo} />
-    </div>
-  );
-}
-
-/** Needs-attention figure beside the headline totals. */
-function RefundsPendingCard({ owed }: { owed: { amount: number; count: number } }) {
-  const none = owed.count === 0;
-  return (
-    <div
-      className={cn(
-        "h-full rounded-2xl border p-5 sm:p-6 flex flex-col gap-2 min-w-0",
-        none ? "border-border bg-card" : "border-amber-300 bg-amber-50/60 dark:border-amber-700 dark:bg-amber-950/20"
-      )}
-      title="Refunds customers have asked for that a manager hasn't approved or rejected yet. Not deducted from net sales until approved."
-    >
-      <div className="flex items-baseline justify-between gap-3">
-        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0">Refunds pending</p>
-        <p className="text-[11px] text-muted-foreground m-0 truncate">Not yet deducted</p>
-      </div>
-      <p className="text-2xl sm:text-[28px] font-bold text-foreground m-0 tabular-nums truncate">{peso(owed.amount)}</p>
-      <p className={cn("text-xs m-0", none ? "text-muted-foreground" : "text-amber-800 dark:text-amber-300 font-medium")}>
-        {none
-          ? "No refund requests waiting"
-          : `${count(owed.count)} ${owed.count === 1 ? "request" : "requests"} waiting for a manager's decision`}
-      </p>
-    </div>
-  );
-}
-
-/** Column layout shared by the headline row and the supporting row, so their edges line up. */
+/** Column layout shared by the three card rows, so their edges line up. */
 const KPI_GRID = "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[1fr_1fr_0.8fr] gap-4";
 
-/** Supporting figures: smaller cards in the same columns as the headline row. */
-function SecondaryStats({ items, compareTo, grid = KPI_GRID }: {
-  items: { label: string; value: string; kpi: Kpi; hint: string; note?: string; goodWhen?: GoodWhen }[];
-  compareTo: string | null;
-  grid?: string;
+/**
+ * Every figure card has the same anatomy: label (with its "i"), value, definition line (the formula,
+ * with the figures that make the value), comparison line.
+ */
+function KpiCard({ label, value, definition, info, comparison, size = "secondary", tone, className }: {
+  label: string;
+  value: string;
+  definition: ReactNode;
+  /** Longer explanation behind the "i" next to the label. */
+  info: ReactNode;
+  comparison: ReactNode;
+  size?: "primary" | "secondary";
+  tone?: "negative" | "calm";
+  className?: string;
 }) {
+  const primary = size === "primary";
   return (
-    <div className={grid}>
-      {items.map((item, i) => (
-        <div
-          key={item.label}
-          className={cn(
-            "rounded-2xl border border-border bg-card px-5 py-4 sm:px-6 flex flex-col gap-1 min-w-0",
-            grid === KPI_GRID && i === items.length - 1 && "md:col-span-2 xl:col-span-1"
-          )}
-          title={item.hint}
-        >
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground m-0">{item.label}</p>
-          <p className="text-xl font-bold text-foreground m-0 tabular-nums truncate">{item.value}</p>
-          {item.note && <p className="text-xs text-muted-foreground m-0">{item.note}</p>}
-          <Change kpi={item.kpi} compareTo={compareTo} goodWhen={item.goodWhen} />
-        </div>
-      ))}
+    <div className={cn("rounded-2xl border border-border bg-card flex flex-col gap-1.5 min-w-0", primary ? "p-5 sm:p-6" : "px-5 py-4 sm:px-6", className)}>
+      <p className={cn("font-semibold uppercase tracking-wider text-muted-foreground m-0 inline-flex items-center gap-1.5", primary ? "text-xs" : "text-[11px]")}>
+        {label}
+        <InfoTip label={label}>{info}</InfoTip>
+      </p>
+      <p
+        className={cn(
+          "font-bold m-0 tabular-nums truncate",
+          primary ? "text-3xl sm:text-4xl" : "text-xl",
+          tone === "negative" ? "text-metric-negative" : tone === "calm" ? "text-muted-foreground" : "text-foreground"
+        )}
+        title={value}
+      >
+        {value}
+      </p>
+      <p className="text-xs text-muted-foreground m-0">{definition}</p>
+      {comparison}
+    </div>
+  );
+}
+
+/** "₱3,000.00 payments + ₱1.00 kept change − ₱0.00 refunds": the parts that add up to collections. */
+function collectionsFormula(parts: OwnerDashboard["collectionsBreakdown"]) {
+  return [
+    `${peso(parts.payments)} payments`,
+    ...(parts.keptChange ? [`+ ${peso(parts.keptChange)} kept change`] : []),
+    `− ${peso(parts.refunds)} refunds`,
+  ].join(" ");
+}
+
+/**
+ * Net sales + other income and collections side by side, with the difference named. They measure
+ * different things (earned vs. received), so a gap is expected; it is shown, never left to the reader.
+ */
+function TotalsBridge({ data }: { data: OwnerDashboard }) {
+  const earned = data.netSales.current + data.otherIncome.current;
+  const gap = data.collections.current - earned;
+  const matches = Math.abs(gap) < 0.005;
+  return (
+    <div className="rounded-2xl border border-border bg-muted/30 px-5 py-3 sm:px-6 text-xs text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span className="font-semibold text-foreground">How the totals connect:</span>
+      <span>
+        net sales {peso(data.netSales.current)} + other income {peso(data.otherIncome.current)} ={" "}
+        <span className="font-semibold text-foreground tabular-nums">{peso(earned)}</span> earned
+      </span>
+      <span aria-hidden>·</span>
+      <span>
+        collections <span className="font-semibold text-foreground tabular-nums">{peso(data.collections.current)}</span> received
+      </span>
+      <span aria-hidden>·</span>
+      <span>
+        {matches ? "they match" : (
+          <>
+            timing difference{" "}
+            <span className="font-semibold text-foreground tabular-nums">{gap < 0 ? `−${peso(-gap)}` : `+${peso(gap)}`}</span>
+          </>
+        )}
+      </span>
+      <InfoTip label="the timing difference">
+        <span className="font-semibold text-foreground">Earned</span> counts a sale on the day it is completed, and a forfeited
+        deposit on the day the order is cancelled. <span className="font-semibold text-foreground">Received</span> counts money on
+        the day it comes in or goes back out. They differ when money and completion fall in different periods: a downpayment
+        or payment received for an order not completed yet, a sale completed now that was paid earlier, or a deposit received
+        before it was forfeited. Refunds, discounts and kept change fall on the same dates in both, so they never cause a
+        difference.
+      </InfoTip>
     </div>
   );
 }
@@ -721,69 +735,100 @@ export default function OwnerDashboard() {
         <div className={cn("flex flex-col gap-6 transition-opacity", isLoading && "opacity-60")}>
           {/* Headline numbers */}
           <div className={KPI_GRID}>
-            <PrimaryKpiCard
+            <KpiCard
+              size="primary"
               label="Net sales"
-              basis="Same as the Sales Report"
-              value={data.netSales.current}
-              kpi={data.netSales}
-              compareTo={compareLabel}
-              hint="Gross sales less discounts and approved returns"
-              note={`${peso(data.grossSales)} gross − ${peso(data.discounts)} discounts − ${peso(data.returns)} returns`}
+              value={peso(data.netSales.current)}
+              tone={data.netSales.current < 0 ? "negative" : undefined}
+              definition={`${peso(data.grossSales)} gross − ${peso(data.discounts)} discounts − ${peso(data.returns)} returns`}
+              comparison={<Change kpi={data.netSales} compareTo={compareLabel} />}
               info={
                 <>
                   <span className="font-semibold text-foreground">Net sales</span> is the{" "}
                   <Link href="/manager/reports" className="font-semibold text-primary underline-offset-2 hover:underline">Sales Report</Link>&apos;s
-                  figure: gross sales of orders completed in the period, less Senior/PWD discounts, less refunds approved in the period.{" "}
-                  <span className="font-semibold text-foreground">Collections</span> is money received: payments on the day they are received,
-                  including downpayments and change customers let the store keep, minus refunds on the day they are approved.{" "}
-                  <span className="font-semibold text-foreground">Refunds pending</span> are requests still waiting for a manager; they are
-                  not deducted until approved. The two totals differ when downpayments or paid orders are not yet completed, or a refund
-                  approved now is for a sale from an earlier period.
+                  figure: gross sales of orders completed in the period, less Senior/PWD discounts, less refunds approved in the period.
+                  Refunds still waiting for a manager are not deducted until approved.
                 </>
               }
             />
-            <PrimaryKpiCard
+            <KpiCard
+              size="primary"
               label="Collections"
-              basis="Money received"
-              value={data.collections.current}
-              kpi={data.collections}
-              compareTo={compareLabel}
-              hint="Payments received from customers and change they let the store keep, minus approved refunds"
-              note={data.collections.current < 0 ? "Refunds approved were more than the payments received" : undefined}
+              value={peso(data.collections.current)}
+              tone={data.collections.current < 0 ? "negative" : undefined}
+              definition={collectionsFormula(data.collectionsBreakdown)}
+              comparison={<Change kpi={data.collections} compareTo={compareLabel} />}
+              info={
+                <>
+                  <span className="font-semibold text-foreground">Collections</span> is money received: payments on the day they are
+                  received (including downpayments), plus change customers let the store keep, minus refunds on the day they are
+                  approved. It can be negative when refunds approved were more than the payments received.
+                </>
+              }
             />
-            <div className="md:col-span-2 xl:col-span-1 min-w-0 flex flex-col">
-              <RefundsPendingCard owed={data.refundsPending} />
-            </div>
+            <KpiCard
+              size="primary"
+              label="Refunds pending"
+              className={cn(
+                "md:col-span-2 xl:col-span-1",
+                data.refundsPending.count > 0 && "border-amber-300 bg-amber-50/60 dark:border-amber-700 dark:bg-amber-950/20"
+              )}
+              value={peso(data.refundsPending.amount)}
+              definition={
+                data.refundsPending.count === 0
+                  ? "No refund requests waiting"
+                  : `${count(data.refundsPending.count)} ${data.refundsPending.count === 1 ? "request" : "requests"} waiting for a manager's decision`
+              }
+              comparison={<p className="text-xs text-muted-foreground m-0">Not deducted from net sales until approved</p>}
+              info="Refunds customers have asked for that a manager hasn't approved or rejected yet, as of the end of the period (or now). They are deducted from net sales only once approved."
+            />
           </div>
-          <SecondaryStats
-            compareTo={compareLabel}
-            items={[
-              { label: "Transactions", value: count(data.transactions.current), kpi: data.transactions, hint: "Sales completed in the period" },
-              { label: "Average sale value", value: peso(data.averageSaleValue.current), kpi: data.averageSaleValue, hint: "Gross sales less discounts, per transaction" },
-              { label: "Units sold", value: count(data.unitsSold.current), kpi: data.unitsSold, hint: "Units in sales completed in the period" },
-            ]}
-          />
-          <SecondaryStats
-            compareTo={compareLabel}
-            grid="grid grid-cols-1 md:grid-cols-2 gap-4"
-            items={[
-              {
-                label: "Other income",
-                value: peso(data.otherIncome.current),
-                kpi: data.otherIncome,
-                hint: "Downpayments kept on cancelled orders, and change customers let the store keep. Not part of net sales.",
-                note: `Forfeited deposits ${peso(data.forfeitedDeposits)} · kept change ${peso(data.keptChange)} · not part of net sales`,
-              },
-              {
-                label: "Stock losses (at selling price)",
-                value: peso(data.stockLosses.current),
-                kpi: data.stockLosses,
-                hint: "Stock written off, refunded as unsellable or damaged on delivery. Shown for information; never deducted from net sales.",
-                note: `${count(data.unitsLost)} ${data.unitsLost === 1 ? "unit" : "units"} · not deducted from net sales`,
-                goodWhen: "down",
-              },
-            ]}
-          />
+          <TotalsBridge data={data} />
+          <div className={KPI_GRID}>
+            <KpiCard
+              label="Transactions"
+              value={count(data.transactions.current)}
+              definition="Sales completed in the period"
+              comparison={<Change kpi={data.transactions} compareTo={compareLabel} kind="count" />}
+              info="Each completed sale counts once, on the day it was completed. Cancelled and voided orders are not counted."
+            />
+            <KpiCard
+              label="Average sale value"
+              value={peso(data.averageSaleValue.current)}
+              definition={
+                data.transactions.current > 0
+                  ? `(${peso(data.grossSales)} gross − ${peso(data.discounts)} discounts) ÷ ${count(data.transactions.current)} transactions`
+                  : "Gross sales less discounts ÷ transactions"
+              }
+              comparison={<Change kpi={data.averageSaleValue} compareTo={compareLabel} />}
+              info="What a customer spends per sale: gross sales less discounts, divided by transactions, as in the Sales Report. Returns are left out because a return is counted when it is refunded, often in a later period, not as part of the sale."
+            />
+            <KpiCard
+              label="Units sold"
+              className="md:col-span-2 xl:col-span-1"
+              value={count(data.unitsSold.current)}
+              definition="Units in sales completed in the period"
+              comparison={<Change kpi={data.unitsSold} compareTo={compareLabel} kind="count" />}
+              info="Units of every product in the completed sales counted under Transactions. Returned units are not taken off."
+            />
+          </div>
+          <div className={KPI_GRID}>
+            <KpiCard
+              label="Other income"
+              className="xl:col-span-2"
+              value={peso(data.otherIncome.current)}
+              definition={`${peso(data.forfeitedDeposits)} forfeited deposits + ${peso(data.keptChange)} kept change`}
+              comparison={<Change kpi={data.otherIncome} compareTo={compareLabel} goodWhen="neutral" />}
+              info="Money earned that is not a sale, so it is not part of net sales: downpayments kept when a client cancelled an institutional order (non-refundable), and change customers let the store keep at the counter."
+            />
+            <KpiCard
+              label="Stock losses (at selling price)"
+              value={peso(data.stockLosses.current)}
+              definition={`${count(data.unitsLost)} ${data.unitsLost === 1 ? "unit" : "units"} · not deducted from net sales`}
+              comparison={<Change kpi={data.stockLosses} compareTo={compareLabel} goodWhen="down" kind="money" />}
+              info="Stock written off, refunded as unsellable, or damaged on delivery, valued at its selling price. Shown for information; never deducted from net sales."
+            />
+          </div>
 
           {/* Trend */}
           <Panel

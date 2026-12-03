@@ -974,14 +974,17 @@ function DashboardPanelSkeleton({ title, className, children }: { title: string;
   );
 }
 
-/** A supporting figure card: label, value, an optional note and the comparison line. */
-function DashboardStatSkeleton({ label, note, className }: { label: string; note?: boolean; className?: string }) {
+/**
+ * A figure card with the live anatomy: label, value, definition line, comparison line.
+ * `primary` is the headline size.
+ */
+function DashboardStatSkeleton({ label, primary, className }: { label: string; primary?: boolean; className?: string }) {
   return (
-    <div className={cn("rounded-2xl border border-border bg-card px-5 py-4 sm:px-6 flex flex-col gap-2 min-w-0", className)}>
-      <p className={DASHBOARD_SMALL_LABEL}>{label}</p>
-      <Bone className="h-6 w-24 rounded-md" />
-      {note && <Bone className="h-3 w-44 rounded-md" />}
-      <Bone className="h-3 w-36 rounded-md" />
+    <div className={cn("rounded-2xl border border-border bg-card flex flex-col gap-2 min-w-0", primary ? "p-5 sm:p-6" : "px-5 py-4 sm:px-6", className)}>
+      <p className={primary ? DASHBOARD_LABEL : DASHBOARD_SMALL_LABEL}>{label}</p>
+      <Bone className={primary ? "h-10 w-48 rounded-lg" : "h-6 w-24 rounded-md"} />
+      <Bone className="h-3 w-60 max-w-full rounded-md" />
+      <Bone className="h-3 w-40 rounded-md" />
     </div>
   );
 }
@@ -995,28 +998,15 @@ export function OwnerDashboardBodySkeleton() {
   return (
     <div aria-hidden className="flex flex-col gap-6">
       <div className={DASHBOARD_KPI_GRID}>
-        {[
-          { label: "Net sales", basis: "Same as the Sales Report", note: true },
-          { label: "Collections", basis: "Money received" },
-        ].map((card) => (
-          <div key={card.label} className="rounded-2xl border border-border bg-card p-5 sm:p-6 flex flex-col gap-2 min-w-0">
-            <div className="flex items-center justify-between gap-3">
-              <p className={DASHBOARD_LABEL}>{card.label}</p>
-              <p className="text-[11px] text-muted-foreground m-0 truncate">{card.basis}</p>
-            </div>
-            <Bone className="h-10 w-48 rounded-lg" />
-            {card.note && <Bone className="h-3 w-60 max-w-full rounded-md" />}
-            <Bone className="h-3 w-40 rounded-md" />
-          </div>
-        ))}
-        <div className="md:col-span-2 xl:col-span-1 rounded-2xl border border-border bg-card p-5 sm:p-6 flex flex-col gap-2 min-w-0">
-          <div className="flex items-baseline justify-between gap-3">
-            <p className={DASHBOARD_LABEL}>Refunds pending</p>
-            <p className="text-[11px] text-muted-foreground m-0 truncate">Not yet deducted</p>
-          </div>
-          <Bone className="h-8 w-32 rounded-lg" />
-          <Bone className="h-3 w-48 rounded-md" />
-        </div>
+        <DashboardStatSkeleton primary label="Net sales" />
+        <DashboardStatSkeleton primary label="Collections" />
+        <DashboardStatSkeleton primary label="Refunds pending" className="md:col-span-2 xl:col-span-1" />
+      </div>
+
+      <div className="rounded-2xl border border-border bg-muted/30 px-5 py-3 sm:px-6 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <p className="text-xs font-semibold text-foreground m-0">How the totals connect:</p>
+        <Bone className="h-3 w-72 max-w-full rounded-md" />
+        <Bone className="h-3 w-40 rounded-md" />
       </div>
 
       <div className={DASHBOARD_KPI_GRID}>
@@ -1025,9 +1015,9 @@ export function OwnerDashboardBodySkeleton() {
         <DashboardStatSkeleton label="Units sold" className="md:col-span-2 xl:col-span-1" />
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <DashboardStatSkeleton label="Other income" note />
-        <DashboardStatSkeleton label="Stock losses (at selling price)" note />
+      <div className={DASHBOARD_KPI_GRID}>
+        <DashboardStatSkeleton label="Other income" className="xl:col-span-2" />
+        <DashboardStatSkeleton label="Stock losses (at selling price)" />
       </div>
 
       <DashboardPanelSkeleton title="Collections over time">
