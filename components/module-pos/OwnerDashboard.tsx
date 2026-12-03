@@ -213,8 +213,9 @@ function InfoTip({ label, children }: { label: string; children: ReactNode }) {
         <TooltipTrigger asChild>
           <button
             type="button"
-            aria-label={`About ${label}`}
-            className="inline-flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label={`What is ${label.toLowerCase()}?`}
+            // A 16px icon with a 44px hit area around it, so it is easy to tap without moving the layout.
+            className="relative inline-flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring after:absolute after:-inset-3.5 after:content-['']"
           >
             <Info className="h-3.5 w-3.5" aria-hidden />
           </button>
@@ -325,7 +326,7 @@ function TotalsBridge({ data }: { data: OwnerDashboard }) {
 /** On/off switch for showing the previous period on the chart. */
 function PreviousToggle({ checked, onChange }: { checked: boolean; onChange: (next: boolean) => void }) {
   return (
-    <label className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground cursor-pointer select-none shrink-0">
+    <label className="inline-flex min-h-11 items-center gap-2 px-1 text-xs font-medium text-muted-foreground cursor-pointer select-none shrink-0">
       Show previous period
       <button
         type="button"
@@ -686,6 +687,12 @@ export default function OwnerDashboard() {
     preset === "custom" && data
       ? formatRange(data.dateFrom, data.dateTo)
       : DASHBOARD_PERIOD_OPTIONS.find((p) => p.value === preset)!.label;
+  // One line of what the period holds so far, under the greeting: "Dec 1 – Dec 4 so far: 11 transactions, ₱3,138.00 net sales".
+  const summary = data
+    ? `${data.isInProgress && data.dateTo > today ? `${formatRange(data.dateFrom, today)} so far` : periodLabel}: ${count(data.transactions.current)} ${
+        data.transactions.current === 1 ? "transaction" : "transactions"
+      }, ${peso(data.netSales.current)} net sales`
+    : null;
   // For a single day the comparison is the day before, so say so.
   const compareLabel =
     compareTo && data && data.dateFrom === data.dateTo
@@ -712,7 +719,9 @@ export default function OwnerDashboard() {
   if (!isOwner) return null;
 
   return (
-    <div className="flex flex-col gap-6 min-w-0">
+    // Secondary text is a shade darker here than the app default (#737373, 4.7:1), so the dashboard's
+    // small labels stay well above 4.5:1 on white and on the tinted strip (#5e5e5e, about 6.4:1).
+    <div className="flex flex-col gap-6 min-w-0 [--muted-foreground:oklch(0.48_0_0)] dark:[--muted-foreground:oklch(0.708_0_0)]">
       {/* Greeting + controls */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div className="min-w-0">
@@ -721,7 +730,7 @@ export default function OwnerDashboard() {
           </h1>
           <p className="text-sm text-muted-foreground mt-1 m-0">
             {new Date().toLocaleDateString("en-PH", { weekday: "long", month: "long", day: "numeric", year: "numeric" })}
-            {" · "}Here&apos;s how the business is doing.
+            {data && summary && <>{" · "}{summary}</>}
           </p>
         </div>
         <div className="flex flex-col sm:flex-row sm:items-center gap-3">
@@ -735,7 +744,7 @@ export default function OwnerDashboard() {
                 value={dateFrom}
                 onChange={(e) => chooseDate("from", e.target.value)}
                 onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}
-                className="w-full sm:w-[150px] cursor-pointer"
+                className="h-11 w-full sm:w-[150px] cursor-pointer"
               />
               <span className="text-muted-foreground text-sm">to</span>
               <Input
@@ -745,7 +754,7 @@ export default function OwnerDashboard() {
                 value={dateTo}
                 onChange={(e) => chooseDate("to", e.target.value)}
                 onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}
-                className="w-full sm:w-[150px] cursor-pointer"
+                className="h-11 w-full sm:w-[150px] cursor-pointer"
               />
             </div>
           )}
@@ -767,8 +776,8 @@ export default function OwnerDashboard() {
             type="button"
             onClick={refresh}
             disabled={isLoading}
-            className="inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-60"
-            aria-label="Refresh"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-60"
+            aria-label="Refresh the dashboard"
           >
             <RefreshCw className={cn("h-4 w-4", isLoading && "animate-spin")} />
             <span className="sm:hidden">Refresh</span>
