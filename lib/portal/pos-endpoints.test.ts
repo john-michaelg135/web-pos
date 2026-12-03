@@ -27,6 +27,9 @@ describe("POS proxy allowlist", () => {
     expect(isAllowedPosEndpoint("POST", "user-pin")).toBe(true);
     // The PIN is never readable with the session alone (ticket #15).
     expect(isAllowedPosEndpoint("GET", "user-pin")).toBe(false);
+    // Ticket #29: the status says only whether a PIN exists.
+    expect(isAllowedPosEndpoint("GET", "user-pin/status")).toBe(true);
+    expect(isAllowedPosEndpoint("POST", "user-pin/status")).toBe(false);
     expect(isAllowedPosEndpoint("PUT", "order-management/orders/7/approve-refund")).toBe(true);
     expect(isAllowedPosEndpoint("POST", "order-management/orders/7/proof-uploads/refund/confirm")).toBe(true);
   });
