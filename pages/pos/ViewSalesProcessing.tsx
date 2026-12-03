@@ -463,9 +463,6 @@ export default function ViewSalesProcessing() {
           <span>Senior/PWD discount{pwdDiscountedItem ? ` · 1 × ${pwdDiscountedItem.name}` : ""}</span>
           <span>- {peso2(seniorQuote.discount)}</span>
         </div>
-        <p className={note}>
-          {seniorQuote.rule.summary}. Left this {seniorQuote.rule.per} after this sale: {peso2(seniorQuote.allowanceRemainingAfter)}.
-        </p>
         {seniorQuote.reductionMessage && (
           <p role="status" className={cn(note, "text-amber-700 dark:text-amber-400")}>{seniorQuote.reductionMessage}</p>
         )}

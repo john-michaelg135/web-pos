@@ -2,14 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { cn } from "@/lib/utils";
+import { PlacePicker } from "./PlacePicker";
 
 interface LocationSelectsProps {
   province: string;
@@ -103,7 +96,8 @@ export function LocationSelects({
         <Label>
           Province <span className="text-destructive">*</span>
         </Label>
-        <Select
+        <PlacePicker
+          places={provinces} invalid={!!errors.province} placeholder="Select Province"
           value={selectedProvCode}
           onValueChange={(val) => {
             setSelectedProvCode(val);
@@ -113,18 +107,7 @@ export function LocationSelects({
             setCity("");
             setBarangay("");
           }}
-        >
-          <SelectTrigger className={cn("w-full bg-background rounded-xl h-10 border-border text-sm font-semibold", errors.province && "border-destructive")}>
-            <SelectValue placeholder="Select Province" />
-          </SelectTrigger>
-          <SelectContent className="max-h-60 z-[100005]">
-            {provinces.map((p) => (
-              <SelectItem key={p.code} value={p.code} className="cursor-pointer">
-                {p.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        />
         {errors.province && <p className="text-xs text-destructive mt-1">{errors.province}</p>}
       </div>
 
@@ -132,7 +115,8 @@ export function LocationSelects({
         <Label>
           City / Municipality <span className="text-destructive">*</span>
         </Label>
-        <Select
+        <PlacePicker
+          places={cities} invalid={!!errors.city} placeholder={!selectedProvCode ? "Select Province first" : "Select City"}
           value={selectedCityCode}
           onValueChange={(val) => {
             setSelectedCityCode(val);
@@ -141,18 +125,7 @@ export function LocationSelects({
             setBarangay("");
           }}
           disabled={!selectedProvCode || cities.length === 0}
-        >
-          <SelectTrigger className={cn("w-full bg-background rounded-xl h-10 border-border text-sm font-semibold", errors.city && "border-destructive")}>
-            <SelectValue placeholder={!selectedProvCode ? "Select Province first" : "Select City"} />
-          </SelectTrigger>
-          <SelectContent className="max-h-60 z-[100005]">
-            {cities.map((c) => (
-              <SelectItem key={c.code} value={c.code} className="cursor-pointer">
-                {c.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        />
         {errors.city && <p className="text-xs text-destructive mt-1">{errors.city}</p>}
       </div>
 
@@ -160,25 +133,15 @@ export function LocationSelects({
         <Label>
           Barangay <span className="text-destructive">*</span>
         </Label>
-        <Select
+        <PlacePicker
+          places={barangays} invalid={!!errors.barangay} placeholder={!selectedCityCode ? "Select City first" : "Select Barangay"}
           value={barangays.find((b) => b.name === barangay)?.code || ""}
           onValueChange={(val) => {
             const bName = barangays.find((b) => b.code === val)?.name || "";
             setBarangay(bName);
           }}
           disabled={!selectedCityCode || barangays.length === 0}
-        >
-          <SelectTrigger className={cn("w-full bg-background rounded-xl h-10 border-border text-sm font-semibold", errors.barangay && "border-destructive")}>
-            <SelectValue placeholder={!selectedCityCode ? "Select City first" : "Select Barangay"} />
-          </SelectTrigger>
-          <SelectContent className="max-h-60 z-[100005]">
-            {barangays.map((b) => (
-              <SelectItem key={b.code} value={b.code} className="cursor-pointer">
-                {b.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        />
         {errors.barangay && <p className="text-xs text-destructive mt-1">{errors.barangay}</p>}
       </div>
     </>

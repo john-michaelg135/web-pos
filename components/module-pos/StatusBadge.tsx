@@ -11,6 +11,6 @@ const tones = {
 
 export type StatusTone = keyof typeof tones;
 
-export function StatusBadge({ tone, children }: { tone: StatusTone; children: ReactNode }) {
-  return <span className={`inline-flex min-h-[26px] shrink-0 items-center whitespace-nowrap rounded-full px-3 text-[11px] font-bold ${tones[tone]}`}>{children}</span>;
+export function StatusBadge({ tone, children, className }: { tone: StatusTone; children: ReactNode; className?: string }) {
+  return <span className={`inline-flex min-h-[26px] shrink-0 items-center whitespace-nowrap rounded-full px-3 text-[11px] font-bold ${className ?? tones[tone]}`}>{children}</span>;
 }

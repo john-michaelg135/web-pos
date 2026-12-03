@@ -802,10 +802,10 @@ export function ReportSkeleton({ showBranches = true, daily = true }: { showBran
           <div key={label} className="rounded-xl border border-border bg-muted/30 p-4">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground m-0">{label}</p>
             <Bone className="h-8 w-32 rounded-lg mt-2 mb-2" />
-            <p className="text-xs text-muted-foreground m-0 flex items-center gap-1.5">
+            <div className="text-xs text-muted-foreground m-0 flex items-center gap-1.5">
               <Bone className="h-3 w-12 rounded-md" />
               <span>vs previous period</span>
-            </p>
+            </div>
           </div>
         ))}
       </div>

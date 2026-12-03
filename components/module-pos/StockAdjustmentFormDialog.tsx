@@ -153,6 +153,24 @@ export default function StockAdjustmentFormDialog({
   // The signer's role, labels and messages follow the reason as it is now.
   const signerRole = signerRoleFor(lossReason);
   const signerLabel = signerRoleLabel(signerRole);
+  const verifierLocation = isOpen && mode === "loss" && signerRole === "VerifiedBy" ? stock?.locationId : undefined;
+  const [employees, setEmployees] = useState<{ locationId: number; names: string[] } | null>(null);
+  useEffect(() => {
+    if (verifierLocation == null) return;
+    const controller = new AbortController();
+    async function loadEmployees(locationId: number) {
+      const response = await fetch("/api/pos-users", { signal: controller.signal });
+      if (!response.ok) return;
+      const { users } = await response.json() as {
+        users: { fullName: string; locations: { locationId: number }[] }[];
+      };
+      const names = users.filter(user => user.locations.some(branch => branch.locationId === locationId))
+        .map(user => user.fullName.trim()).filter(Boolean);
+      if (!controller.signal.aborted) setEmployees({ locationId, names: [...new Set(names)].sort() });
+    }
+    void loadEmployees(verifierLocation).catch(() => {});
+    return () => controller.abort();
+  }, [verifierLocation]);
   const signatureLabel = signerRole === "VerifiedBy" ? "Signature of the verifier" : "Signature of the person responsible";
   const localSignerErrors = stockLossSignerErrors(lossReason, signerName, signature);
   const signerNameError = serverErrors.signerName ?? (signerChecked ? localSignerErrors.signerName : undefined);
@@ -317,7 +335,7 @@ export default function StockAdjustmentFormDialog({
           </div>
 
           <div className="grid grid-cols-1 items-start gap-y-6 xl:grid-cols-3 xl:gap-x-3">
-          <section className="min-w-0 rounded-2xl border border-border bg-card p-5 sm:p-6 xl:col-span-2">
+          <section className={`min-w-0 rounded-2xl border border-border bg-card p-5 sm:p-6 xl:col-span-2 ${mode === "loss" ? "xl:flex xl:flex-col xl:self-stretch" : ""}`}>
             <div className="mb-5 flex items-start justify-between gap-3">
               <div>
                 <p className="m-0 text-xs font-bold uppercase tracking-wider text-primary">Activity ledger</p>
@@ -352,7 +370,7 @@ export default function StockAdjustmentFormDialog({
               {movementView === "today" ? "No stock changes recorded today." : "No movement history recorded yet."}
               </p>
             ) : (
-              <div className="max-h-[520px] w-full overflow-y-auto pr-2 [scrollbar-gutter:stable]">
+              <div className={`max-h-[520px] w-full overflow-y-auto pr-2 [scrollbar-gutter:stable] ${mode === "loss" ? "xl:min-h-0 xl:max-h-none xl:flex-1 xl:[contain:size]" : ""}`}>
                 <div className="w-full overflow-hidden rounded-xl border border-border bg-card">
               {Object.entries(groupedMovements).map(([date, dateMovements]) => (
                 <div key={date}>
@@ -493,6 +511,7 @@ export default function StockAdjustmentFormDialog({
                   <Label htmlFor="loss-signer-name">{signerLabel} <span className="text-destructive">*</span></Label>
                   <Input
                     id="loss-signer-name"
+                    list={signerRole === "VerifiedBy" ? "loss-branch-employees" : undefined}
                     value={signerName}
                     onChange={(e) => { setSignerName(e.target.value); setConfirmingLoss(false); setServerErrors((x) => ({ ...x, signerName: undefined })); }}
                     placeholder="Full name"
@@ -502,6 +521,9 @@ export default function StockAdjustmentFormDialog({
                     aria-describedby={signerNameError ? "loss-signer-name-error" : undefined}
                     className={`mt-1.5 h-11 ${signerNameError ? "border-destructive focus-visible:ring-destructive" : ""}`}
                   />
+                  {signerRole === "VerifiedBy" && <datalist id="loss-branch-employees">
+                    {employees && employees.locationId === verifierLocation && employees.names.map(name => <option key={name} value={name} />)}
+                  </datalist>}
                   {signerNameError && <p id="loss-signer-name-error" role="alert" className="m-0 mt-1 text-xs text-destructive">{signerNameError}</p>}
                 </div>
                 <div className="mt-3">

@@ -30,7 +30,7 @@ import { StockLossDetailDialog } from "@/components/module-pos/StockLossDetailDi
 import { isManager as isManagerRole } from "@/lib/portal/roles";
 import { DeleteConfirmDialog } from "@/components/module-pos/DeleteConfirmDialog";
 import { SearchInput } from "@/components/module-pos/SearchInput";
-import { CustomSelect } from "@/components/module-pos/CustomSelect";
+import { PlacePicker } from "@/components/module-pos/PlacePicker";
 import { useMediaQuery } from "@/components/module-pos/useMediaQuery";
 import { StockLevel, StockMovement } from "@/components/module-pos/types";
 
@@ -532,14 +532,14 @@ export function ViewStockManagement() {
             <div className="flex flex-wrap items-center gap-4 max-md:w-full">
               <div className="flex items-center gap-2 max-md:w-full">
                 <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider max-md:sr-only">Location:</span>
-                <CustomSelect
+                <PlacePicker placeholder="Select location"
                   value={selectedLocation}
-                  onChange={(val) => { if (canSwitchLocation) setSelectedLocation(val); }}
+                  onValueChange={(val) => { if (canSwitchLocation) setSelectedLocation(val); }}
                   disabled={!canSwitchLocation}
                   className="w-full md:w-48"
-                  options={[
-                    ...(canSwitchLocation ? [{ value: "All", label: "All Locations" }] : []),
-                    ...locations.map((loc) => ({ value: loc.locationName, label: loc.locationName })),
+                  places={[
+                    ...(canSwitchLocation ? [{ code: "All", name: "All Locations" }] : []),
+                    ...locations.map((loc) => ({ code: loc.locationName, name: loc.locationName })),
                   ]}
                 />
               </div>

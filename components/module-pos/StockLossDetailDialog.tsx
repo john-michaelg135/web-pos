@@ -80,7 +80,7 @@ export function StockLossDetailDialog({ loss, onClose, load = loadStockLoss }: S
 
   return (
     <Dialog open={lossId !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent aria-describedby={undefined} className="flex max-h-[90dvh] w-[calc(100vw-2rem)] max-w-[36rem] flex-col gap-0 overflow-hidden p-0">
+      <DialogContent aria-describedby={undefined} className="flex max-h-[90dvh] w-[calc(100vw-2rem)] max-w-[52rem] flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="shrink-0 border-b border-border px-5 py-4 text-left sm:px-6">
           <DialogTitle>Stock loss #{lossId}</DialogTitle>
         </DialogHeader>
@@ -109,8 +109,8 @@ function LossDetails({ detail, signatureFailed, onSignatureError }: {
   const signer = detail.signerName?.trim() || null;
 
   return (
-    <div className="space-y-5">
-      <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 break-words text-sm">
+    <div className="grid items-start gap-5 sm:grid-cols-2">
+      <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 break-words rounded-xl border border-border p-4 text-sm">
         <Row label="Loss ID">#{detail.lossId}</Row>
         <Row label="Recorded">{when(detail.recordedAt)}</Row>
         <Row label="Recorded by">{detail.recordedByName || "—"}</Row>
@@ -136,7 +136,7 @@ function LossDetails({ detail, signatureFailed, onSignatureError }: {
             <img
               src={signatureSrc(detail.lossId)}
               alt={signer ? `Signature of ${signer}` : "Signature"}
-              className="block h-auto max-h-40 w-full rounded-lg border border-border bg-white object-contain"
+              className="block h-40 w-full rounded-lg border border-border bg-white object-contain"
               onError={onSignatureError}
             />
           ) : (

@@ -5,6 +5,8 @@ import { createPortal } from "react-dom";
 import { apiClient } from "@/components/module-pos/api";
 import { ProductResponseDto } from "@/components/module-pos/api/api";
 import { toast } from "@/lib/toast";
+import { PlacePicker } from "./PlacePicker";
+import { StatusBadge } from "./StatusBadge";
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
 import { SearchInput } from "@/components/module-pos/SearchInput";
 import { useMyLocations } from "@/lib/useMyLocations";
@@ -252,17 +254,11 @@ export function StockReceivingForm({ onSuccess, onReceived, initialSearch }: Sto
                 <label className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                   Location <span className="text-red-500">*</span>
                 </label>
-                <CustomSelect
+                <PlacePicker
                   value={manualLocationId}
-                  onChange={(val) => setManualLocationId(val)}
-                  className="w-full text-sm"
-                  options={[
-                    { value: "", label: "Select a location..." },
-                    ...receivableLocations.map((loc) => ({
-                      value: String(loc.locationId),
-                      label: loc.locationName
-                    }))
-                  ]}
+                  onValueChange={setManualLocationId}
+                  placeholder="Select a location..."
+                  places={receivableLocations.map(loc => ({ code: String(loc.locationId), name: loc.locationName }))}
                 />
               </div>
 
@@ -443,9 +439,9 @@ export function StockReceivingForm({ onSuccess, onReceived, initialSearch }: Sto
                         </span>
                       </td>
                       <td className="px-6 py-4">
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-900/30 whitespace-nowrap">
+                        <StatusBadge tone="amber" className="bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-900/30 whitespace-nowrap">
                           {t.status.toUpperCase()}
-                        </span>
+                        </StatusBadge>
                       </td>
                       <td className="px-6 py-4">
                         <div className="flex justify-center">

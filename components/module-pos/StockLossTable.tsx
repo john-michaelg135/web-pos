@@ -1,9 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Eye, PackageX, RefreshCw } from "lucide-react";
+import { PackageX, RefreshCw } from "lucide-react";
 
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
+import { SkeletonRows } from "@/components/shared/PageSkeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -90,7 +92,7 @@ export function StockLossTable({ losses, isLoading, onRefresh, showBranch, onVie
         ].map((card) => (
           <div key={card.label} className="rounded-xl border border-border bg-card p-4">
             <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{card.label}</div>
-            <div className={cn("mt-1 text-2xl font-bold tabular-nums text-foreground", card.tone)}>{card.value}</div>
+            <div className={cn("mt-1 text-2xl font-bold tabular-nums text-foreground", card.tone)}>{isLoading ? <Skeleton className="h-8 w-24" /> : card.value}</div>
           </div>
         ))}
       </div>
@@ -120,12 +122,12 @@ export function StockLossTable({ losses, isLoading, onRefresh, showBranch, onVie
                 <th className="px-5 py-3.5 text-left">Units</th>
                 <th className="px-5 py-3.5 text-left">Value lost</th>
                 <th className="px-5 py-3.5">Recorded by</th>
-                <th className="px-5 py-3.5 text-right">Actions</th>
+                <th className="px-5 py-3.5 text-left">Actions</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody aria-busy={isLoading}>
               {isLoading ? (
-                <tr><td colSpan={columns} className="px-5 py-10 text-center text-muted-foreground">Loading stock losses…</td></tr>
+                <SkeletonRows columns={["stack", "stack", ...(showBranch ? ["text" as const] : []), "badge", "num", "stack", "text", "button"]} />
               ) : visible.length === 0 ? (
                 <tr>
                   <td colSpan={columns} className="px-5 py-12 text-center text-muted-foreground">
@@ -157,16 +159,15 @@ export function StockLossTable({ losses, isLoading, onRefresh, showBranch, onVie
                       {l.unitPrice != null && <div className="text-xs text-muted-foreground">{peso(l.unitPrice)} each</div>}
                     </td>
                     <td className="px-5 py-3.5 align-top text-muted-foreground">{l.recordedByName || "—"}</td>
-                    <td className="px-5 py-3.5 text-right align-top">
+                    <td className="px-5 py-3.5 text-left align-top">
                       <Button
                         variant="outline"
                         size="sm"
-                        className="gap-1.5 rounded-lg"
+                        className="rounded-lg"
                         onClick={() => onView?.(l)}
                         disabled={!onView}
                         aria-label={`View loss #${l.lossId}`}
                       >
-                        <Eye className="h-3.5 w-3.5" aria-hidden />
                         View
                       </Button>
                     </td>
