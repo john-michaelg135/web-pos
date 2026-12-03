@@ -312,7 +312,7 @@ function PendingRefundsTable({ payable }: { payable: PendingRefunds }) {
               <th className={TH}>Requested</th>
               <th className={cn(TH, "!text-right")}>Days open</th>
               <th className={TH}>Reason</th>
-              <th className={cn(TH, "!text-right")}>Amount owed</th>
+              <th className={cn(TH, "!text-right")}>Amount</th>
             </tr>
           </thead>
           <tbody>
@@ -667,7 +667,11 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
   if (isLoading) {
     return (
       <div role="status" aria-label="Loading sales report">
-        <ReportSkeleton />
+        <ReportSkeleton
+          showBranches={!locationId}
+          // Same rule as the API: periods up to 62 days trend by day.
+          daily={!!dateFrom && (dateTo ? new Date(dateTo) : new Date()).getTime() - new Date(dateFrom).getTime() <= 62 * 86_400_000}
+        />
       </div>
     );
   }
@@ -998,7 +1002,7 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
             <Section
               number={next()}
               title={data.trendGranularity === "day" ? "Daily sales" : "Monthly sales"}
-              subtitle="Sales by order date; returns by the date the refund was requested, less rejections added back"
+              subtitle="Sales by order date; returns by the date the refund was approved"
             >
               {data.trend.length === 0 ? (
                 <Empty>No sales in this period.</Empty>

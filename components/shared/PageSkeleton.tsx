@@ -648,15 +648,142 @@ function SalesSummarySkeleton() {
   );
 }
 
-export function ReportSkeleton() {
+/** A numbered report section, as the live report draws it. */
+function ReportSectionSkeleton({ number, title, subtitle, children }: {
+  number: number;
+  title: string;
+  subtitle: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="rounded-2xl border border-border bg-card p-5 sm:p-6 min-w-0">
+      <div className="mb-5">
+        <p className="text-base font-semibold text-foreground m-0">
+          <span className="text-primary mr-2 tabular-nums">{number}.</span>
+          {title}
+        </p>
+        <p className="text-xs text-muted-foreground mt-1 m-0">{subtitle}</p>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+const REPORT_TH = "px-5 py-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider whitespace-nowrap";
+const REPORT_TD = "px-5 py-3.5 text-sm align-middle";
+
+/** A report table: real headers, placeholder rows (first column text, the rest figures), and an optional total row. */
+function ReportTableSkeleton({ headers, rows, minWidth, total = true, firstWidth = 140 }: {
+  headers: string[];
+  rows: number;
+  minWidth: number;
+  total?: boolean;
+  firstWidth?: number;
+}) {
+  return (
+    <div className="overflow-hidden rounded-xl border border-border">
+      <div className="overflow-x-auto">
+        <table className="w-full text-left border-collapse" style={{ minWidth }}>
+          <thead>
+            <tr className="border-b border-border bg-muted/30">
+              {headers.map((h, i) => (
+                <th key={h} className={cn(REPORT_TH, i > 0 && "!text-right")}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {Array.from({ length: rows }, (_, r) => (
+              <tr key={r} className="border-b border-border last:border-b-0">
+                {headers.map((h, i) => (
+                  <td key={h} className={REPORT_TD}>
+                    <Bone
+                      className={cn("h-3.5 rounded-md", i > 0 && "ml-auto")}
+                      style={{ width: i === 0 ? firstWidth - (r % 3) * 20 : 64 + ((r + i) % 3) * 12 }}
+                    />
+                  </td>
+                ))}
+              </tr>
+            ))}
+            {total && (
+              <tr className="border-t-2 border-border bg-muted/30">
+                {headers.map((h, i) => (
+                  <td key={h} className={cn(REPORT_TD, "font-semibold text-foreground")}>
+                    {i === 0 ? "Total" : <Bone className="h-4 w-20 ml-auto rounded-md" />}
+                  </td>
+                ))}
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+/** Pending refund requests: the roll-forward lines, as the live section shows them. */
+function PendingRefundsSkeleton() {
+  const lines: { label: string; strong?: boolean; indent?: boolean }[] = [
+    { label: "Pending at the start of the period" },
+    { label: "Add: Refund requests filed", indent: true },
+    { label: "Less: Approved (recorded as sales returns)", indent: true },
+    { label: "Less: Rejected (sale stands)", indent: true },
+    { label: "Pending at the end of the period", strong: true },
+  ];
+  return (
+    <div className="overflow-hidden rounded-xl border border-border">
+      <table className="w-full text-left border-collapse">
+        <tbody>
+          {lines.map((l) => (
+            <tr key={l.label} className={l.strong ? "border-t-2 border-border bg-primary/5" : "border-b border-border last:border-b-0"}>
+              <td className={cn(REPORT_TD, l.indent && "pl-9", l.strong ? "font-bold text-foreground" : "font-medium text-muted-foreground")}>
+                {l.label}
+              </td>
+              <td className={REPORT_TD}>
+                <Bone className={cn("ml-auto rounded-md", l.strong ? "h-4 w-24" : "h-3.5 w-20")} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** A share pie with its legend, as in the channel and payment method sections. */
+function SharePieSkeleton({ slices }: { slices: number }) {
+  return (
+    <div className="flex flex-col sm:flex-row items-center gap-8">
+      <Bone className="size-40 shrink-0 rounded-full" />
+      <div className="w-full flex-1 space-y-3">
+        {Array.from({ length: slices }, (_, i) => (
+          <div key={i} className="flex items-center gap-3">
+            <Bone className="size-2.5 shrink-0 rounded-full" />
+            <Bone className="h-3.5 rounded-md" style={{ width: 110 - i * 14 }} />
+            <Bone className="ml-auto h-3.5 w-20 rounded-md" />
+            <Bone className="h-3.5 w-10 rounded-md" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The Sales Report while it loads: every section of the live report, in the same order,
+ * with the same numbering, headings and table columns. `showBranches` and `daily` match the
+ * live report: the branch section only shows for all branches, and periods over 62 days trend by month.
+ */
+export function ReportSkeleton({ showBranches = true, daily = true }: { showBranches?: boolean; daily?: boolean }) {
+  let n = 0;
+  const next = () => ++n;
   return (
     <div aria-hidden className="space-y-6">
       <div className="rounded-2xl border border-border bg-card overflow-hidden">
         <div className="h-1.5 bg-primary/30" />
-        <div className="p-6 flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+        <div className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-end justify-between gap-5">
           <div className="space-y-2">
             <Bone className="h-3 w-28 rounded-md" />
-            <Bone className="h-6 w-40 rounded-lg" />
+            <p className="text-xl font-bold tracking-tight text-foreground m-0">Sales Report</p>
             <Bone className="h-4 w-56 rounded-md" />
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-3">
@@ -675,28 +802,92 @@ export function ReportSkeleton() {
           <div key={label} className="rounded-xl border border-border bg-muted/30 p-4">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground m-0">{label}</p>
             <Bone className="h-8 w-32 rounded-lg mt-2 mb-2" />
-            <Bone className="h-3 w-40 rounded-md" />
+            <p className="text-xs text-muted-foreground m-0 flex items-center gap-1.5">
+              <Bone className="h-3 w-12 rounded-md" />
+              <span>vs previous period</span>
+            </p>
           </div>
         ))}
       </div>
 
-      <div className="rounded-2xl border border-border bg-card p-6 space-y-5">
-        <p className="text-base font-semibold text-foreground m-0">
-          <span className="text-primary mr-2">1.</span>Sales summary
-        </p>
+      <ReportSectionSkeleton number={next()} title="Sales summary" subtitle="This period against the previous period of the same length">
         <SalesSummarySkeleton />
-      </div>
+      </ReportSectionSkeleton>
 
-      <div className="rounded-2xl border border-border bg-card p-6 space-y-5">
-        <p className="text-base font-semibold text-foreground m-0">
-          <span className="text-primary mr-2">2.</span>Daily net sales
-        </p>
+      <ReportSectionSkeleton
+        number={next()}
+        title="Refund requests pending"
+        subtitle="Requests waiting for a manager's decision. Not deducted from sales until approved."
+      >
+        <PendingRefundsSkeleton />
+      </ReportSectionSkeleton>
+
+      <ReportSectionSkeleton number={next()} title={daily ? "Daily net sales" : "Monthly net sales"} subtitle="Net sales over the period; hover a bar for the figure">
         <div className="flex items-end gap-1 h-48 border-b border-border">
-          {[30, 55, 20, 70, 45, 85, 35, 60, 25, 50, 75, 40].map((h, i) => (
+          {[30, 55, 20, 70, 45, 85, 35, 60, 25, 50, 75, 40, 65, 30, 55].map((h, i) => (
             <Bone key={i} className="flex-1 rounded-b-none rounded-t-[4px]" style={{ height: `${h}%` }} />
           ))}
         </div>
+      </ReportSectionSkeleton>
+
+      {showBranches && (
+        <ReportSectionSkeleton number={next()} title="Sales by branch" subtitle="Where the period's sales were made">
+          <ReportTableSkeleton
+            headers={["Branch", "Transactions", "Gross sales", "Discounts", "Returns", "Net sales", "% of net"]}
+            rows={3}
+            minWidth={760}
+            firstWidth={160}
+          />
+        </ReportSectionSkeleton>
+      )}
+
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+        <ReportSectionSkeleton number={next()} title="Sales by channel" subtitle="Store/Walk-in, Bazaar and Institutional orders">
+          <SharePieSkeleton slices={3} />
+        </ReportSectionSkeleton>
+        <ReportSectionSkeleton number={next()} title="Sales by payment method" subtitle="How customers paid">
+          <SharePieSkeleton slices={2} />
+        </ReportSectionSkeleton>
       </div>
+
+      <ReportSectionSkeleton
+        number={next()}
+        title="Sales by product"
+        subtitle="Each product variation, ranked by net sales; sales mix is its share of gross sales"
+      >
+        <ReportTableSkeleton
+          headers={["SKU", "Product", "Units sold", "Returned", "Avg price", "Net sales", "Sales mix"]}
+          rows={6}
+          minWidth={860}
+          firstWidth={90}
+        />
+      </ReportSectionSkeleton>
+
+      <ReportSectionSkeleton
+        number={next()}
+        title="System losses"
+        subtitle="Stock that can no longer be sold, by where the loss came from, valued at the selling price"
+      >
+        <ReportTableSkeleton
+          headers={["Source / reason", "Losses recorded", "Units written off", "Value lost", "% of losses"]}
+          rows={3}
+          minWidth={620}
+          firstWidth={170}
+        />
+      </ReportSectionSkeleton>
+
+      <ReportSectionSkeleton
+        number={next()}
+        title={daily ? "Daily sales" : "Monthly sales"}
+        subtitle="Sales by order date; returns by the date the refund was approved"
+      >
+        <ReportTableSkeleton
+          headers={[daily ? "Date" : "Month", "Transactions", "Units", "Gross sales", "Discounts", "Returns", "Net sales"]}
+          rows={7}
+          minWidth={760}
+          firstWidth={120}
+        />
+      </ReportSectionSkeleton>
     </div>
   );
 }
