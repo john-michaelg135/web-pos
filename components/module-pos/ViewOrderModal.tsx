@@ -761,7 +761,7 @@ onRejectVoid,
                 disabled={ownRequest}
                 aria-describedby={ownRequest ? "own-request-note" : undefined}
                 title={ownRequest ? "You requested this refund. A different manager has to approve it." : undefined}
-                className="px-4 py-2 text-xs font-bold uppercase text-white bg-primary rounded-lg hover:bg-primary/90 active:scale-95 transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-primary disabled:active:scale-100"
+                className="px-4 py-2 text-xs font-bold text-white bg-primary rounded-lg hover:bg-primary/90 active:scale-95 transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-primary disabled:active:scale-100"
               >
                 Approve Refund
               </button>
@@ -771,7 +771,7 @@ onRejectVoid,
             {order.status === "refund_requested" && onRejectRefund && canRejectRefund && (
               <button
                 onClick={onRejectRefund}
-                className="px-4 py-2 text-xs font-bold uppercase text-white bg-red-600 rounded-lg hover:bg-red-700 active:scale-95 transition-all shadow-sm"
+                className="px-4 py-2 text-xs font-bold text-white bg-red-600 rounded-lg hover:bg-red-700 active:scale-95 transition-all shadow-sm"
               >
                 Reject Refund
               </button>
