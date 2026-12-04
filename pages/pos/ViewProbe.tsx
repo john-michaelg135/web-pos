@@ -180,8 +180,8 @@ function InsightsPanel({ data, waiting, loading, cards, answers, tab, onTab, onD
         {loading ? (
           [0, 1, 2].map((i) => <Skeleton key={i} className="h-40 w-full rounded-xl" />)
         ) : notEnough ? (
-          // w-full: an auto-margined item in a flex column otherwise shrinks to its narrowest word.
-          <div className="mx-auto my-auto flex w-full max-w-sm flex-col items-center gap-2 px-2 text-center">
+          // Not max-w-sm: globals.css defines --spacing-sm (8px), and Tailwind v4 makes max-w-sm 8px wide.
+          <div className="mx-auto my-auto flex w-full max-w-[24rem] flex-col items-center gap-2 px-2 text-center">
             <Sparkles className="h-7 w-7 text-muted-foreground" aria-hidden />
             <p className="m-0 font-semibold text-foreground">No insights yet</p>
             <p className="m-0 text-sm text-muted-foreground">
@@ -285,7 +285,7 @@ function EvidenceSheet({ insight, records, error, answer, onClose, onAnswer, onD
 }) {
   return (
     <Sheet open={!!insight} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
+      <SheetContent className="w-full overflow-y-auto sm:max-w-[32rem]">
         {insight && (
           <>
             <SheetHeader>
