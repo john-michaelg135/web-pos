@@ -2,16 +2,19 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, ChevronLeft, ChevronRight, LayoutGrid, RefreshCw, Sparkles, ThumbsDown, ThumbsUp, X } from "lucide-react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import {
+  AlertTriangle, ArrowRight, ChevronLeft, ChevronRight, LayoutGrid, Package, PackageX, Percent, Receipt, RefreshCw, Sparkles, ThumbsDown,
+  ThumbsUp, TrendingDown, Undo2, Wallet, X, type LucideIcon,
+} from "lucide-react";
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
 import { PageHeader } from "@/components/shared/PageHeader";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/context/AuthContext";
 import { mayOpenProbe } from "@/lib/portal/roles";
 import {
-  CONFIDENCE_LABELS, PRIORITY_LABELS, PROBE_TABS, TAB_LABELS, cardsForTab, minOrdersOf, notEnoughMessage, numbersLine, pageOf, scopeQuery, statValue, updatedLabel,
-  visibleLinks, type ProbeConfidence, type ProbeEvidenceRecord, type ProbeInsight, type ProbeInsights, type ProbeScopeInfo,
+  CONFIDENCE_LABELS, CONFIDENCE_SHORT, PRIORITY_LABELS, PROBE_TABS, STATUS_STYLE, TAB_LABELS, cardsForTab, describeUnusual, minOrdersOf, notEnoughMessage,
+  pageOf, recordDate, scopeQuery, statValue, statusTone, updatedLabel, visibleLinks, type ProbeConfidence, type ProbeEvidenceRecord, type ProbeInsight, type ProbeInsights, type ProbeScopeInfo,
   type ProbeStats, type ProbeTab, type ProbeUnusualCard,
 } from "@/lib/probe";
 import { toast } from "@/lib/toast";
@@ -49,7 +52,7 @@ function ConfidenceBadge({ confidence }: { confidence: ProbeConfidence }) {
 }
 
 const PRIORITY_STYLE = {
-  high: "bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300",
+  high: "bg-[#fde8e1] text-[#b4441f] dark:bg-orange-500/15 dark:text-orange-300",
   watch: "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
   info: "bg-muted text-muted-foreground",
 } as const;
@@ -97,63 +100,92 @@ function Brief({ data, waiting }: { data: ProbeInsights | null; waiting: boolean
   );
 }
 
-function InsightCard({ insight, answer, onDismiss, onAnswer, onEvidence }: {
+const CATEGORY_ICON: Record<ProbeInsight["category"], LucideIcon> = {
+  stock: Package, sales: TrendingDown, refunds: Undo2, payments: Wallet, losses: PackageX, discounts: Percent,
+};
+
+function CategoryTile({ category, className }: { category: ProbeInsight["category"]; className?: string }) {
+  const Icon = CATEGORY_ICON[category];
+  return (
+    <span aria-hidden className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#f1ecf8] text-[#5b2a86] dark:bg-violet-500/15 dark:text-violet-300", className)}>
+      <Icon className="h-[18px] w-[18px]" />
+    </span>
+  );
+}
+
+function PriorityPill({ priority }: { priority: ProbeInsight["priority"] }) {
+  return (
+    <span className={cn("inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-semibold", PRIORITY_STYLE[priority])}>
+      {PRIORITY_LABELS[priority]}
+    </span>
+  );
+}
+
+function ConfidencePill({ confidence }: { confidence: ProbeInsight["confidence"] }) {
+  return (
+    <span className="inline-flex shrink-0 items-center rounded-full border border-[#e3d9f0] bg-white px-2.5 py-0.5 text-xs font-medium text-[#5b2a86] dark:border-violet-500/30 dark:bg-transparent dark:text-violet-300">
+      {CONFIDENCE_SHORT[confidence]}
+    </span>
+  );
+}
+
+/** "Why and what to do": the AI's note when there is one, else the rule's own next step, said plainly which it is. */
+function WhyBox({ insight, className }: { insight: ProbeInsight; className?: string }) {
+  return (
+    <div className={cn("rounded-xl border border-[#ece4f6] bg-[#faf7fd] p-4 dark:border-violet-500/20 dark:bg-violet-500/5", className)}>
+      <div className="flex items-center gap-2">
+        <AiMark className="h-4 w-4" />
+        <p className="m-0 flex-1 text-sm font-semibold text-[#5b2a86] dark:text-violet-300">Why and what to do</p>
+        <ConfidencePill confidence={insight.confidence} />
+      </div>
+      <p className="m-0 mt-2 text-sm leading-relaxed text-foreground">{insight.ai ?? insight.nextStep}</p>
+      <p className="m-0 mt-2 text-xs text-muted-foreground">
+        {insight.ai ? "AI suggestion from the figures above. Nothing has been changed." : "Suggested by a fixed rule. Nothing has been changed."}
+      </p>
+    </div>
+  );
+}
+
+const PRIMARY_BUTTON =
+  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#5b2a86] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#4a2270]";
+const OUTLINE_BUTTON =
+  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted";
+
+function InsightCard({ insight, onDismiss, onEvidence }: {
   insight: ProbeInsight;
-  answer: boolean | undefined;
   onDismiss: () => void;
-  onAnswer: (helpful: boolean) => void;
   onEvidence: () => void;
 }) {
   return (
-    <article className="flex flex-col gap-2.5 rounded-xl border border-border bg-background p-4">
-      <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
-          <p className="m-0 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{TAB_LABELS[insight.category]}</p>
-          <h3 className="m-0 mt-0.5 text-[15px] font-semibold leading-snug text-foreground">{insight.headline}</h3>
-        </div>
-        <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold", PRIORITY_STYLE[insight.priority])}>
-          {PRIORITY_LABELS[insight.priority]}
-        </span>
+    <article className="flex flex-col gap-3 rounded-2xl border border-border bg-background p-5">
+      <div className="flex items-start gap-3">
+        <CategoryTile category={insight.category} />
+        <h3 className="m-0 min-w-0 flex-1 self-center text-base font-semibold leading-snug text-foreground">{insight.headline}</h3>
+        <PriorityPill priority={insight.priority} />
       </div>
-      <p className="m-0 text-xs text-muted-foreground"><span className="font-medium text-foreground">Based on:</span> {insight.basedOn}</p>
-      <div className="rounded-lg bg-[#f5f0fa] px-3 py-2 text-sm text-foreground dark:bg-muted">
-        <p className="m-0 flex items-center gap-1.5 text-xs font-semibold text-[#5b2a86] dark:text-violet-300">
-          <AiMark />{insight.ai ? "Why and what to do" : "Suggested next step"}
-          <span className="ml-auto"><ConfidenceBadge confidence={insight.confidence} /></span>
-        </p>
-        <p className="m-0 mt-1">{insight.ai ?? insight.nextStep}</p>
-      </div>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
-        <button type="button" onClick={onEvidence} className="font-medium text-[#5b2a86] hover:underline dark:text-violet-300">See evidence</button>
-        <Link href={insight.action.href} prefetch={false} className="font-medium text-[#5b2a86] hover:underline dark:text-violet-300">{insight.action.label}</Link>
-        <span className="ml-auto flex items-center gap-1">
-          <button type="button" aria-label="Useful" aria-pressed={answer === true} onClick={() => onAnswer(true)}
-            className={cn("rounded-md p-1 text-muted-foreground hover:bg-muted", answer === true && "text-[#5b2a86]")}>
-            <ThumbsUp className="h-4 w-4" />
-          </button>
-          <button type="button" aria-label="Not useful" aria-pressed={answer === false} onClick={() => onAnswer(false)}
-            className={cn("rounded-md p-1 text-muted-foreground hover:bg-muted", answer === false && "text-[#5b2a86]")}>
-            <ThumbsDown className="h-4 w-4" />
-          </button>
-          <button type="button" onClick={onDismiss} className="ml-1 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-            <X className="h-3.5 w-3.5" />Dismiss for me
-          </button>
-        </span>
+      <p className="m-0 text-sm text-muted-foreground"><span className="font-medium text-foreground">Based on:</span> {insight.basedOn}</p>
+      <WhyBox insight={insight} />
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        <button type="button" onClick={onEvidence} className={OUTLINE_BUTTON}>See evidence</button>
+        <Link href={insight.action.href} prefetch={false} className={PRIMARY_BUTTON}>
+          {insight.action.label}<ArrowRight className="h-4 w-4" aria-hidden />
+        </Link>
+        <button type="button" onClick={onDismiss} className="ml-auto rounded-md px-2 py-1 text-sm font-medium text-muted-foreground hover:text-foreground">
+          Dismiss
+        </button>
       </div>
     </article>
   );
 }
 
-function InsightsPanel({ data, waiting, loading, cards, answers, tab, onTab, onDismiss, onAnswer, onEvidence }: {
+function InsightsPanel({ data, waiting, loading, cards, tab, onTab, onDismiss, onEvidence }: {
   data: ProbeInsights | null;
   waiting: boolean;
   loading: boolean;
   cards: ProbeInsight[];
-  answers: Record<string, boolean>;
   tab: ProbeTab;
   onTab: (tab: ProbeTab) => void;
   onDismiss: (insight: ProbeInsight) => void;
-  onAnswer: (insight: ProbeInsight, helpful: boolean) => void;
   onEvidence: (insight: ProbeInsight) => void;
 }) {
   const run = data?.run;
@@ -198,8 +230,7 @@ function InsightsPanel({ data, waiting, loading, cards, answers, tab, onTab, onD
           <p className="my-auto w-full text-center text-sm text-muted-foreground">{tab === "all" ? "Nothing to look at right now." : `No ${TAB_LABELS[tab].toLowerCase()} insights right now.`}</p>
         ) : (
           shown.map((insight) => (
-            <InsightCard key={insight.key} insight={insight} answer={answers[insight.key]}
-              onDismiss={() => onDismiss(insight)} onAnswer={(h) => onAnswer(insight, h)} onEvidence={() => onEvidence(insight)} />
+            <InsightCard key={insight.key} insight={insight} onDismiss={() => onDismiss(insight)} onEvidence={() => onEvidence(insight)} />
           ))
         )}
       </div>
@@ -244,7 +275,7 @@ function UnusualPanel({ cards, loading, unavailable, page, onPage, onDismiss, sh
                 {card.why && <p className="m-0 text-sm text-foreground"><AiMark className="mr-1 inline" /><span className="font-semibold">Why:</span> {card.why}</p>}
                 {card.whatToDo && <p className="m-0 text-sm text-foreground"><AiMark className="mr-1 inline" /><span className="font-semibold">What to do:</span> {card.whatToDo}</p>}
                 {(card.why || card.whatToDo) && <p className="m-0 flex items-center gap-1 text-xs text-muted-foreground"><AiMark />AI suggestion. Nothing has been changed.</p>}
-                <p className="m-0 text-xs text-muted-foreground">{numbersLine(card.numbers)}</p>
+                <p className="m-0 text-xs text-muted-foreground">{describeUnusual(card.key, card.numbers)}</p>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                   {shown.map((link) => (
                     <Link key={link.label} href={link.href} prefetch={false} className="font-medium text-[#5b2a86] hover:underline dark:text-violet-300">{link.label}</Link>
@@ -274,7 +305,13 @@ function UnusualPanel({ cards, loading, unavailable, page, onPage, onDismiss, sh
   );
 }
 
-function EvidenceSheet({ insight, records, error, answer, onClose, onAnswer, onDismiss }: {
+const RECORD_ICON: Record<string, LucideIcon> = { order: Receipt, refund: Undo2, adjustment: PackageX };
+
+/**
+ * The evidence drawer. Built on the dialog primitive rather than the shared Sheet so its overlay sits above the
+ * sidebar (z-60) and darkens the whole screen, and so it has its own footer instead of the Sheet's Cancel bar.
+ */
+function EvidenceDrawer({ insight, records, error, answer, onClose, onAnswer, onDismiss }: {
   insight: ProbeInsight | null;
   records: ProbeEvidenceRecord[] | null;
   error: string | null;
@@ -284,56 +321,106 @@ function EvidenceSheet({ insight, records, error, answer, onClose, onAnswer, onD
   onDismiss: () => void;
 }) {
   return (
-    <Sheet open={!!insight} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="w-full overflow-y-auto sm:max-w-[32rem]">
-        {insight && (
-          <>
-            <SheetHeader>
-              <SheetTitle>{insight.headline}</SheetTitle>
-              <SheetDescription>
-                {TAB_LABELS[insight.category]} · {PRIORITY_LABELS[insight.priority]} · {CONFIDENCE_LABELS[insight.confidence]}
-              </SheetDescription>
-            </SheetHeader>
-            <div className="mt-5 flex flex-col gap-5 text-sm">
-              <section>
-                <h3 className="m-0 mb-2 text-sm font-semibold">How Probe got here</h3>
-                <ol className="m-0 list-decimal space-y-1 pl-5">{insight.steps.map((s) => <li key={s}>{s}</li>)}</ol>
-                <p className="m-0 mt-2 text-xs text-muted-foreground">{insight.confidenceReason}</p>
-              </section>
-              <section>
-                <h3 className="m-0 mb-2 text-sm font-semibold">The records behind it</h3>
-                {error ? <p className="m-0 text-muted-foreground">{error}</p>
-                  : records === null ? <Skeleton className="h-24 w-full rounded-lg" />
-                  : records.length === 0 ? <p className="m-0 text-muted-foreground">No records to show.</p>
-                  : (
-                    <ul className="m-0 list-none space-y-2 p-0">
-                      {records.map((r) => (
-                        <li key={`${r.type}:${r.id}`} className="rounded-lg border border-border p-2.5">
-                          <div className="flex items-center gap-2">
-                            <Link href={r.href} prefetch={false} className="font-medium text-[#5b2a86] hover:underline dark:text-violet-300">{r.label}</Link>
-                            <span className="ml-auto text-xs text-muted-foreground">{r.status}</span>
-                          </div>
-                          {r.detail && <p className="m-0 mt-0.5 text-xs text-muted-foreground">{r.detail}</p>}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-              </section>
-              <section>
-                <h3 className="m-0 mb-1 text-sm font-semibold">Suggested next step</h3>
-                <p className="m-0">{insight.ai ?? insight.nextStep}</p>
-              </section>
-              <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
-                <span className="text-sm text-muted-foreground">Was this useful?</span>
-                <button type="button" aria-pressed={answer === true} onClick={() => onAnswer(true)} className={cn("rounded-md border border-border px-2.5 py-1", answer === true && "border-[#5b2a86] text-[#5b2a86]")}>Yes</button>
-                <button type="button" aria-pressed={answer === false} onClick={() => onAnswer(false)} className={cn("rounded-md border border-border px-2.5 py-1", answer === false && "border-[#5b2a86] text-[#5b2a86]")}>No</button>
-                <button type="button" onClick={onDismiss} className="ml-auto inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"><X className="h-4 w-4" />Dismiss for me</button>
+    <DialogPrimitive.Root open={!!insight} onOpenChange={(open) => !open && onClose()}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-[2px] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
+        <DialogPrimitive.Content
+          className="fixed inset-y-0 right-0 z-[71] flex h-full w-full flex-col bg-background shadow-2xl outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:w-[34rem] sm:border-l sm:border-border"
+        >
+          {insight && (
+            <>
+              <header className="flex items-start gap-3 border-b border-border px-6 py-5">
+                <CategoryTile category={insight.category} />
+                <div className="min-w-0 flex-1">
+                  <DialogPrimitive.Title className="m-0 text-lg font-semibold leading-snug text-foreground">{insight.headline}</DialogPrimitive.Title>
+                  <DialogPrimitive.Description asChild>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">{TAB_LABELS[insight.category]}</span>
+                      <PriorityPill priority={insight.priority} />
+                    </div>
+                  </DialogPrimitive.Description>
+                </div>
+                <DialogPrimitive.Close className="-mr-2 -mt-1 rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Close">
+                  <X className="h-5 w-5" />
+                </DialogPrimitive.Close>
+              </header>
+
+              <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
+                <p className="m-0 text-sm text-muted-foreground"><span className="font-medium text-foreground">Based on:</span> {insight.basedOn}</p>
+
+                <WhyBox insight={insight} />
+
+                <section>
+                  <h3 className="m-0 text-sm font-semibold text-foreground">How Probe worked it out</h3>
+                  <ol className="m-0 mt-3 list-none space-y-3 p-0">
+                    {insight.steps.map((step, i) => (
+                      <li key={step} className="flex gap-3 text-sm text-foreground">
+                        <span aria-hidden className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#f1ecf8] text-xs font-semibold text-[#5b2a86] dark:bg-violet-500/15 dark:text-violet-300">{i + 1}</span>
+                        <span className="pt-0.5 leading-relaxed">{step}</span>
+                      </li>
+                    ))}
+                  </ol>
+                  <p className="m-0 mt-3 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">{insight.confidenceReason}</p>
+                </section>
+
+                <section>
+                  <h3 className="m-0 flex items-center gap-2 text-sm font-semibold text-foreground">
+                    The records behind it
+                    {records && records.length > 0 && <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{records.length}</span>}
+                  </h3>
+                  <div className="mt-3">
+                    {error ? (
+                      <p className="m-0 text-sm text-muted-foreground">{error}</p>
+                    ) : records === null ? (
+                      <div className="space-y-2">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-14 w-full rounded-xl" />)}</div>
+                    ) : records.length === 0 ? (
+                      <p className="m-0 text-sm text-muted-foreground">No records to show.</p>
+                    ) : (
+                      <ul className="m-0 list-none divide-y divide-border overflow-hidden rounded-xl border border-border p-0">
+                        {records.map((r) => {
+                          const Icon = RECORD_ICON[r.type] ?? Receipt;
+                          return (
+                            <li key={`${r.type}:${r.id}`}>
+                              <Link href={r.href} prefetch={false} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/60">
+                                <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                                <div className="min-w-0 flex-1">
+                                  <p className="m-0 truncate text-sm font-medium text-foreground">{r.label}</p>
+                                  <p className="m-0 truncate text-xs text-muted-foreground">{[recordDate(r.at), r.detail].filter(Boolean).join(" · ")}</p>
+                                </div>
+                                <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium", STATUS_STYLE[statusTone(r.status)])}>{r.status}</span>
+                                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                              </Link>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+                </section>
               </div>
-            </div>
-          </>
-        )}
-      </SheetContent>
-    </Sheet>
+
+              <footer className="flex flex-wrap items-center gap-2 border-t border-border bg-muted/30 px-6 py-4">
+                <span className="text-sm text-muted-foreground">Was this useful?</span>
+                <button type="button" aria-pressed={answer === true} onClick={() => onAnswer(true)}
+                  className={cn("inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm", answer === true ? "border-[#5b2a86] bg-[#f1ecf8] text-[#5b2a86]" : "border-border bg-background text-foreground hover:bg-muted")}>
+                  <ThumbsUp className="h-4 w-4" />Yes
+                </button>
+                <button type="button" aria-pressed={answer === false} onClick={() => onAnswer(false)}
+                  className={cn("inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm", answer === false ? "border-[#5b2a86] bg-[#f1ecf8] text-[#5b2a86]" : "border-border bg-background text-foreground hover:bg-muted")}>
+                  <ThumbsDown className="h-4 w-4" />No
+                </button>
+                <span className="ml-auto flex items-center gap-2">
+                  <button type="button" onClick={onDismiss} className="rounded-md px-2 py-1 text-sm font-medium text-muted-foreground hover:text-foreground">Dismiss</button>
+                  <Link href={insight.action.href} prefetch={false} className={PRIMARY_BUTTON}>
+                    {insight.action.label}<ArrowRight className="h-4 w-4" aria-hidden />
+                  </Link>
+                </span>
+              </footer>
+            </>
+          )}
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 }
 
@@ -358,7 +445,8 @@ export function ViewProbe() {
   const { user } = useAuth();
   const allowed = mayOpenProbe(user?.role);
   const [scope, setScope] = useState<ProbeScopeInfo | null>(null);
-  const [days, setDays] = useState<7 | 30>(7);
+  // The last 30 days by default: a week is often too few sales for a card at a single branch.
+  const [days, setDays] = useState<7 | 30>(30);
   const [locationId, setLocationId] = useState<number | null>(null);
   const [data, setData] = useState<ProbeInsights | null>(null);
   const [cards, setCards] = useState<ProbeInsight[]>([]);
@@ -557,15 +645,15 @@ export function ViewProbe() {
       {loading ? <Skeleton className="h-[86px] w-full rounded-2xl" /> : <StatRow stats={run?.enoughData ? run.stats : null} />}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <InsightsPanel data={data} waiting={waiting} loading={loading} cards={cards} answers={answers} tab={tab} onTab={setTab}
-          onDismiss={dismissInsight} onAnswer={answerInsight} onEvidence={openEvidence} />
+        <InsightsPanel data={data} waiting={waiting} loading={loading} cards={cards} tab={tab} onTab={setTab}
+          onDismiss={dismissInsight} onEvidence={openEvidence} />
         <UnusualPanel cards={unusual} loading={loadingUnusual || !scope} unavailable={unusualUnavailable} page={page} onPage={setPage}
           onDismiss={dismissUnusual} showBranch={locationId === null && !!scope?.seesAllBranches} />
       </div>
 
       <HowThisWorks />
 
-      <EvidenceSheet insight={evidenceFor} records={records} error={evidenceError} answer={evidenceFor ? answers[evidenceFor.key] : undefined}
+      <EvidenceDrawer insight={evidenceFor} records={records} error={evidenceError} answer={evidenceFor ? answers[evidenceFor.key] : undefined}
         onClose={() => setEvidenceFor(null)}
         onAnswer={(h) => evidenceFor && answerInsight(evidenceFor, h)}
         onDismiss={() => evidenceFor && dismissInsight(evidenceFor)} />

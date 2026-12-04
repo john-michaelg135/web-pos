@@ -8,7 +8,7 @@ import { StaffProvider } from "@/context/AuthContext";
 import { guard } from "@/lib/portal/guard";
 import { rolesForPath } from "@/lib/portal/modules";
 import { mayOpenProbe } from "@/lib/portal/roles";
-import { cardsForTab, minOrdersOf, notEnoughMessage, numbersLine, pageOf, scopeQuery, statValue, updatedLabel, visibleLinks, type ProbeInsight } from "@/lib/probe";
+import { cardsForTab, describeUnusual, minOrdersOf, recordDate, statusTone, notEnoughMessage, numbersLine, pageOf, scopeQuery, statValue, updatedLabel, visibleLinks, type ProbeInsight } from "@/lib/probe";
 import { FAKE_PORTAL_URL, FAKE_SECRET, FAKE_SYSTEM, FakePortal, portalFetch } from "./fake-portal";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/probe" }));
@@ -112,6 +112,23 @@ describe("Probe page helpers", () => {
     expect(minOrdersOf(null)).toBe(30);
     expect(notEnoughMessage(10)).toContain("at least 10 completed sales");
     expect(notEnoughMessage(1)).toContain("at least 1 completed sale in");
+  });
+
+  it("says Unusual activity numbers in words, not as database fields", () => {
+    expect(describeUnusual("refunds:1:4", { count: 7, days: 7 })).toBe("7 returns in the last 7 days");
+    expect(describeUnusual("losses:1:4", { count: 3, days: 7 })).toBe("3 loss or damage records in the last 7 days");
+    expect(describeUnusual("voids:1:abc", { count: 1, days: 7 })).toBe("1 void request in the last 7 days");
+    expect(describeUnusual("waiting:1", { count: 6, hours: 1 })).toBe("6 requests waiting · oldest 1 hour");
+    expect(describeUnusual("new-rule:1", { count: 2 })).toBe("count: 2");
+  });
+
+  it("colours a record's status and dates it in Philippine time", () => {
+    expect(statusTone("Completed")).toBe("good");
+    expect(statusTone("Refund Requested")).toBe("waiting");
+    expect(statusTone("Rejected")).toBe("bad");
+    expect(statusTone("Draft")).toBe("neutral");
+    expect(recordDate("2026-12-02T17:30:00Z")).toBe("Dec 3, 2026");
+    expect(recordDate(null)).toBe("");
   });
 
   it("leaves the branch out of the query for All branches", () => {

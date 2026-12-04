@@ -71,7 +71,16 @@ export interface ProbeUnusualCard {
   whatToDo: string | null;
 }
 
-export interface ProbeEvidenceRecord { type: string; id: number; label: string; detail: string; status: string; href: string }
+export interface ProbeEvidenceRecord {
+  type: string;
+  id: number;
+  label: string;
+  detail: string;
+  status: string;
+  href: string;
+  /** When it happened (UTC); older api-pos builds leave it out. */
+  at?: string | null;
+}
 
 export const PROBE_TABS = ["all", "stock", "sales", "refunds", "payments", "losses", "discounts"] as const;
 export type ProbeTab = (typeof PROBE_TABS)[number];
@@ -81,6 +90,48 @@ export const TAB_LABELS: Record<ProbeTab, string> = {
 };
 export const PRIORITY_LABELS: Record<ProbePriority, string> = { high: "High", watch: "Watch", info: "Info" };
 export const CONFIDENCE_LABELS: Record<ProbeConfidence, string> = { high: "High confidence", medium: "Medium confidence", low: "Low confidence" };
+export const CONFIDENCE_SHORT: Record<ProbeConfidence, string> = { high: "high confidence", medium: "medium confidence", low: "low confidence" };
+
+export type StatusTone = "good" | "waiting" | "bad" | "neutral";
+
+/** A record's status as a colour: done, still waiting, refused, or anything else. */
+export function statusTone(status: string): StatusTone {
+  const s = status.toLowerCase();
+  if (/(completed|approved|paid|refunded|delivered)/.test(s)) return "good";
+  if (/(pending|requested|waiting|processing|unpaid)/.test(s)) return "waiting";
+  if (/(rejected|cancel|void|failed|declined)/.test(s)) return "bad";
+  return "neutral";
+}
+
+export const STATUS_STYLE: Record<StatusTone, string> = {
+  good: "bg-green-50 text-green-700 dark:bg-green-500/15 dark:text-green-300",
+  waiting: "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
+  bad: "bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300",
+  neutral: "bg-muted text-muted-foreground",
+};
+
+const recordDay = new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", year: "numeric" });
+
+/** "Dec 3, 2026" in Philippine time, or nothing when the record has no date. */
+export const recordDate = (at: string | null | undefined) => (at ? recordDay.format(new Date(at)) : "");
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * An Unusual activity card's numbers in words: "7 returns in the last 7 days" rather than "count: 7 · days: 7".
+ * Falls back to the plain numbers for a rule this page doesn't know yet.
+ */
+export function describeUnusual(key: string, numbers: Record<string, number>): string {
+  const { count = 0, days = 0, hours = 0 } = numbers;
+  const window = `in the last ${plural(days, "day")}`;
+  switch (key.split(":")[0]) {
+    case "refunds": return `${plural(count, "return")} ${window}`;
+    case "voids": return `${plural(count, "void request")} ${window}`;
+    case "losses": return `${plural(count, "loss or damage record")} ${window}`;
+    case "waiting": return `${plural(count, "request")} waiting · oldest ${plural(hours, "hour")}`;
+    default: return numbersLine(numbers);
+  }
+}
 
 /** The cards a tab shows; "all" shows every card. */
 export const cardsForTab = (cards: readonly ProbeInsight[], tab: ProbeTab) =>
