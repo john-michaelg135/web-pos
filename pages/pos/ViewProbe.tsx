@@ -102,11 +102,10 @@ function StatRow({ stats }: { stats: ProbeStats | null }) {
   );
 }
 
-/** The top of the page while it loads, shaped like the "Updated" line, the brief and the stock cards. */
+/** The top of the page while it loads, shaped like the brief and the stock cards. */
 function TopSkeleton() {
   return (
     <>
-      <Skeleton className="-mt-2 h-4 w-80 max-w-full rounded-md" />
       <div className="rounded-2xl border border-[#e6e1ee] bg-[#faf8fc] px-5 py-4 dark:border-border dark:bg-card">
         <Skeleton className="h-5 w-56 rounded-md" />
         <Skeleton className="mt-3 h-3.5 w-full rounded-md" />
@@ -672,8 +671,9 @@ export function ViewProbe() {
             <div className="w-full sm:w-[180px]">
               <CustomSelect aria-label="Period" value={String(days)} onChange={(v) => setDays(v === "30" ? 30 : 7)} options={PERIOD_OPTIONS} />
             </div>
-            {/* Holds the branch picker's place while the branches load, for those who see every branch. */}
-            {!scope && seesEveryBranch && <Skeleton className="h-[37.5px] w-full rounded-[10px] sm:w-56" />}
+            {/* Holds the branch picker's place while the branches load, for those who see every branch. CustomSelect's
+                inline width wins over its class, so the picker is its 180px minimum, as tall as 13px text plus 8px padding. */}
+            {!scope && seesEveryBranch && <Skeleton className="w-full sm:w-[180px]" style={{ height: 37.5, borderRadius: 10 }} />}
             {branchOptions.length > 1 && (
               <CustomSelect aria-label="Branch" className="w-full sm:w-56" value={locationId === null ? "all" : String(locationId)}
                 onChange={(v) => setLocationId(v === "all" ? null : Number(v))} options={branchOptions} />
