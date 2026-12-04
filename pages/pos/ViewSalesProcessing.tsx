@@ -1840,14 +1840,14 @@ export default function ViewSalesProcessing() {
               <div className="sm:col-span-2">
                 <Label>Notes / Customization <span className="text-destructive">*</span></Label>
                 <Textarea
-                  placeholder="Enter notes / customization..."
+                  placeholder={"Example: Ube Halaya (500 g), 24 jars\n• Use 25% less sugar for this batch.\n• Pack 6 jars per box and label each box “Faculty Gifts”."}
                   maxLength={500}
                   value={notes}
                   onChange={(e) => {
                     setNotes(e.target.value);
                     if (errors.notes) setErrors(prev => { const { notes, ...rest } = prev; return rest; });
                   }}
-                  rows={4}
+                  rows={5}
                   className={cn("resize-none", errors.notes && "border-destructive")}
                 />
                 {errors.notes && <p className="text-xs text-destructive mt-1">{errors.notes}</p>}
