@@ -122,14 +122,21 @@ export function askBody(turns: readonly Turn[], locationId: number | null, resto
 
 /** "12 left · sells about 4.1 a day · ~2 days left" */
 export function restockLine(item: RestockItem, withBranch: boolean): string {
-  const left = item.available <= 0 ? "Out of stock" : `${item.available} left`;
-  const days = item.available <= 0 ? null : `~${item.daysLeft} ${item.daysLeft === 1 ? "day" : "days"} left`;
-  return [withBranch ? item.branch : null, left, `sells about ${item.pace} a day`, days].filter(Boolean).join(" · ");
+  const left = item.available <= 0 ? "Out of stock" : `~${item.daysLeft} ${item.daysLeft === 1 ? "day" : "days"} left`;
+  return [withBranch ? item.branch : null, `Sells about ${item.pace} a day`, left].filter(Boolean).join(" · ");
 }
 
-/** "Open requests: none" / "Open requests: 30 units" */
-export function openRequestsLine(item: RestockItem): string {
-  return item.openRequested > 0 ? `Open requests: ${item.openRequested} ${item.openRequested === 1 ? "unit" : "units"}` : "Open requests: none";
+/** The card's footnote: says "AI forecast" only when at least one item was forecast by the AI. */
+export function restockFootnote(list: RestockList): string {
+  const source = list.items.some((i) => i.source === "ai")
+    ? "AI forecast from the last 28 days of sales, checked against the average pace."
+    : "Forecast from the average daily pace.";
+  return `${source} Nothing has been requested.`;
+}
+
+/** The model's answer, cleaned for display: "•" bullets become Markdown ones, and narrow no-break spaces become plain spaces. */
+export function tidyAnswer(text: string): string {
+  return text.replace(/[\u00A0\u2007\u2009\u202F]/g, " ").replace(/^(\s*)•\s+/gm, "$1- ");
 }
 
 /** The Stock Management link Copilot opens, read back on that page: the item, its branch and the quantity to prefill. */

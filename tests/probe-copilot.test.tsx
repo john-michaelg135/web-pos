@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Answer, ProbeCopilot, RestockCards } from "@/components/module-pos/ProbeCopilot";
 import {
-  RESTOCK_PICK, STARTERS, askBody, copilotDescription, createEventReader, openRequestsLine, requestLinkFrom, restockHref, restockLine, safeHref,
+  RESTOCK_PICK, STARTERS, askBody, copilotDescription, createEventReader, requestLinkFrom, restockFootnote, restockHref, restockLine, safeHref, tidyAnswer,
   type RestockItem, type RestockList,
 } from "@/lib/probe-copilot";
 
@@ -89,7 +89,9 @@ describe("Predictive restocking cards", () => {
   it("shows the numbers, the AI forecast and the Open a Stock Request button for a Manager", () => {
     const html = renderToStaticMarkup(<RestockCards list={list([item()])} />);
     expect(html).toContain("Ube Halaya Smooth (250g pouch)");
-    expect(html).toContain("Suggested request: 34");
+    expect(html).toContain("Suggested</dt><dd");
+    expect(html).toMatch(/Suggested<\/dt><dd[^>]*>34</);
+    expect(html).toMatch(/Next 10 days<\/dt><dd[^>]*>46</);
     expect(html).toContain("AI forecast: Sales rose each week.");
     expect(html).toContain("Open a Stock Request");
     expect(html).toContain('href="/stock-management?tab=levels&amp;locationId=3&amp;variationId=41&amp;request=34"');
@@ -110,10 +112,13 @@ describe("Predictive restocking cards", () => {
   });
 
   it("writes the stock lines", () => {
-    expect(restockLine(item(), false)).toBe("12 left · sells about 4.1 a day · ~2 days left");
-    expect(restockLine(item({ available: 0 }), true)).toBe("Main Branch · Out of stock · sells about 4.1 a day");
-    expect(openRequestsLine(item({ openRequested: 30 }))).toBe("Open requests: 30 units");
-    expect(openRequestsLine(item())).toBe("Open requests: none");
+    expect(restockLine(item(), false)).toBe("Sells about 4.1 a day · ~2 days left");
+    expect(restockLine(item({ available: 0 }), true)).toBe("Main Branch · Sells about 4.1 a day · Out of stock");
+  });
+
+  it("only says AI forecast when the AI forecast something", () => {
+    expect(restockFootnote(list([item()]))).toBe("AI forecast from the last 28 days of sales, checked against the average pace. Nothing has been requested.");
+    expect(restockFootnote(list([item({ source: "pace", reason: null })]))).toBe("Forecast from the average daily pace. Nothing has been requested.");
   });
 
   it("shows only the floating button until it is opened", () => {
@@ -169,5 +174,29 @@ describe("Copilot drawer follow-ups", () => {
     const highestSidebar = Math.max(...[...sidebar.matchAll(/z-\[(\d+)\]/g)].map((m) => Number(m[1])).filter((z) => z < 1000));
     const overlay = Number(/Overlay className="[^"]*z-\[(\d+)\]/.exec(source)?.[1]);
     expect(overlay).toBeGreaterThan(highestSidebar);
+  });
+});
+
+describe("Copilot answer layout", () => {
+  it("turns narrow no-break spaces and bullet dots into plain Markdown", () => {
+    expect(tidyAnswer("holds 41\u202Funits\n\u2022 first")).toBe("holds 41 units\n- first");
+  });
+
+  it("keeps tables as tables, numbers the steps and labels the sections", () => {
+    const text = [
+      "### Next actions",
+      "1. Ask for **4 units**",
+      "2. Check [stock](/stock-management)",
+      "",
+      "| Product | Location | On-hand | Requested |",
+      "|---|---|---:|---:|",
+      "| Ube Powder | Antipolo | 0 | 20 |",
+    ].join("\n");
+    const html = renderToStaticMarkup(<Answer text={text} permittedPages={["/stock-management"]} />);
+    expect(html).toContain("<table");
+    expect(html).toContain("<ol");
+    expect(html).toContain("counter(step)");
+    expect(html).toContain("Next actions</p>");
+    expect(html).not.toContain("<h3");
   });
 });

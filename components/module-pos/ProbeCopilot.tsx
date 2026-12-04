@@ -8,8 +8,8 @@ import remarkGfm from "remark-gfm";
 import { RefreshCw, RotateCcw, SendHorizontal, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
-  COPILOT_ENDPOINT, COPILOT_HEADER, CUT_OFF, DAILY_CAP, OFFLINE, RESTOCK_PICK, STARTERS, UNAVAILABLE, askBody, copilotDescription, createEventReader, openRequestsLine,
-  restockHref, restockLine, safeHref, type RestockList, type Turn,
+  COPILOT_ENDPOINT, COPILOT_HEADER, CUT_OFF, DAILY_CAP, OFFLINE, RESTOCK_PICK, STARTERS, UNAVAILABLE, askBody, copilotDescription, createEventReader,
+  restockFootnote, restockHref, restockLine, safeHref, tidyAnswer, type RestockList, type Turn,
 } from "@/lib/probe-copilot";
 import { cn } from "@/lib/utils";
 
@@ -31,6 +31,13 @@ function AiMark({ className }: { className?: string }) {
 /** A Markdown column marked `---:` lines up on the right, as money and counts do elsewhere. */
 const alignOf = (style: CSSProperties | undefined) => (style?.textAlign === "right" ? "right" : "left");
 
+/** A section label: "Next actions", "Why these items…". */
+const SECTION = "m-0 flex items-center gap-2 pt-1 font-semibold text-[#18181b] before:h-3.5 before:w-1 before:shrink-0 before:rounded-full before:bg-[#5b2a86] before:content-['']";
+/** Bullets as small lilac dots. */
+const BULLETS = "m-0 list-none space-y-1.5 p-0 [&>li]:relative [&>li]:pl-4 [&>li]:before:absolute [&>li]:before:left-1 [&>li]:before:top-[0.6em] [&>li]:before:size-1.5 [&>li]:before:rounded-full [&>li]:before:bg-[#b794d6] [&>li]:before:content-['']";
+/** Numbered steps as small purple badges. */
+const STEPS = "m-0 list-none space-y-2 p-0 [counter-reset:step] [&>li]:relative [&>li]:pl-7 [&>li]:[counter-increment:step] [&>li]:before:absolute [&>li]:before:left-0 [&>li]:before:top-px [&>li]:before:flex [&>li]:before:size-5 [&>li]:before:items-center [&>li]:before:justify-center [&>li]:before:rounded-full [&>li]:before:bg-[#f5f0fa] [&>li]:before:text-[11px] [&>li]:before:font-semibold [&>li]:before:text-[#5b2a86] [&>li]:before:content-[counter(step)]";
+
 /** Markdown drawn in the drawer's style; links outside the person's pages show as plain text, and images never load. */
 function answerComponents(permittedPages: readonly string[], onNavigate: () => void): Components {
   return {
@@ -41,13 +48,19 @@ function answerComponents(permittedPages: readonly string[], onNavigate: () => v
         : <span>{children}</span>;
     },
     p: ({ children }) => <p className="m-0">{children}</p>,
-    h1: ({ children }) => <p className="m-0 font-semibold">{children}</p>,
-    h2: ({ children }) => <p className="m-0 font-semibold">{children}</p>,
-    h3: ({ children }) => <p className="m-0 font-semibold">{children}</p>,
-    h4: ({ children }) => <p className="m-0 font-semibold">{children}</p>,
-    ul: ({ children }) => <ul className="m-0 ml-4 list-disc space-y-1 p-0">{children}</ul>,
-    ol: ({ children }) => <ol className="m-0 ml-4 list-decimal space-y-1 p-0">{children}</ol>,
-    strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
+    // Headings stay small, with an accent bar: an answer is a chat reply, not a document.
+    h1: ({ children }) => <p className={SECTION}>{children}</p>,
+    h2: ({ children }) => <p className={SECTION}>{children}</p>,
+    h3: ({ children }) => <p className={SECTION}>{children}</p>,
+    h4: ({ children }) => <p className={SECTION}>{children}</p>,
+    ul: ({ children }) => <ul className={BULLETS}>{children}</ul>,
+    ol: ({ children }) => <ol className={STEPS}>{children}</ol>,
+    li: ({ children }) => <li className="[&>ol]:mt-1.5 [&>p+p]:mt-1 [&>ul]:mt-1.5">{children}</li>,
+    strong: ({ children }) => <strong className="font-semibold text-[#18181b]">{children}</strong>,
+    em: ({ children }) => <em className="text-[#71717a]">{children}</em>,
+    code: ({ children }) => <code className="rounded bg-[#f4f4f5] px-1 py-px text-[12px] text-[#18181b]">{children}</code>,
+    blockquote: ({ children }) => <blockquote className="m-0 border-l-2 border-[#d8c7ea] pl-3 text-[#52525b]">{children}</blockquote>,
+    hr: () => <hr className="border-[#f0edf4]" />,
     table: ({ children }) => (
       <div className="overflow-x-auto rounded-lg border border-[#ece8f1] px-2">
         <table className="w-full text-left text-xs">{children}</table>
@@ -64,10 +77,9 @@ function answerComponents(permittedPages: readonly string[], onNavigate: () => v
 /** The AI's answer as Markdown (tables included), with safe links and no raw HTML or images. */
 export function Answer({ text, permittedPages, onNavigate = () => {} }: { text: string; permittedPages: readonly string[]; onNavigate?: () => void }) {
   const components = useMemo(() => answerComponents(permittedPages, onNavigate), [permittedPages, onNavigate]);
-  // The model sometimes writes "•" bullets, which Markdown doesn't know.
-  const markdown = text.replace(/^(\s*)•\s+/gm, "$1- ");
+  const markdown = tidyAnswer(text);
   return (
-    <div className="space-y-2">
+    <div className="text-[13px] leading-relaxed text-[#3f3f46] [&>*+*]:mt-2.5">
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components} disallowedElements={["img"]} unwrapDisallowed>
         {markdown}
       </ReactMarkdown>
@@ -100,22 +112,31 @@ export function RestockCards({ list, onNavigate = () => {} }: { list: RestockLis
                 {item.priority === "high" ? "High" : "Watch"}
               </span>
             </div>
-            <p className="m-0 mt-1 text-muted-foreground">{restockLine(item, withBranch)}</p>
-            <p className="m-0 mt-0.5 text-muted-foreground">
-              {openRequestsLine(item)} · Expected to sell {item.predicted} in {list.horizonDays} days ·{" "}
-              <span className="font-semibold text-foreground">Suggested request: {item.suggested}</span>
-            </p>
-            <p className="m-0 mt-1 flex items-start gap-1 text-[11px] text-[#5b2a86]">
-              {item.source === "ai" ? <><AiMark className="mt-px h-3 w-3" /><span>AI forecast{item.reason ? `: ${item.reason}` : ""}</span></> : <span className="text-muted-foreground">Average pace</span>}
-            </p>
-            {href && (
-              <div className="mt-2 flex justify-end">
+            <p className="m-0 mt-0.5 text-[#71717a]">{restockLine(item, withBranch)}</p>
+            <dl className="m-0 mt-2 grid grid-cols-4 overflow-hidden rounded-lg border border-[#f0edf4] text-center">
+              {[
+                { label: "On hand", value: item.available },
+                { label: `Next ${list.horizonDays} days`, value: item.predicted },
+                { label: "Requested", value: item.openRequested },
+                { label: "Suggested", value: item.suggested, strong: true },
+              ].map((stat) => (
+                <div key={stat.label} className={cn("flex flex-col-reverse gap-0.5 px-1 py-1.5", stat.strong ? "bg-[#f5f0fa]" : "border-r border-[#f0edf4]")}>
+                  <dt className={cn("text-[10px] leading-tight", stat.strong ? "font-medium text-[#5b2a86]" : "text-[#71717a]")}>{stat.label}</dt>
+                  <dd className={cn("m-0 text-sm font-semibold tabular-nums", stat.strong && "text-[#5b2a86]")}>{stat.value}</dd>
+                </div>
+              ))}
+            </dl>
+            <div className="mt-2 flex items-end justify-between gap-3">
+              <p className={cn("m-0 flex min-w-0 items-start gap-1 text-[11px] leading-snug", item.source === "ai" ? "text-[#5b2a86]" : "text-[#71717a]")}>
+                {item.source === "ai" ? <><AiMark className="mt-px h-3 w-3" /><span>AI forecast{item.reason ? `: ${item.reason}` : ""}</span></> : <span>Average pace</span>}
+              </p>
+              {href && (
                 <Link href={href} onClick={onNavigate}
-                  className="inline-flex items-center rounded-lg bg-[#5b2a86] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#4a2270] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b794d6]">
+                  className="inline-flex shrink-0 items-center rounded-lg bg-[#5b2a86] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#4a2270] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b794d6]">
                   Open a Stock Request
                 </Link>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         );
       })}
@@ -128,7 +149,7 @@ export function RestockCards({ list, onNavigate = () => {} }: { list: RestockLis
       {list.covered > 0 && (
         <p className="m-0 text-xs text-muted-foreground">{list.covered} {list.covered === 1 ? "item is" : "items are"} already covered by open requests.</p>
       )}
-      <p className="m-0 text-[11px] text-muted-foreground">AI forecast from the last 28 days of sales, checked against the average pace. Nothing has been requested.</p>
+      <p className="m-0 text-[11px] text-muted-foreground">{restockFootnote(list)}</p>
     </div>
   );
 }
@@ -312,7 +333,11 @@ export function ProbeCopilot({ locationId, scopeName, permittedPages }: { locati
                       <div data-turn="assistant" className="flex max-w-[95%] flex-col gap-2 rounded-2xl rounded-bl-sm border border-[#ece8f1] bg-white px-3 py-2 text-[#18181b]">
                         <p className="m-0 flex items-center gap-1 text-[11px] font-medium text-[#5b2a86]"><AiMark className="h-3 w-3" />Copilot</p>
                         {t.restock && <RestockCards list={t.restock} onNavigate={close} />}
-                        {t.text && <Answer text={t.text} permittedPages={permittedPages} onNavigate={close} />}
+                        {t.text && (
+                          <div className={cn(t.restock && "border-t border-[#f0edf4] pt-2")}>
+                            <Answer text={t.text} permittedPages={permittedPages} onNavigate={close} />
+                          </div>
+                        )}
                       </div>
                     )}
                 </Fragment>
