@@ -40,7 +40,7 @@ type GcashPaymentDto = {
 };
 import { useRouter, useSearchParams } from "next/navigation";
 
-import { orderListColumns, OrderListSkeleton, OrderManagementSkeleton } from "@/components/shared/PageSkeleton";
+import { Bone, orderListColumns, OrderListSkeleton, OrderManagementSkeleton } from "@/components/shared/PageSkeleton";
 
 // Legacy color props for child components that haven't been rewritten yet
 const LEGACY_COLORS = {
@@ -828,12 +828,16 @@ export default function ViewOrderManagement() {
               )}
             >
               {label}
-              <span className={cn(
-                "rounded-full px-2 text-xs font-semibold tabular-nums",
-                selected ? "bg-primary text-primary-foreground" : "bg-muted-foreground/15"
-              )}>
-                {count}
-              </span>
+              {isLoading && !hasLoadedOrders ? (
+                <Bone className="h-4 w-6 rounded-full" />
+              ) : (
+                <span className={cn(
+                  "rounded-full px-2 text-xs font-semibold tabular-nums",
+                  selected ? "bg-primary text-primary-foreground" : "bg-muted-foreground/15"
+                )}>
+                  {count}
+                </span>
+              )}
             </button>
           );
         })}

@@ -342,17 +342,17 @@ export function OrderManagementSkeleton() {
           <Bone className="h-10 w-36 rounded-xl" />
         </div>
       </div>
-      <div className="flex gap-1 overflow-hidden">
+      <div className="flex flex-wrap gap-1.5 rounded-xl border border-border bg-card p-3 md:p-4">
         {ORDER_TABS.map((label, i) => (
           <span
             key={label}
             className={cn(
-              "shrink-0 h-8 px-3 inline-flex items-center gap-1.5 rounded-lg text-xs whitespace-nowrap",
-              i === 0 ? "bg-primary/10 text-primary font-medium" : "text-muted-foreground"
+              "inline-flex items-center gap-2 rounded-[10px] px-3 py-2 text-sm font-medium",
+              i === 0 ? "bg-primary/10 font-semibold text-primary" : "text-muted-foreground"
             )}
           >
             {label}
-            <Bone className="h-4 w-4 rounded-full" />
+            <Bone className="h-4 w-6 rounded-full" />
           </span>
         ))}
       </div>
