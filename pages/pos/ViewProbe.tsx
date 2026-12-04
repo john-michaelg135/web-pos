@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/context/AuthContext";
 import { mayOpenProbe } from "@/lib/portal/roles";
 import {
-  CONFIDENCE_LABELS, PRIORITY_LABELS, PROBE_TABS, TAB_LABELS, cardsForTab, numbersLine, pageOf, scopeQuery, statValue, updatedLabel,
+  CONFIDENCE_LABELS, PRIORITY_LABELS, PROBE_TABS, TAB_LABELS, cardsForTab, minOrdersOf, notEnoughMessage, numbersLine, pageOf, scopeQuery, statValue, updatedLabel,
   visibleLinks, type ProbeConfidence, type ProbeEvidenceRecord, type ProbeInsight, type ProbeInsights, type ProbeScopeInfo,
   type ProbeStats, type ProbeTab, type ProbeUnusualCard,
 } from "@/lib/probe";
@@ -80,7 +80,7 @@ function Brief({ data, waiting }: { data: ProbeInsights | null; waiting: boolean
   const run = data?.run;
   let body: ReactNode;
   if (waiting) body = "Waiting for the first morning run. Probe works out its insights each morning at 6:00 am.";
-  else if (run && !run.enoughData) body = `Not enough completed sales yet: ${run.orders} in the period. Insights start at 30.`;
+  else if (run && !run.enoughData) body = `Not enough completed sales yet: ${run.orders} in the period. Insights start at ${minOrdersOf(data)}.`;
   else if (run?.summary) body = run.summary;
   else return null;
 
@@ -180,21 +180,22 @@ function InsightsPanel({ data, waiting, loading, cards, answers, tab, onTab, onD
         {loading ? (
           [0, 1, 2].map((i) => <Skeleton key={i} className="h-40 w-full rounded-xl" />)
         ) : notEnough ? (
-          <div className="m-auto flex max-w-sm flex-col items-center gap-2 text-center">
+          // w-full: an auto-margined item in a flex column otherwise shrinks to its narrowest word.
+          <div className="mx-auto my-auto flex w-full max-w-sm flex-col items-center gap-2 px-2 text-center">
             <Sparkles className="h-7 w-7 text-muted-foreground" aria-hidden />
             <p className="m-0 font-semibold text-foreground">No insights yet</p>
             <p className="m-0 text-sm text-muted-foreground">
               {waiting
                 ? "Probe works out its insights each morning at 6:00 am. Until then, Sales Reports shows the numbers so far."
-                : "Insights start once there are at least 30 completed sales in the period. Until then, Sales Reports shows the numbers so far."}
+                : notEnoughMessage(minOrdersOf(data))}
             </p>
             <Link href="/manager/reports" prefetch={false}
-              className="mt-1 inline-flex items-center gap-2 rounded-lg bg-[#5b2a86] px-4 py-2 text-sm font-semibold text-white hover:bg-[#4a2270]">
-              <LayoutGrid className="h-4 w-4" />Open Sales Reports
+              className="mt-1 inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-[#5b2a86] px-4 py-2 text-sm font-semibold text-white hover:bg-[#4a2270]">
+              <LayoutGrid className="h-4 w-4 shrink-0" />Open Sales Reports
             </Link>
           </div>
         ) : shown.length === 0 ? (
-          <p className="m-auto text-sm text-muted-foreground">{tab === "all" ? "Nothing to look at right now." : `No ${TAB_LABELS[tab].toLowerCase()} insights right now.`}</p>
+          <p className="my-auto w-full text-center text-sm text-muted-foreground">{tab === "all" ? "Nothing to look at right now." : `No ${TAB_LABELS[tab].toLowerCase()} insights right now.`}</p>
         ) : (
           shown.map((insight) => (
             <InsightCard key={insight.key} insight={insight} answer={answers[insight.key]}
@@ -224,9 +225,9 @@ function UnusualPanel({ cards, loading, unavailable, page, onPage, onDismiss, sh
         {loading ? (
           [0, 1, 2].map((i) => <Skeleton key={i} className="h-40 w-full rounded-xl" />)
         ) : unavailable ? (
-          <p className="m-auto text-sm text-muted-foreground">Couldn&apos;t check for unusual activity. Try again.</p>
+          <p className="my-auto w-full text-center text-sm text-muted-foreground">Couldn&apos;t check for unusual activity. Try again.</p>
         ) : cards.length === 0 ? (
-          <p className="m-auto text-sm text-muted-foreground">No unusual activity right now.</p>
+          <p className="my-auto w-full text-center text-sm text-muted-foreground">No unusual activity right now.</p>
         ) : (
           paged.items.map((card) => {
             const { shown, more } = visibleLinks(card.links);

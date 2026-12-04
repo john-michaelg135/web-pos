@@ -8,7 +8,7 @@ import { StaffProvider } from "@/context/AuthContext";
 import { guard } from "@/lib/portal/guard";
 import { rolesForPath } from "@/lib/portal/modules";
 import { mayOpenProbe } from "@/lib/portal/roles";
-import { cardsForTab, numbersLine, pageOf, scopeQuery, statValue, updatedLabel, visibleLinks, type ProbeInsight } from "@/lib/probe";
+import { cardsForTab, minOrdersOf, notEnoughMessage, numbersLine, pageOf, scopeQuery, statValue, updatedLabel, visibleLinks, type ProbeInsight } from "@/lib/probe";
 import { FAKE_PORTAL_URL, FAKE_SECRET, FAKE_SYSTEM, FakePortal, portalFetch } from "./fake-portal";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/probe" }));
@@ -104,6 +104,14 @@ describe("Probe page helpers", () => {
   it("shows pesos for sales and a dash for a missing value", () => {
     expect(statValue("sales", { value: 12500, note: "", tone: null })).toMatch(/12,500/);
     expect(statValue("orders", { value: null, note: "", tone: null })).toBe("—");
+  });
+
+  it("names the minimum api-pos reports, 30 when it says nothing", () => {
+    expect(minOrdersOf({ minOrders: 10 })).toBe(10);
+    expect(minOrdersOf({})).toBe(30);
+    expect(minOrdersOf(null)).toBe(30);
+    expect(notEnoughMessage(10)).toContain("at least 10 completed sales");
+    expect(notEnoughMessage(1)).toContain("at least 1 completed sale in");
   });
 
   it("leaves the branch out of the query for All branches", () => {

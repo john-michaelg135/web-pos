@@ -46,6 +46,8 @@ export interface ProbeInsights {
   locationId: number | null;
   scopeName: string;
   days: 7 | 30;
+  /** Completed sales a period needs before Probe makes cards: 30 unless PROBE_MIN_ORDERS changes it on api-pos. */
+  minOrders?: number;
   run: ProbeRun | null;
   answers: Record<string, boolean>;
 }
@@ -128,6 +130,16 @@ export function statValue(key: keyof ProbeStats, stat: ProbeStat): string {
   if (stat.value === null) return "—";
   return key === "sales" || key === "losses" ? peso.format(stat.value) : stat.value.toLocaleString("en-PH");
 }
+
+export const DEFAULT_MIN_ORDERS = 30;
+
+/** The minimum api-pos reported, or 30 when an older api-pos didn't say. */
+export const minOrdersOf = (data: { minOrders?: number } | null | undefined) =>
+  data?.minOrders && data.minOrders > 0 ? data.minOrders : DEFAULT_MIN_ORDERS;
+
+/** The empty state's explanation, naming the real minimum. */
+export const notEnoughMessage = (minOrders: number) =>
+  `Insights start once there ${minOrders === 1 ? "is at least 1 completed sale" : `are at least ${minOrders} completed sales`} in the period. Until then, Sales Reports shows the numbers so far.`;
 
 /** The api-pos query for a scope: no locationId means "All branches" (or a Manager's own branch). */
 export function scopeQuery(days: number, locationId: number | null) {
