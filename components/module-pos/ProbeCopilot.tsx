@@ -8,7 +8,7 @@ import remarkGfm from "remark-gfm";
 import { RefreshCw, RotateCcw, SendHorizontal, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
-  COPILOT_ENDPOINT, COPILOT_HEADER, CUT_OFF, DAILY_CAP, OFFLINE, RESTOCK_PICK, STARTERS, UNAVAILABLE, askBody, copilotDescription, createEventReader,
+  COPILOT_ENDPOINT, COPILOT_HEADER, CUT_OFF, DAILY_CAP, OFFLINE, RESTOCK_PICK, STARTERS, UNAVAILABLE, askBody, copilotDescription, createEventReader, pageLabel,
   restockFootnote, restockHref, restockLine, safeHref, tidyAnswer, type RestockList, type Turn,
 } from "@/lib/probe-copilot";
 import { cn } from "@/lib/utils";
@@ -46,9 +46,11 @@ function answerComponents(permittedPages: readonly string[], onNavigate: () => v
   return {
     a: ({ href, children }) => {
       const safe = href ? safeHref(href, permittedPages) : null;
+      // A link whose text is just its path ("/stock-management?tab=losses") reads as the page's name instead.
+      const label = typeof children === "string" && children.trim().startsWith("/") ? pageLabel(children.trim()) ?? children : children;
       return safe
-        ? <Link href={safe} onClick={onNavigate} className="font-medium text-[#5b2a86] underline-offset-2 hover:underline">{children}</Link>
-        : <span>{children}</span>;
+        ? <Link href={safe} onClick={onNavigate} className="font-medium text-[#5b2a86] underline-offset-2 hover:underline">{label}</Link>
+        : <span>{label}</span>;
     },
     p: ({ children }) => <p className="m-0">{children}</p>,
     // Headings stay small, with an accent bar: an answer is a chat reply, not a document.
@@ -368,7 +370,7 @@ export function ProbeCopilot({ locationId, scopeName, permittedPages }: { locati
             </div>
 
             <div className="flex flex-col gap-2 border-t border-[#f0edf4] px-5 py-3">
-              <div className="flex items-end gap-2">
+              <div className="flex items-center gap-2">
                 <textarea
                   aria-label="Ask a question" rows={2} maxLength={2000} value={draft} disabled={capped}
                   placeholder={capped ? "No questions left today" : "Ask about your branch…"}

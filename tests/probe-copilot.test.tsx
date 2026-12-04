@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Answer, ProbeCopilot, RestockCards } from "@/components/module-pos/ProbeCopilot";
 import {
-  RESTOCK_PICK, STARTERS, askBody, copilotDescription, createEventReader, requestLinkFrom, restockFootnote, restockHref, restockLine, safeHref, tidyAnswer,
+  RESTOCK_PICK, STARTERS, askBody, copilotDescription, createEventReader, pageLabel, requestLinkFrom, restockFootnote, restockHref, restockLine, safeHref, tidyAnswer,
   type RestockItem, type RestockList,
 } from "@/lib/probe-copilot";
 
@@ -198,5 +198,26 @@ describe("Copilot answer layout", () => {
     expect(html).toContain("counter(step)");
     expect(html).toContain("Next actions</p>");
     expect(html).not.toContain("<h3");
+  });
+});
+
+describe("Copilot links read as page names", () => {
+  it("names pages and Stock Management tabs", () => {
+    expect(pageLabel("/stock-management?tab=losses")).toBe("Stock Management – Stock Losses");
+    expect(pageLabel("/stock-management")).toBe("Stock Management");
+    expect(pageLabel("/manager/reports")).toBe("Sales Reports");
+    expect(pageLabel("/settings")).toBeNull();
+  });
+
+  it("turns a path written in the text into a named link, and leaves real links alone", () => {
+    expect(tidyAnswer("Review losses → /stock-management?tab=losses.")).toBe("Review losses → [Stock Management – Stock Losses](/stock-management?tab=losses).");
+    expect(tidyAnswer("See `/probe`")).toBe("See [Probe](/probe)");
+    expect(tidyAnswer("[Open it](/stock-management?tab=losses)")).toBe("[Open it](/stock-management?tab=losses)");
+    expect(tidyAnswer("Go to /settings")).toBe("Go to /settings");
+  });
+
+  it("shows a link whose text is its own path by the page's name", () => {
+    const html = renderToStaticMarkup(<Answer text="[/stock-management?tab=losses](/stock-management?tab=losses)" permittedPages={["/stock-management"]} />);
+    expect(html).toContain(">Stock Management – Stock Losses</a>");
   });
 });

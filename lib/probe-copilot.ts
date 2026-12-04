@@ -134,9 +134,41 @@ export function restockFootnote(list: RestockList): string {
   return `${source} Nothing has been requested.`;
 }
 
-/** The model's answer, cleaned for display: "•" bullets become Markdown ones, and narrow no-break spaces become plain spaces. */
+/** The pages Copilot may link to, by the name people see in the sidebar. */
+const PAGE_NAMES: Record<string, string> = {
+  "/probe": "Probe",
+  "/stock-management": "Stock Management",
+  "/order-management": "Order Management",
+  "/manager/reports": "Sales Reports",
+};
+/** Stock Management's tabs, as labelled on that page. */
+const STOCK_TABS: Record<string, string> = {
+  levels: "Stock Levels", receive: "Receive Stock", requests: "Stock Requests", history: "Stock History Log", losses: "Stock Losses",
+};
+
+/** "/stock-management?tab=losses" → "Stock Management – Stock Losses"; null for a path Copilot doesn't link to. */
+export function pageLabel(href: string): string | null {
+  let url: URL;
+  try { url = new URL(href, "http://pos.local"); } catch { return null; }
+  const page = PAGE_NAMES[url.pathname];
+  if (!page) return null;
+  const tab = url.pathname === "/stock-management" ? STOCK_TABS[url.searchParams.get("tab") ?? ""] : undefined;
+  return tab ? `${page} – ${tab}` : page;
+}
+
+// A path written out in the text ("→ /stock-management?tab=losses"), not one already inside a Markdown link.
+const BARE_PATH = /(?<![\w/[(])`?(\/(?:probe|stock-management|order-management|manager\/reports)(?:\?[^\s)\]`]*[^\s)\]`.,;:!?])?)`?/g;
+
+/**
+ * The model's answer, cleaned for display: "•" bullets become Markdown ones, narrow no-break spaces become plain spaces,
+ * and a page path written out as text becomes a link named after the page.
+ */
 export function tidyAnswer(text: string): string {
-  return text.replace(/[\u00A0\u2007\u2009\u202F]/g, " ").replace(/^(\s*)•\s+/gm, "$1- ");
+  return text.replace(/[\u00A0\u2007\u2009\u202F]/g, " ").replace(/^(\s*)•\s+/gm, "$1- ")
+    .replace(BARE_PATH, (whole, path: string) => {
+      const label = pageLabel(path);
+      return label ? `[${label}](${path})` : whole;
+    });
 }
 
 /** The Stock Management link Copilot opens, read back on that page: the item, its branch and the quantity to prefill. */

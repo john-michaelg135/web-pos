@@ -80,13 +80,14 @@ const PRIORITY_STYLE = {
 } as const;
 
 const STAT_ORDER: [keyof ProbeStats, string][] = [
-  ["sales", "Completed sales"], ["orders", "Orders"], ["refunds", "Refunds"], ["losses", "Stock losses"], ["stockWatch", "Stock watch"],
+  // Sales, orders and refunds have their own reports; Probe keeps the two cards about stock.
+  ["losses", "Stock losses"], ["stockWatch", "Stock watch"],
 ];
 const TONE = { up: "text-green-700", down: "text-red-700", warn: "text-amber-700" } as const;
 
 function StatRow({ stats }: { stats: ProbeStats | null }) {
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       {STAT_ORDER.map(([key, label]) => {
         const stat = stats?.[key] ?? { value: null, note: "No data yet", tone: null };
         return (
