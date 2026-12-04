@@ -13,7 +13,7 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/context/AuthContext";
 import { MODULES, PROBE_PATH } from "@/lib/portal/modules";
-import { mayOpenProbe } from "@/lib/portal/roles";
+import { isGeneralManager, isSuperUser, mayOpenProbe } from "@/lib/portal/roles";
 import {
   CONFIDENCE_LABELS, CONFIDENCE_SHORT, PRIORITY_LABELS, PROBE_TABS, STATUS_STYLE, TAB_LABELS, cardsForTab, describeUnusual, minOrdersOf, notEnoughMessage,
   pageOf, recordDate, scopeQuery, statValue, statusTone, updatedLabel, visibleLinks, type ProbeConfidence, type ProbeEvidenceRecord, type ProbeInsight, type ProbeInsights, type ProbeScopeInfo,
@@ -99,6 +99,21 @@ function StatRow({ stats }: { stats: ProbeStats | null }) {
         );
       })}
     </div>
+  );
+}
+
+/** The top of the page while it loads, shaped like the "Updated" line, the brief and the stock cards. */
+function TopSkeleton() {
+  return (
+    <>
+      <Skeleton className="-mt-2 h-4 w-80 max-w-full rounded-md" />
+      <div className="rounded-2xl border border-[#e6e1ee] bg-[#faf8fc] px-5 py-4 dark:border-border dark:bg-card">
+        <Skeleton className="h-5 w-56 rounded-md" />
+        <Skeleton className="mt-3 h-3.5 w-full rounded-md" />
+        <Skeleton className="mt-2 h-3.5 w-4/5 rounded-md" />
+      </div>
+      <Skeleton className="h-[92px] w-full rounded-2xl" />
+    </>
   );
 }
 
@@ -640,6 +655,7 @@ export function ViewProbe() {
   const waiting = !!data && !data.run;
   const run = data?.run ?? null;
   const loading = loadingInsights || !scope;
+  const seesEveryBranch = isSuperUser(user?.role) || isGeneralManager(user?.role) || user?.role === "Super Admin";
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -656,6 +672,8 @@ export function ViewProbe() {
             <div className="w-full sm:w-[180px]">
               <CustomSelect aria-label="Period" value={String(days)} onChange={(v) => setDays(v === "30" ? 30 : 7)} options={PERIOD_OPTIONS} />
             </div>
+            {/* Holds the branch picker's place while the branches load, for those who see every branch. */}
+            {!scope && seesEveryBranch && <Skeleton className="h-11 w-full rounded-xl sm:w-56" />}
             {branchOptions.length > 1 && (
               <CustomSelect aria-label="Branch" className="w-full sm:w-56" value={locationId === null ? "all" : String(locationId)}
                 onChange={(v) => setLocationId(v === "all" ? null : Number(v))} options={branchOptions} />
@@ -668,7 +686,7 @@ export function ViewProbe() {
         }
       />
 
-      {run && <p className="-mt-2 m-0 text-xs text-muted-foreground">{updatedLabel(run.createdAt, new Date())} · refreshes each morning at 6:00 am{data && ` · ${data.scopeName}`}</p>}
+      {!loading && run && <p className="-mt-2 m-0 text-xs text-muted-foreground">{updatedLabel(run.createdAt, new Date())} · refreshes each morning at 6:00 am{data && ` · ${data.scopeName}`}</p>}
 
       {error && (
         <section className="rounded-2xl border border-border bg-card px-5 py-4 text-[13px] text-muted-foreground">
@@ -677,8 +695,12 @@ export function ViewProbe() {
         </section>
       )}
 
-      {!loading && <Brief data={data} waiting={waiting} />}
-      {loading ? <Skeleton className="h-[92px] w-full rounded-2xl" /> : <StatRow stats={run?.enoughData ? run.stats : null} />}
+      {loading ? <TopSkeleton /> : (
+        <>
+          <Brief data={data} waiting={waiting} />
+          <StatRow stats={run?.enoughData ? run.stats : null} />
+        </>
+      )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <InsightsPanel data={data} waiting={waiting} loading={loading} cards={cards} tab={tab} onTab={setTab}
