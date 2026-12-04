@@ -93,7 +93,13 @@ export function useProofPhoto(orderId: string | undefined, kind: ProofKind, acti
   useEffect(() => (session === null ? undefined : release), [session, release]);
 
   const upload = useCallback(async (blob: Blob) => {
-    if (isReceipt ? !attemptId : !orderId) return;
+    // Never leave the photo on "Processing" with nothing running: say it can't be sent.
+    if (isReceipt ? !attemptId : !orderId) {
+      setStatus("failed");
+      setError("This photo can't be uploaded here. Close this window, start the payment again and reattach it.");
+      setCanRetry(false);
+      return;
+    }
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
