@@ -177,6 +177,15 @@ export default function StartingCashGate({ locationId, onChange }: StartingCashG
       setAmount("");
       toast.success(`Starting cash of ${peso(value)} recorded.`);
     } catch (err: any) {
+      // The branch's shift is already open (someone else opened the drawer, or the same moment
+      // from another register): carry on with that shift. Its opening float stays as recorded.
+      const open = err?.response?.status === 409 ? err.response.data?.entry : null;
+      if (open) {
+        apply(open);
+        setAmount("");
+        toast.warning(errorMessage(err, "Today's shift is already open for this branch."));
+        return;
+      }
       console.warn("Failed to record starting cash:", err?.message || "Unknown error");
       toast.error(errorMessage(err, "Failed to record starting cash."));
       fetchToday();

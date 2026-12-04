@@ -35,6 +35,7 @@ import { renderVariationBadges } from "@/components/module-pos/utils";
 import { useAuth } from "@/context/AuthContext";
 import { POS_MODULES } from "@/lib/permissions";
 import { useMyLocations } from "@/lib/useMyLocations";
+import { pickRegisterBranch, readRegisterBranch, saveRegisterBranch } from "@/lib/registerBranch";
 import { DeleteConfirmDialog } from "@/components/module-pos/DeleteConfirmDialog";
 import { LocationSelects } from "@/components/module-pos/LocationSelects";
 import { useMediaQuery } from "@/components/module-pos/useMediaQuery";
@@ -124,13 +125,17 @@ export default function ViewSalesProcessing() {
   const [locationName, setLocationName] = useState<string>("");
   const [locationType, setLocationType] = useState<string>("");
 
-  // Resolve the branch this page operates on. Assigned staff are pinned to
-  // their primary (or first) assigned location; super users ("all" scope) fall
-  // back to the default branch since they aren't tied to a single location.
+  // Resolve the branch this page operates on. Assigned staff sell at the register's branch: their
+  // primary (or first) branch unless they picked another of theirs on this device, as a manager
+  // covering another branch's register does (issue #42). Super users ("all" scope) fall back to
+  // the default branch since they aren't tied to a single location.
+  const [registerBranchId, setRegisterBranchId] = useState<number | null>(null);
+  useEffect(() => setRegisterBranchId(readRegisterBranch()), []);
   const assignedLocation = useMemo(
-    () => myLocations.find((l) => l.isPrimary) ?? myLocations[0] ?? null,
-    [myLocations]
+    () => pickRegisterBranch(myLocations, registerBranchId),
+    [myLocations, registerBranchId]
   );
+  const canPickBranch = scope === "assigned" && myLocations.length > 1;
   const effectiveLocationId =
     scope === "assigned" && assignedLocation ? assignedLocation.locationId : 1;
 
@@ -1122,6 +1127,26 @@ export default function ViewSalesProcessing() {
         <h1 className="text-headline-md font-bold tracking-tight text-foreground">Sales Processing</h1>
         <div className="mt-1 text-sm text-muted-foreground flex items-center gap-2">
           <span>Process walk-in and institutional orders</span>
+          {canPickBranch && assignedLocation ? (
+            <select
+              aria-label="Register branch"
+              title={cart.length > 0 ? "Finish or clear the current sale before changing branch." : "The branch whose drawer this register uses"}
+              value={assignedLocation.locationId}
+              disabled={cart.length > 0}
+              onChange={(event) => {
+                const next = Number(event.target.value);
+                saveRegisterBranch(next);
+                setRegisterBranchId(next);
+              }}
+              className="rounded-full border-0 bg-primary/10 px-2.5 py-0.5 text-xs font-bold text-primary focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-70"
+            >
+              {myLocations.map((l) => (
+                <option key={l.locationId} value={l.locationId}>
+                  {l.locationType ? `${l.locationType} - ${l.locationName}` : l.locationName}
+                </option>
+              ))}
+            </select>
+          ) : (
           <Badge variant="secondary" className="text-primary bg-primary/10 font-bold text-xs whitespace-nowrap">
             {scope === "all"
               ? "All Locations"
@@ -1129,6 +1154,7 @@ export default function ViewSalesProcessing() {
                 ? `${locationType} - ${locationName}`
                 : "Store"}
           </Badge>
+          )}
         </div>
         </div>
         {/* POS-PROBE (forecasting and anomaly alerts) is for the owner and POS Managers only. */}
