@@ -151,3 +151,9 @@ export function requestLinkFrom(params: { get(name: string): string | null } | n
   if (!locationId || !variationId || !quantity || quantity > MAX_REQUEST) return null;
   return { locationId, variationId, quantity };
 }
+
+/** The drawer's description: "Advice from Main Branch's sales and stock…", or "all branches'" for the combined view. */
+export function copilotDescription(scopeName: string): string {
+  const whose = !scopeName ? "your branch's" : scopeName === "All branches" ? "all branches'" : `${scopeName}'s`;
+  return `Advice from ${whose} sales and stock. It can't change anything or send a request.`;
+}

@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Answer, ProbeCopilot, RestockCards } from "@/components/module-pos/ProbeCopilot";
 import {
-  RESTOCK_PICK, STARTERS, askBody, createEventReader, openRequestsLine, requestLinkFrom, restockHref, restockLine, safeHref,
+  RESTOCK_PICK, STARTERS, askBody, copilotDescription, createEventReader, openRequestsLine, requestLinkFrom, restockHref, restockLine, safeHref,
   type RestockItem, type RestockList,
 } from "@/lib/probe-copilot";
 
@@ -153,5 +153,21 @@ describe("Legacy Open Probe", () => {
     const layout = readFileSync(path.join(root, "app/(root)/layout.tsx"), "utf8");
     expect(layout).not.toContain("ProbeCopilot");
     expect(readFileSync(path.join(root, "pages/pos/ViewProbe.tsx"), "utf8")).toContain("<ProbeCopilot");
+  });
+});
+
+describe("Copilot drawer follow-ups", () => {
+  it("names whose data it is, with the possessive right for all branches", () => {
+    expect(copilotDescription("All branches")).toBe("Advice from all branches' sales and stock. It can't change anything or send a request.");
+    expect(copilotDescription("Antipolo Store Branch")).toBe("Advice from Antipolo Store Branch's sales and stock. It can't change anything or send a request.");
+    expect(copilotDescription("")).toBe("Advice from your branch's sales and stock. It can't change anything or send a request.");
+  });
+
+  it("dims the whole page, sidebar included", () => {
+    const source = readFileSync(path.join(root, "components/module-pos/ProbeCopilot.tsx"), "utf8");
+    const sidebar = readFileSync(path.join(root, "components/shared/Sidebar.tsx"), "utf8");
+    const highestSidebar = Math.max(...[...sidebar.matchAll(/z-\[(\d+)\]/g)].map((m) => Number(m[1])).filter((z) => z < 1000));
+    const overlay = Number(/Overlay className="[^"]*z-\[(\d+)\]/.exec(source)?.[1]);
+    expect(overlay).toBeGreaterThan(highestSidebar);
   });
 });
