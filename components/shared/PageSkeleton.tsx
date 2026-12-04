@@ -771,7 +771,7 @@ function SharePieSkeleton({ slices }: { slices: number }) {
  * with the same numbering, headings and table columns. `showBranches` and `daily` match the
  * live report: the branch section only shows for all branches, and periods over 62 days trend by month.
  */
-export function ReportSkeleton({ showBranches = true, daily = true }: { showBranches?: boolean; daily?: boolean }) {
+export function ReportSkeleton({ showOnlineSummary = false, showBranches = true, daily = true }: { showOnlineSummary?: boolean; showBranches?: boolean; daily?: boolean }) {
   let n = 0;
   const next = () => ++n;
   return (
@@ -807,6 +807,24 @@ export function ReportSkeleton({ showBranches = true, daily = true }: { showBran
           </div>
         ))}
       </div>
+
+      {showOnlineSummary && (
+        <section className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-4">
+          <div>
+            <h2 className="text-base font-semibold">In-store and online sales</h2>
+            <Bone className="h-4 w-5/6 mt-1" />
+          </div>
+          <div className={cn("grid gap-4", showBranches ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
+            {(showBranches ? ["In-store net sales", "Online sales", "In-store and online"] : ["In-store net sales", "Online sales"]).map(label => (
+              <div key={label} className="rounded-xl border border-border p-4">
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{label}</p>
+                <Bone className="h-8 w-32 mt-1.5" />
+                <Bone className="h-3 w-24 mt-2" />
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <ReportSectionSkeleton number={next()} title="Sales summary" subtitle="This period against the matching earlier period">
         <SalesSummarySkeleton />
@@ -892,7 +910,7 @@ export function ReportSkeleton({ showBranches = true, daily = true }: { showBran
 
 /** Draws the tabs this Staff member will get: Online Sales for the General Manager and Owner, never for branch Managers. */
 export function SalesReportPageSkeleton() {
-  const { tabs, canSubmitReport } = useSalesReportTabs();
+  const { tabs, canSubmitReport, canOnlineSales } = useSalesReportTabs();
   const activeTab = useUrlTab(tabs.map(tab => tab.value), "analytics");
   const online = activeTab === "online";
   return (
@@ -912,7 +930,7 @@ export function SalesReportPageSkeleton() {
         </div>
       </div>
       <SubtabSkeleton labels={tabs.map((tab) => tab.label)} />
-      {online ? <OnlineSalesReportBody /> : <ReportSkeleton />}
+      {online ? <OnlineSalesReportBody /> : <ReportSkeleton showOnlineSummary={activeTab === "analytics" && canOnlineSales} />}
     </Shell>
   );
 }

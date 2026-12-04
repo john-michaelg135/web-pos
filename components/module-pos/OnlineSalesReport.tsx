@@ -2,9 +2,6 @@
 
 import { useEffect, useState } from "react";
 
-import { ArrowRight } from "lucide-react";
-
-import { Button } from "@/components/ui/button";
 import { Bone } from "@/components/shared/PageSkeleton";
 import { peso } from "@/components/module-pos/SalesReport";
 import { OnlineSalesReportBody, centavosToPeso } from "./OnlineSalesReportBody";
@@ -70,14 +67,13 @@ export function OnlineSalesReport({ from, to }: { from: string; to: string }) {
  * The main Sales Report's look at online sales: in-store net sales, online sales and, for all branches, both together.
  * Online sales are company-wide, so they are never added to a single branch's figure.
  */
-export function OnlineSalesSummary({ from, to, inStoreNetSales, branchLabel, onOpenDetail }: {
+export function OnlineSalesSummary({ from, to, inStoreNetSales, branchLabel }: {
   from: string;
   to: string;
   /** Pesos, or null while the in-store report loads. */
   inStoreNetSales: number | null;
   /** The branch the in-store figure is for, or null for every branch. */
   branchLabel: string | null;
-  onOpenDetail: () => void;
 }) {
   const loaded = useOnlineSales(from, to);
   const onlinePesos = loaded?.ok ? loaded.data.sales / 100 : null;
@@ -100,7 +96,7 @@ export function OnlineSalesSummary({ from, to, inStoreNetSales, branchLabel, onO
   ];
 
   return (
-    <section aria-label="In-store and online sales" className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-4 print:hidden">
+    <section aria-label="In-store and online sales" className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-4 print:break-inside-avoid print:p-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-foreground m-0">In-store and online sales</h2>
@@ -109,12 +105,8 @@ export function OnlineSalesSummary({ from, to, inStoreNetSales, branchLabel, onO
             the in-store figures in this report.
           </p>
         </div>
-        <Button variant="outline" size="sm" className="gap-1.5 shrink-0" onClick={onOpenDetail}>
-          Online sales by product
-          <ArrowRight className="h-3.5 w-3.5" />
-        </Button>
       </div>
-      <div className={cn("grid grid-cols-1 gap-4", figures.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
+      <div className={cn("grid grid-cols-1 gap-4", figures.length === 3 ? "sm:grid-cols-3 print:grid-cols-3" : "sm:grid-cols-2 print:grid-cols-2")}>
         {figures.map((figure) => (
           <div key={figure.label} className="rounded-xl border border-border p-4 min-w-0">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0">{figure.label}</p>

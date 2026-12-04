@@ -149,7 +149,7 @@ interface SalesReportProps extends SalesReportMeta {
   onData?: (data: SalesReportData | null) => void;
   /** Signature drawn before printing (PNG data URL), placed on the printed sign-off. */
   signature?: string | null;
-  /** Shown on screen under the key figures, such as the General Manager's online sales. */
+  /** Shown under the key figures, such as the General Manager's online sales. */
   afterKeyFigures?: ReactNode;
   /** Change it to load the report again with the same filters (e.g. after its figures changed). */
   reloadKey?: number;
@@ -682,6 +682,7 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
     return (
       <div role="status" aria-label="Loading sales report">
         <ReportSkeleton
+          showOnlineSummary={!!afterKeyFigures}
           showBranches={!locationId}
           // Same rule as the API: periods up to 62 days trend by day.
           daily={!!dateFrom && (dateTo ? new Date(dateTo) : new Date()).getTime() - new Date(dateFrom).getTime() <= 62 * 86_400_000}

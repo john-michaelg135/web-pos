@@ -425,7 +425,6 @@ export function ViewSalesAnalytics() {
                   to={onlineTo}
                   inStoreNetSales={reportData ? reportData.current.netSales : null}
                   branchLabel={branchName}
-                  onOpenDetail={() => setUrlTab("online")}
                 />
               ) : undefined
             }
