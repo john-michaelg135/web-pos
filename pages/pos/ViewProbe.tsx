@@ -102,10 +102,12 @@ function StatRow({ stats }: { stats: ProbeStats | null }) {
   );
 }
 
-/** The top of the page while it loads, shaped like the brief. */
+/** The top of the page while it loads, shaped like the "Updated" line and the brief. */
 function TopSkeleton() {
   return (
     <>
+      {/* The "Updated … · refreshes each morning at 6:00 am · branch" line: 12px text on a 16px line, pulled up 8px. */}
+      <Skeleton className="-mt-2 h-4 w-[22rem] max-w-full rounded-md" />
       <div className="rounded-2xl border border-[#e6e1ee] bg-[#faf8fc] px-5 py-4 dark:border-border dark:bg-card">
         <Skeleton className="h-5 w-56 rounded-md" />
         <Skeleton className="mt-3 h-3.5 w-full rounded-md" />
