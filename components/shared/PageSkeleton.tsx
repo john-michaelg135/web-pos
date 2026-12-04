@@ -10,6 +10,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { compactSubtabClass, subtabClass, subtabListClass } from "@/components/ui/subtab-styles";
 import { cn } from "@/lib/utils";
 import { useSalesReportTabs } from "@/components/module-pos/salesReportTabs";
+import { ProbeSkeleton } from "@/pages/pos/ViewProbe";
 
 /*
  * Loading skeletons that mirror each page: real titles, tab labels and table headers,
@@ -1168,6 +1169,7 @@ export function RouteSkeleton({ pathname }: { pathname: string }) {
   if (pathname.startsWith("/stock-management")) return <StockManagementSkeleton />;
   if (pathname.startsWith("/location-management")) return <LocationManagementSkeleton />;
   if (pathname.startsWith("/manager/reports")) return <SalesReportPageSkeleton />;
+  if (pathname.startsWith("/probe")) return <ProbeSkeleton />;
   if (pathname.startsWith("/manager/starting-cash")) {
     return (
       <Shell label="Loading starting cash records">

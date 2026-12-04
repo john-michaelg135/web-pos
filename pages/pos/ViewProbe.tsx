@@ -513,6 +513,68 @@ function HowThisWorks() {
   );
 }
 
+/** The page title, period and branch pickers and refresh button; shared by the page and its route skeleton. */
+function ProbeHeader({ days, onDays, branchBone, branchPicker, refreshing, onRefresh }: {
+  days: 7 | 30;
+  onDays: (days: 7 | 30) => void;
+  branchBone: boolean;
+  branchPicker?: ReactNode;
+  refreshing: boolean;
+  onRefresh: () => void;
+}) {
+  return (
+    <PageHeader
+      title="Probe"
+      badge={
+        <span className="inline-flex items-center gap-1 rounded-full bg-[#f5f0fa] px-2 py-0.5 text-xs font-medium text-[#5b2a86]">
+          <AiMark className="h-3 w-3" />Suggestions only
+        </span>
+      }
+      subtitle="Predictive Restocking and Outlier Behavior Engine (Probe) uses AI Analytics technology to come up with stock predictions and flags unusual activities."
+      actions={
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="w-full sm:w-[180px]">
+            <CustomSelect aria-label="Period" value={String(days)} onChange={(v) => onDays(v === "30" ? 30 : 7)} options={PERIOD_OPTIONS} />
+          </div>
+          {/* Holds the branch picker's place while the branches load, for those who see every branch. CustomSelect's
+              inline width wins over its class, so the picker is its 180px minimum, as tall as 13px text plus 8px padding. */}
+          {branchBone && <Skeleton className="w-full sm:w-[180px]" style={{ height: 37.5, borderRadius: 10 }} />}
+          {branchPicker}
+          <button type="button" onClick={onRefresh} disabled={refreshing} aria-label="Refresh Probe"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted disabled:opacity-60">
+            <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
+          </button>
+        </div>
+      }
+    />
+  );
+}
+
+/** Who sees the branch picker: those who see every branch. A Manager is kept to their own branch. */
+const seesEveryBranchOf = (role: string | undefined) => isSuperUser(role) || isGeneralManager(role) || role === "Super Admin";
+
+/**
+ * Probe as it looks on its first load, for loading states above the page (the branch check, a route change):
+ * the same header, brief, stat cards and panels the page shows until its first answer, inside the page's own padding.
+ */
+export function ProbeSkeleton() {
+  const { user } = useAuth();
+  const noop = () => {};
+  return (
+    <div role="status" aria-label="Loading Probe" className="w-full px-6 pt-8 pb-7 md:px-8">
+      <div className="flex min-w-0 flex-col gap-5">
+        <ProbeHeader days={30} onDays={noop} branchBone={seesEveryBranchOf(user?.role)} refreshing onRefresh={noop} />
+        <TopSkeleton summaryLines={1} />
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <InsightsPanel data={null} waiting={false} loading cards={[]} tab="all" onTab={noop} onDismiss={noop} onEvidence={noop} />
+          <UnusualPanel cards={[]} loading unavailable={false} page={0} onPage={noop} onDismiss={noop} showBranch={false} />
+        </div>
+        <HowThisWorks />
+      </div>
+    </div>
+  );
+}
+
 /**
  * Probe (issue #39): what changed at a branch, what to look at next, and unusual activity now. Opened by Role
  * (Manager, POS Manager, General Manager, Admin, CEO); api-pos checks the Role and the branch again on every call.
@@ -685,37 +747,16 @@ export function ViewProbe() {
   const waiting = !!data && !data.run;
   const run = data?.run ?? null;
   const loading = loadingInsights || !scope;
-  const seesEveryBranch = isSuperUser(user?.role) || isGeneralManager(user?.role) || user?.role === "Super Admin";
+  const seesEveryBranch = seesEveryBranchOf(user?.role);
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      <PageHeader
-        title="Probe"
-        badge={
-          <span className="inline-flex items-center gap-1 rounded-full bg-[#f5f0fa] px-2 py-0.5 text-xs font-medium text-[#5b2a86]">
-            <AiMark className="h-3 w-3" />Suggestions only
-          </span>
-        }
-        subtitle="Predictive Restocking and Outlier Behavior Engine (Probe) uses AI Analytics technology to come up with stock predictions and flags unusual activities."
-        actions={
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div className="w-full sm:w-[180px]">
-              <CustomSelect aria-label="Period" value={String(days)} onChange={(v) => setDays(v === "30" ? 30 : 7)} options={PERIOD_OPTIONS} />
-            </div>
-            {/* Holds the branch picker's place while the branches load, for those who see every branch. CustomSelect's
-                inline width wins over its class, so the picker is its 180px minimum, as tall as 13px text plus 8px padding. */}
-            {!scope && seesEveryBranch && <Skeleton className="w-full sm:w-[180px]" style={{ height: 37.5, borderRadius: 10 }} />}
-            {branchOptions.length > 1 && (
-              <CustomSelect aria-label="Branch" className="w-full sm:w-56" value={locationId === null ? "all" : String(locationId)}
-                onChange={(v) => setLocationId(v === "all" ? null : Number(v))} options={branchOptions} />
-            )}
-            <button type="button" onClick={() => setReload((n) => n + 1)} disabled={loadingInsights || loadingUnusual} aria-label="Refresh Probe"
-              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted disabled:opacity-60">
-              <RefreshCw className={cn("h-4 w-4", (loadingInsights || loadingUnusual) && "animate-spin")} />
-            </button>
-          </div>
-        }
-      />
+      <ProbeHeader days={days} onDays={setDays} branchBone={!scope && seesEveryBranch} refreshing={loadingInsights || loadingUnusual}
+        onRefresh={() => setReload((n) => n + 1)}
+        branchPicker={branchOptions.length > 1 && (
+          <CustomSelect aria-label="Branch" className="w-full sm:w-56" value={locationId === null ? "all" : String(locationId)}
+            onChange={(v) => setLocationId(v === "all" ? null : Number(v))} options={branchOptions} />
+        )} />
 
       {!loading && run && <p className="-mt-2 m-0 text-xs text-muted-foreground">{updatedLabel(run.createdAt, new Date())} · refreshes each morning at 6:00 am{data && ` · ${data.scopeName}`}</p>}
 
