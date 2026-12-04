@@ -38,6 +38,9 @@ const BULLETS = "m-0 list-none space-y-1.5 p-0 [&>li]:relative [&>li]:pl-4 [&>li
 /** Numbered steps as small purple badges. */
 const STEPS = "m-0 list-none space-y-2 p-0 [counter-reset:step] [&>li]:relative [&>li]:pl-7 [&>li]:[counter-increment:step] [&>li]:before:absolute [&>li]:before:left-0 [&>li]:before:top-px [&>li]:before:flex [&>li]:before:size-5 [&>li]:before:items-center [&>li]:before:justify-center [&>li]:before:rounded-full [&>li]:before:bg-[#f5f0fa] [&>li]:before:text-[11px] [&>li]:before:font-semibold [&>li]:before:text-[#5b2a86] [&>li]:before:content-[counter(step)]";
 
+/** Table cells in the drawer: smaller than app/pos-overrides.css's page tables, whose rules use !important. */
+const TABLE_CELL = "px-2! py-1.5!";
+
 /** Markdown drawn in the drawer's style; links outside the person's pages show as plain text, and images never load. */
 function answerComponents(permittedPages: readonly string[], onNavigate: () => void): Components {
   return {
@@ -62,14 +65,14 @@ function answerComponents(permittedPages: readonly string[], onNavigate: () => v
     blockquote: ({ children }) => <blockquote className="m-0 border-l-2 border-[#d8c7ea] pl-3 text-[#52525b]">{children}</blockquote>,
     hr: () => <hr className="border-[#f0edf4]" />,
     table: ({ children }) => (
-      <div className="overflow-x-auto rounded-lg border border-[#ece8f1] px-2">
-        <table className="w-full text-left text-xs">{children}</table>
+      <div className="overflow-x-auto rounded-lg border border-[#ece8f1]">
+        <table className="w-full text-left">{children}</table>
       </div>
     ),
-    th: ({ children, style }) => <th align={alignOf(style)} className="whitespace-nowrap py-1.5 pr-2 text-[11px] font-semibold text-muted-foreground">{children}</th>,
+    th: ({ children, style }) => <th align={alignOf(style)} className={cn(TABLE_CELL, "whitespace-nowrap text-[10px]! tracking-wide!")}>{children}</th>,
     td: ({ children, style }) => {
       const align = alignOf(style);
-      return <td align={align} className={cn("py-1.5 pr-2 align-top", align === "right" && "whitespace-nowrap")}>{children}</td>;
+      return <td align={align} className={cn(TABLE_CELL, "text-[11.5px]! leading-snug align-top!", align === "right" && "whitespace-nowrap")}>{children}</td>;
     },
   };
 }
