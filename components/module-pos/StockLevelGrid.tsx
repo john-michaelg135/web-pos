@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { apiClient } from "@/components/module-pos/api";
 import { StockResponseDto } from "@/components/module-pos/api/api";
 import { renderVariationBadges } from "@/components/module-pos/utils";
@@ -39,6 +39,9 @@ interface StockLevelGridProps {
   openRequestCounts?: Record<string, number>;
   /** Opens the Requests tab for one item (from its open-requests chip). */
   onViewRequests?: (stock: { variationId: number; variationName: string; productName: string }) => void;
+  /** Copilot's request link (issue #46): once the stock loads, open this item at this branch, or report that it isn't stocked there. */
+  openOnLoad?: { locationId: number; variationId: number } | null;
+  onOpenOnLoad?: (stock: ParsedStock | null) => void;
 }
 
 /** "2 open requests" on an item that has stock on its way from IMS; hidden when there are none. */
@@ -60,14 +63,14 @@ function OpenRequestsChip({ count, onClick }: { count: number; onClick?: () => v
 }
 
 // Extends StockResponseDto with parsed fields
-interface ParsedStock extends Omit<StockResponseDto, 'productName' | 'quantity'> {
+export interface ParsedStock extends Omit<StockResponseDto, 'productName' | 'quantity'> {
   variationName: string;
   lowStockThreshold: number; // mock threshold for now, or fetch from low-stock api
   productName: string;
   quantity: number;
 }
 
-export function StockLevelGrid({ selectedLocation, searchQuery, viewMode, onAdjustStock, canSwitchLocation = true, hiddenLocationIds = [], focusVariationId = null, openRequestCounts = {}, onViewRequests }: StockLevelGridProps) {
+export function StockLevelGrid({ selectedLocation, searchQuery, viewMode, onAdjustStock, canSwitchLocation = true, hiddenLocationIds = [], focusVariationId = null, openRequestCounts = {}, onViewRequests, openOnLoad = null, onOpenOnLoad }: StockLevelGridProps) {
   const [stocks, setStocks] = useState<ParsedStock[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   // Self-managed search state (mirrors ProductTable). Falls back to the controlled
@@ -80,6 +83,18 @@ export function StockLevelGrid({ selectedLocation, searchQuery, viewMode, onAdju
   const border = dark ? "#2d3748" : "#e4e7ec";
   const inputBg = dark ? "#1a2231" : "#ffffff";
   const muted = dark ? "#8899aa" : "#667085";
+
+  // Copilot's link: once both the stock and the link are ready, report the item once (found or not).
+  const openKey = openOnLoad ? `${openOnLoad.locationId}:${openOnLoad.variationId}` : null;
+  const reported = useRef<string | null>(null);
+  const onOpenOnLoadRef = useRef(onOpenOnLoad);
+  useEffect(() => { onOpenOnLoadRef.current = onOpenOnLoad; });
+  useEffect(() => {
+    if (!openOnLoad || !openKey || isLoading || reported.current === openKey) return;
+    reported.current = openKey;
+    const found = stocks.find((s) => Number(s.locationId) === openOnLoad.locationId && Number(s.variationId) === openOnLoad.variationId) ?? null;
+    onOpenOnLoadRef.current?.(found);
+  }, [openKey, openOnLoad, isLoading, stocks]);
 
   useEffect(() => {
     const fetchStock = async () => {

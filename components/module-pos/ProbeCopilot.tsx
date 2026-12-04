@@ -1,0 +1,367 @@
+"use client";
+
+import Link from "next/link";
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import ReactMarkdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { RefreshCw, RotateCcw, SendHorizontal, Sparkles, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  COPILOT_ENDPOINT, COPILOT_HEADER, CUT_OFF, DAILY_CAP, OFFLINE, RESTOCK_PICK, STARTERS, UNAVAILABLE, askBody, createEventReader, openRequestsLine,
+  restockHref, restockLine, safeHref, type RestockList, type Turn,
+} from "@/lib/probe-copilot";
+import { cn } from "@/lib/utils";
+
+const DRAFT_KEY = "pos:probe-copilot-draft";
+
+type Status = { kind: "idle" } | { kind: "thinking" } | { kind: "streaming" } | { kind: "failed"; reason: string; retry: boolean };
+
+function readDraft(): string {
+  try { return sessionStorage.getItem(DRAFT_KEY) ?? ""; } catch { return ""; }
+}
+function saveDraft(text: string) {
+  try { if (text) sessionStorage.setItem(DRAFT_KEY, text); else sessionStorage.removeItem(DRAFT_KEY); } catch { /* the draft is a convenience */ }
+}
+
+function AiMark({ className }: { className?: string }) {
+  return <Sparkles aria-hidden className={cn("h-3.5 w-3.5 shrink-0 text-[#5b2a86]", className)} />;
+}
+
+/** A Markdown column marked `---:` lines up on the right, as money and counts do elsewhere. */
+const alignOf = (style: CSSProperties | undefined) => (style?.textAlign === "right" ? "right" : "left");
+
+/** Markdown drawn in the drawer's style; links outside the person's pages show as plain text, and images never load. */
+function answerComponents(permittedPages: readonly string[], onNavigate: () => void): Components {
+  return {
+    a: ({ href, children }) => {
+      const safe = href ? safeHref(href, permittedPages) : null;
+      return safe
+        ? <Link href={safe} onClick={onNavigate} className="font-medium text-[#5b2a86] underline-offset-2 hover:underline">{children}</Link>
+        : <span>{children}</span>;
+    },
+    p: ({ children }) => <p className="m-0">{children}</p>,
+    h1: ({ children }) => <p className="m-0 font-semibold">{children}</p>,
+    h2: ({ children }) => <p className="m-0 font-semibold">{children}</p>,
+    h3: ({ children }) => <p className="m-0 font-semibold">{children}</p>,
+    h4: ({ children }) => <p className="m-0 font-semibold">{children}</p>,
+    ul: ({ children }) => <ul className="m-0 ml-4 list-disc space-y-1 p-0">{children}</ul>,
+    ol: ({ children }) => <ol className="m-0 ml-4 list-decimal space-y-1 p-0">{children}</ol>,
+    strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
+    table: ({ children }) => (
+      <div className="overflow-x-auto rounded-lg border border-[#ece8f1] px-2">
+        <table className="w-full text-left text-xs">{children}</table>
+      </div>
+    ),
+    th: ({ children, style }) => <th align={alignOf(style)} className="whitespace-nowrap py-1.5 pr-2 text-[11px] font-semibold text-muted-foreground">{children}</th>,
+    td: ({ children, style }) => {
+      const align = alignOf(style);
+      return <td align={align} className={cn("py-1.5 pr-2 align-top", align === "right" && "whitespace-nowrap")}>{children}</td>;
+    },
+  };
+}
+
+/** The AI's answer as Markdown (tables included), with safe links and no raw HTML or images. */
+export function Answer({ text, permittedPages, onNavigate = () => {} }: { text: string; permittedPages: readonly string[]; onNavigate?: () => void }) {
+  const components = useMemo(() => answerComponents(permittedPages, onNavigate), [permittedPages, onNavigate]);
+  // The model sometimes writes "•" bullets, which Markdown doesn't know.
+  const markdown = text.replace(/^(\s*)•\s+/gm, "$1- ");
+  return (
+    <div className="space-y-2">
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components} disallowedElements={["img"]} unwrapDisallowed>
+        {markdown}
+      </ReactMarkdown>
+    </div>
+  );
+}
+
+/** Predictive restocking's cards, worked out and checked by api-pos. The button opens the request form; it never sends one. */
+export function RestockCards({ list, onNavigate = () => {} }: { list: RestockList; onNavigate?: () => void }) {
+  const withBranch = list.locationId === null;
+  if (list.items.length === 0) {
+    return (
+      <p className="m-0 rounded-xl border border-[#ece8f1] bg-[#faf8fc] px-3 py-2 text-xs text-foreground">
+        Nothing at {list.scopeName} runs out in the next {list.horizonDays} days at the expected pace.
+        {list.covered > 0 && ` ${list.covered} ${list.covered === 1 ? "item is" : "items are"} already covered by open requests.`}
+      </p>
+    );
+  }
+  const stockLink = `/stock-management?tab=levels${list.locationId ? `&locationId=${list.locationId}` : ""}`;
+  return (
+    <div className="flex flex-col gap-2" data-restock>
+      {list.items.map((item) => {
+        const href = restockHref(item);
+        return (
+          <div key={`${item.locationId}:${item.variationId}`} className="rounded-xl border border-[#ece8f1] bg-white px-3 py-2.5 text-xs text-[#18181b]">
+            <div className="flex items-start justify-between gap-2">
+              <p className="m-0 text-[13px] font-semibold leading-snug">{item.name}</p>
+              <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                item.priority === "high" ? "bg-[#fdecec] text-[#b42318]" : "bg-[#fff5e0] text-[#9a6200]")}>
+                {item.priority === "high" ? "High" : "Watch"}
+              </span>
+            </div>
+            <p className="m-0 mt-1 text-muted-foreground">{restockLine(item, withBranch)}</p>
+            <p className="m-0 mt-0.5 text-muted-foreground">
+              {openRequestsLine(item)} · Expected to sell {item.predicted} in {list.horizonDays} days ·{" "}
+              <span className="font-semibold text-foreground">Suggested request: {item.suggested}</span>
+            </p>
+            <p className="m-0 mt-1 flex items-start gap-1 text-[11px] text-[#5b2a86]">
+              {item.source === "ai" ? <><AiMark className="mt-px h-3 w-3" /><span>AI forecast{item.reason ? `: ${item.reason}` : ""}</span></> : <span className="text-muted-foreground">Average pace</span>}
+            </p>
+            {href && (
+              <div className="mt-2 flex justify-end">
+                <Link href={href} onClick={onNavigate}
+                  className="inline-flex items-center rounded-lg bg-[#5b2a86] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#4a2270] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b794d6]">
+                  Open a Stock Request
+                </Link>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {list.more > 0 && (
+        <p className="m-0 text-xs text-muted-foreground">
+          +{list.more} more {list.more === 1 ? "item" : "items"} running low ·{" "}
+          <Link href={stockLink} onClick={onNavigate} className="font-medium text-[#5b2a86] hover:underline">See Stock Levels</Link>
+        </p>
+      )}
+      {list.covered > 0 && (
+        <p className="m-0 text-xs text-muted-foreground">{list.covered} {list.covered === 1 ? "item is" : "items are"} already covered by open requests.</p>
+      )}
+      <p className="m-0 text-[11px] text-muted-foreground">AI forecast from the last 28 days of sales, checked against the average pace. Nothing has been requested.</p>
+    </div>
+  );
+}
+
+/**
+ * Copilot on the Probe page (issue #46): a floating button that opens a chat drawer advising from the branch's own
+ * data, ported from CREOMS. Advice only: it can't change anything or send a stock request. The conversation lives
+ * for this visit; only an unsent draft is kept in the tab. No timers, no polling.
+ */
+export function ProbeCopilot({ locationId, scopeName, permittedPages }: { locationId: number | null; scopeName: string; permittedPages: readonly string[] }) {
+  const [open, setOpen] = useState(false);
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [status, setStatus] = useState<Status>({ kind: "idle" });
+  // The textarea only renders once the drawer opens, so reading the tab's draft here can't mismatch the server render.
+  const [draft, setDraft] = useState(() => (typeof window === "undefined" ? "" : readDraft()));
+  const [left, setLeft] = useState<number | null>(null);
+  const abort = useRef<AbortController | null>(null);
+  const bottom = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => { bottom.current?.scrollIntoView?.({ block: "end" }); }, [turns, status]);
+  useEffect(() => () => abort.current?.abort(), []);
+
+  // A new branch on the page starts a new chat: answers about one branch don't carry to another.
+  const [chatFor, setChatFor] = useState(locationId);
+  if (chatFor !== locationId) {
+    setChatFor(locationId);
+    abort.current?.abort();
+    setTurns([]);
+    setStatus({ kind: "idle" });
+  }
+
+  const busy = status.kind === "thinking" || status.kind === "streaming";
+  const capped = left !== null && left <= 0;
+
+  async function refreshLeft() {
+    try {
+      const res = await fetch(COPILOT_ENDPOINT, { method: "GET", cache: "no-store", credentials: "same-origin" });
+      const body = (await res.json().catch(() => null)) as { left?: unknown } | null;
+      if (res.ok && typeof body?.left === "number") setLeft(body.left);
+    } catch { /* the count from the last answer stays */ }
+  }
+
+  function openDrawer() {
+    setOpen(true);
+    // Read once on open (on this action, never on a timer).
+    void refreshLeft();
+  }
+
+  async function send(conversation: Turn[], restock: boolean) {
+    abort.current?.abort();
+    const controller = new AbortController();
+    abort.current = controller;
+    setTurns(conversation);
+    setStatus({ kind: "thinking" });
+    const answer: Turn = { role: "assistant", text: "", restockPick: restock };
+    const show = () => setTurns([...conversation, { ...answer }]);
+    try {
+      const res = await fetch(COPILOT_ENDPOINT, {
+        method: "POST", signal: controller.signal, credentials: "same-origin",
+        headers: { "content-type": "application/json", [COPILOT_HEADER]: "1" },
+        body: JSON.stringify(askBody(conversation, locationId, restock)),
+      });
+      if (!res.ok || !res.body) {
+        const body = (await res.json().catch(() => null)) as { reason?: string; message?: string } | null;
+        if (res.status === 429) setLeft(0);
+        setStatus({ kind: "failed", reason: body?.reason ?? body?.message ?? UNAVAILABLE, retry: res.status !== 429 && res.status !== 403 });
+        return;
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      const events = createEventReader();
+      let failed: Status | null = null;
+      const apply = (list: ReturnType<typeof events.push>) => {
+        for (const e of list) {
+          if (e.type === "restock") answer.restock = e;
+          else if (e.type === "text") answer.text += e.delta;
+          else if (e.type === "done") setLeft(e.left);
+          else if (e.type === "cutoff") answer.text += `\n\n_${CUT_OFF}_`;
+          else if (e.type === "error") failed = { kind: "failed", reason: e.reason || UNAVAILABLE, retry: e.retry !== false };
+        }
+        if (answer.text || answer.restock) {
+          show();
+          setStatus({ kind: "streaming" });
+        }
+      };
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        apply(events.push(decoder.decode(value, { stream: true })));
+      }
+      apply(events.push(decoder.decode()));
+      apply(events.end());
+      if (failed && !answer.text && !answer.restock) {
+        setTurns(conversation);
+        setStatus(failed);
+        return;
+      }
+      show();
+      setStatus({ kind: "idle" });
+    } catch {
+      if (controller.signal.aborted) return;
+      setStatus({ kind: "failed", reason: OFFLINE, retry: true });
+    }
+  }
+
+  function ask(text: string) {
+    const question = text.trim();
+    if (!question || busy || capped) return;
+    setDraft("");
+    saveDraft("");
+    void send([...turns.filter((t) => t.text || t.restock), { role: "user", text: question }], question === RESTOCK_PICK);
+  }
+
+  function retry() {
+    const lastUser = turns.findLastIndex((t) => t.role === "user");
+    if (lastUser >= 0) void send(turns.slice(0, lastUser + 1), turns[lastUser].text === RESTOCK_PICK);
+  }
+
+  function newChat() {
+    abort.current?.abort();
+    setTurns([]);
+    setStatus({ kind: "idle" });
+  }
+
+  const close = () => setOpen(false);
+  const lastTurn = turns.at(-1);
+
+  return (
+    <>
+      {!open && (
+        <button type="button" aria-label="Copilot" title="Copilot" onClick={openDrawer}
+          className="fixed bottom-6 right-6 z-40 flex size-12 items-center justify-center rounded-full bg-[#5b2a86] text-white shadow-lg shadow-[#5b2a86]/30 transition hover:bg-[#4a2270] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b794d6] focus-visible:ring-offset-2">
+          <Sparkles className="size-5" aria-hidden />
+        </button>
+      )}
+      <DialogPrimitive.Root open={open} onOpenChange={(next) => { setOpen(next); if (!next) abort.current?.abort(); }}>
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/20" />
+          <DialogPrimitive.Content
+            className="fixed inset-y-0 right-0 z-50 flex h-full w-full flex-col overflow-hidden border-l border-border bg-background shadow-lg sm:max-w-[28rem]">
+            <div className="flex flex-col gap-1 border-b border-[#f0edf4] px-5 pb-4 pt-5">
+              <div className="flex items-center gap-2">
+                <DialogPrimitive.Close asChild>
+                  <button type="button" aria-label="Close Copilot" title="Close"
+                    className="-ml-1 rounded-lg p-1 text-[#71717a] transition hover:bg-[#f5f0fa] hover:text-[#18181b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b794d6]">
+                    <X className="size-4" aria-hidden />
+                  </button>
+                </DialogPrimitive.Close>
+                <DialogPrimitive.Title className="m-0 flex items-center gap-1.5 text-base font-semibold text-[#18181b]"><AiMark className="h-4 w-4" />Copilot</DialogPrimitive.Title>
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#f5f0fa] px-2 py-0.5 text-[11px] font-medium text-[#5b2a86]"><AiMark className="h-3 w-3" />Advice only</span>
+              </div>
+              <DialogPrimitive.Description className="m-0 text-xs text-[#71717a]">
+                Advice from {scopeName ? `${scopeName}'s` : "your branch's"} sales and stock. It can&apos;t change anything or send a request.
+              </DialogPrimitive.Description>
+            </div>
+
+            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4 text-sm">
+              {turns.length === 0 && (
+                <div className="flex flex-col gap-3">
+                  <p className="m-0 text-xs text-[#71717a]">Ask about sales, stock, refunds or what to restock. Try one of these:</p>
+                  <div className="flex flex-wrap gap-2">
+                    {STARTERS.map((s) => (
+                      <button key={s} type="button" disabled={capped} onClick={() => ask(s)}
+                        className={cn("rounded-full px-3 py-1 text-xs font-medium disabled:opacity-50",
+                          s === RESTOCK_PICK
+                            ? "inline-flex items-center gap-1 border border-[#5b2a86] bg-[#5b2a86] text-white hover:bg-[#4a2270]"
+                            : "border border-[#e6dcf0] bg-[#faf8fc] text-[#5b2a86] hover:bg-[#f5f0fa]")}>
+                        {s === RESTOCK_PICK && <Sparkles className="h-3 w-3" aria-hidden />}
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {turns.map((t, i) => (
+                <Fragment key={i}>
+                  {t.role === "user"
+                    ? <div data-turn="user" className="ml-auto max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-sm bg-[#5b2a86] px-3 py-2 text-white">{t.text}</div>
+                    : (
+                      <div data-turn="assistant" className="flex max-w-[95%] flex-col gap-2 rounded-2xl rounded-bl-sm border border-[#ece8f1] bg-white px-3 py-2 text-[#18181b]">
+                        <p className="m-0 flex items-center gap-1 text-[11px] font-medium text-[#5b2a86]"><AiMark className="h-3 w-3" />Copilot</p>
+                        {t.restock && <RestockCards list={t.restock} onNavigate={close} />}
+                        {t.text && <Answer text={t.text} permittedPages={permittedPages} onNavigate={close} />}
+                      </div>
+                    )}
+                </Fragment>
+              ))}
+              {lastTurn?.role === "assistant" && lastTurn.restockPick && status.kind === "idle" && !capped && (
+                <button type="button" onClick={() => ask(RESTOCK_PICK)}
+                  className="inline-flex w-fit items-center gap-1 rounded-full border border-[#e6dcf0] bg-[#faf8fc] px-3 py-1 text-xs font-medium text-[#5b2a86] hover:bg-[#f5f0fa]">
+                  <RefreshCw className="h-3 w-3" aria-hidden />Refresh restock list
+                </button>
+              )}
+              {status.kind === "thinking" && (
+                <div role="status" className="flex items-center gap-2 text-xs text-[#71717a]">
+                  <AiMark className="h-3 w-3 animate-pulse" /> Thinking…
+                </div>
+              )}
+              {status.kind === "failed" && (
+                <div role="alert" className="flex flex-col items-start gap-2 rounded-xl border border-[#fde2e2] bg-[#fff7f7] px-3 py-2 text-xs text-[#b91c1c]">
+                  <span>{status.reason}</span>
+                  {status.retry && (
+                    <Button type="button" variant="outline" size="sm" onClick={retry} className="gap-1"><RotateCcw className="size-3" aria-hidden /> Retry</Button>
+                  )}
+                </div>
+              )}
+              <div ref={bottom} />
+            </div>
+
+            <div className="flex flex-col gap-2 border-t border-[#f0edf4] px-5 py-3">
+              <div className="flex items-end gap-2">
+                <textarea
+                  aria-label="Ask a question" rows={2} maxLength={2000} value={draft} disabled={capped}
+                  placeholder={capped ? "No questions left today" : "Ask about your branch…"}
+                  onChange={(e) => { setDraft(e.target.value); saveDraft(e.target.value); }}
+                  onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(draft); } }}
+                  className={cn("min-h-[2.5rem] flex-1 resize-none rounded-lg border border-[#e4e4e7] bg-background px-3 py-2 text-sm outline-none focus:border-[#b794d6]", capped && "bg-[#f4f4f5]")}
+                />
+                <button type="button" aria-label="Send" disabled={busy || capped || !draft.trim()} onClick={() => ask(draft)}
+                  className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-[#5b2a86] text-white hover:bg-[#4a2270] disabled:opacity-50">
+                  <SendHorizontal className="size-4" aria-hidden />
+                </button>
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-[#a1a1aa]">
+                <span>{left ?? DAILY_CAP} {(left ?? DAILY_CAP) === 1 ? "question" : "questions"} left today</span>
+                <button type="button" onClick={newChat} disabled={turns.length === 0} className="font-medium text-[#5b2a86] hover:underline disabled:opacity-40">New chat</button>
+              </div>
+            </div>
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
+    </>
+  );
+}
+
+export default ProbeCopilot;
