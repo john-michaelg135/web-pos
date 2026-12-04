@@ -8,7 +8,7 @@ import remarkGfm from "remark-gfm";
 import { RefreshCw, RotateCcw, SendHorizontal, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
-  COPILOT_ENDPOINT, COPILOT_HEADER, CUT_OFF, DAILY_CAP, OFFLINE, RESTOCK_PICK, STARTERS, UNAVAILABLE, askBody, createEventReader, openRequestsLine,
+  COPILOT_ENDPOINT, COPILOT_HEADER, CUT_OFF, DAILY_CAP, OFFLINE, RESTOCK_PICK, STARTERS, UNAVAILABLE, askBody, copilotDescription, createEventReader, openRequestsLine,
   restockHref, restockLine, safeHref, type RestockList, type Turn,
 } from "@/lib/probe-copilot";
 import { cn } from "@/lib/utils";
@@ -266,9 +266,10 @@ export function ProbeCopilot({ locationId, scopeName, permittedPages }: { locati
       )}
       <DialogPrimitive.Root open={open} onOpenChange={(next) => { setOpen(next); if (!next) abort.current?.abort(); }}>
         <DialogPrimitive.Portal>
-          <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/20" />
+          {/* Above the sidebar (z-[55]/z-[60]) so the whole page dims, like Probe's evidence drawer. */}
+          <DialogPrimitive.Overlay className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-[2px] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
           <DialogPrimitive.Content
-            className="fixed inset-y-0 right-0 z-50 flex h-full w-full flex-col overflow-hidden border-l border-border bg-background shadow-lg sm:max-w-[28rem]">
+            className="fixed inset-y-0 right-0 z-[71] flex h-full w-full flex-col overflow-hidden border-l border-border bg-background shadow-2xl outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-[28rem]">
             <div className="flex flex-col gap-1 border-b border-[#f0edf4] px-5 pb-4 pt-5">
               <div className="flex items-center gap-2">
                 <DialogPrimitive.Close asChild>
@@ -281,7 +282,7 @@ export function ProbeCopilot({ locationId, scopeName, permittedPages }: { locati
                 <span className="inline-flex items-center gap-1 rounded-full bg-[#f5f0fa] px-2 py-0.5 text-[11px] font-medium text-[#5b2a86]"><AiMark className="h-3 w-3" />Advice only</span>
               </div>
               <DialogPrimitive.Description className="m-0 text-xs text-[#71717a]">
-                Advice from {scopeName ? `${scopeName}'s` : "your branch's"} sales and stock. It can&apos;t change anything or send a request.
+                {copilotDescription(scopeName)}
               </DialogPrimitive.Description>
             </div>
 
