@@ -123,6 +123,28 @@ export const previewCourierBooking = (orderId: string, bookingId: string) =>
 export const linkCourierBooking = (orderId: string, bookingId: string) =>
   call<CourierTracking>(`order-management/orders/${orderId}/courier-booking`, "PUT", { bookingId });
 
+/** The saved status (no Lalamove call). Null when no booking is linked (204). */
+export const fetchCurrentCourierTracking = async (orderId: string, signal?: AbortSignal) =>
+  readCourierTracking(await call<unknown>(`order-management/orders/${orderId}/courier-booking`, "GET", undefined, signal));
+
+/** How often an open order re-reads its saved courier status while the booking is in progress. */
+export const COURIER_POLL_MS = 15_000;
+
+/** Statuses after which the booking won't move again, so there's nothing to watch for. */
+export const isFinalCourierStatus = (status: string | null | undefined) =>
+  status === LALAMOVE_STATUS.completed || status === LALAMOVE_STATUS.canceled ||
+  status === LALAMOVE_STATUS.rejected || status === LALAMOVE_STATUS.expired;
+
+/** True when something staff can see differs (avoids re-rendering the order for nothing). */
+export function courierTrackingChanged(a: CourierTracking | null | undefined, b: CourierTracking | null | undefined) {
+  if (!a || !b) return a !== b;
+  return a.bookingId !== b.bookingId || a.status !== b.status || a.statusAt !== b.statusAt ||
+    a.needsReview !== b.needsReview || a.awaitingPosConfirmation !== b.awaitingPosConfirmation ||
+    a.trackingUnavailable !== b.trackingUnavailable || a.lastCheckedAt !== b.lastCheckedAt ||
+    a.driverAssignedAt !== b.driverAssignedAt || a.history.length !== b.history.length ||
+    a.previousBookingIds.length !== b.previousBookingIds.length;
+}
+
 export const refreshCourierBooking = (orderId: string) =>
   call<CourierTracking>(`order-management/orders/${orderId}/courier-booking/refresh`, "POST", {});
 
