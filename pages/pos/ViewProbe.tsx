@@ -15,7 +15,7 @@ import { useAuth } from "@/context/AuthContext";
 import { MODULES, PROBE_PATH } from "@/lib/portal/modules";
 import { isGeneralManager, isSuperUser, mayOpenProbe } from "@/lib/portal/roles";
 import {
-  CONFIDENCE_LABELS, CONFIDENCE_SHORT, PRIORITY_LABELS, PROBE_TABS, STATUS_STYLE, TAB_LABELS, cardsForTab, describeUnusual, minOrdersOf, notEnoughMessage,
+  CONFIDENCE_LABELS, CONFIDENCE_SHORT, briefFallback, PRIORITY_LABELS, PROBE_TABS, STATUS_STYLE, TAB_LABELS, cardsForTab, describeUnusual, minOrdersOf, notEnoughMessage,
   pageOf, recordDate, scopeQuery, statValue, statusTone, updatedLabel, visibleLinks, type ProbeConfidence, type ProbeEvidenceRecord, type ProbeInsight, type ProbeInsights, type ProbeScopeInfo,
   type ProbeStats, type ProbeTab, type ProbeUnusualCard,
 } from "@/lib/probe";
@@ -111,8 +111,9 @@ function SkeletonLine({ text, bar }: { text: string; bar: string }) {
   );
 }
 
-/** The top of the page while it loads, shaped like the "Updated" line, the brief and the stat cards. */
-function TopSkeleton() {
+/** The top of the page while it loads, shaped like the "Updated" line, the brief and the stat cards.
+ *  The brief's body is one line, or two for an AI summary (at most 420 characters); a reload keeps the last answer's shape. */
+function TopSkeleton({ summaryLines }: { summaryLines: 1 | 2 }) {
   return (
     <>
       {/* The "Updated … · refreshes each morning at 6:00 am · branch" line, pulled up 8px like the real one. */}
@@ -120,8 +121,14 @@ function TopSkeleton() {
       <div className="rounded-2xl border border-[#e6e1ee] bg-[#faf8fc] px-5 py-4 dark:border-border dark:bg-card">
         <SkeletonLine text="text-[15px]" bar="h-4 w-56" />
         <div className="mt-2">
-          <SkeletonLine text="text-[13px]" bar="h-3 w-full" />
-          <SkeletonLine text="text-[13px]" bar="h-3 w-4/5" />
+          {summaryLines === 2 ? (
+            <>
+              <SkeletonLine text="text-[13px]" bar="h-3 w-full" />
+              <SkeletonLine text="text-[13px]" bar="h-3 w-4/5" />
+            </>
+          ) : (
+            <SkeletonLine text="text-[13px]" bar="h-3 w-[28rem] max-w-full" />
+          )}
         </div>
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -137,12 +144,14 @@ function TopSkeleton() {
   );
 }
 
-function Brief({ data, waiting }: { data: ProbeInsights | null; waiting: boolean }) {
+function Brief({ data, waiting, cardCount }: { data: ProbeInsights | null; waiting: boolean; cardCount: number }) {
   const run = data?.run;
   let body: ReactNode;
   if (waiting) body = "Waiting for the first morning run. Probe works out its insights each morning at 6:00 am.";
   else if (run && !run.enoughData) body = `Not enough completed sales yet: ${run.orders} in the period. Insights start at ${minOrdersOf(data)}.`;
   else if (run?.summary) body = productBadges(run.summary);
+  // Enough sales but no AI summary (the model was off or didn't answer): still say what the period held.
+  else if (run) body = briefFallback(run.orders, cardCount, data?.days ?? run.days);
   else return null;
 
   return (
@@ -717,9 +726,9 @@ export function ViewProbe() {
         </section>
       )}
 
-      {loading ? <TopSkeleton /> : (
+      {loading ? <TopSkeleton summaryLines={run?.enoughData && run.summary ? 2 : 1} /> : (
         <>
-          <Brief data={data} waiting={waiting} />
+          <Brief data={data} waiting={waiting} cardCount={cards.length} />
           <StatRow stats={run?.enoughData ? run.stats : null} />
         </>
       )}

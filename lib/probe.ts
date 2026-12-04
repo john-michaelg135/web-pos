@@ -198,3 +198,12 @@ export function scopeQuery(days: number, locationId: number | null) {
   if (locationId !== null) params.set("locationId", String(locationId));
   return params.toString();
 }
+
+/** The brief's body when the period has enough sales but no AI summary: how many sales it held and what Probe found. */
+export function briefFallback(orders: number, cards: number, days: 7 | 30) {
+  const when = days === 7 ? "this week" : "in the last 30 days";
+  const sales = `${orders.toLocaleString("en-PH")} completed ${orders === 1 ? "sale" : "sales"} ${when}`;
+  return cards === 0
+    ? `${sales}, and nothing needs attention right now.`
+    : `${sales}. Probe flagged ${cards === 1 ? "1 thing" : `${cards} things`} worth a look below.`;
+}
