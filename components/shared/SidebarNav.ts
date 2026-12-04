@@ -15,7 +15,7 @@ import type { LucideIcon } from "lucide-react";
 import { MODULES } from "@/lib/portal/modules";
 
 export interface NavItem {
-  /** The label above its section of the sidebar; empty for the Dashboard, which sits alone on top. */
+  /** The label above its section of the sidebar, as in CREOMS: the Dashboard sits under OVERVIEW. */
   group: string;
   /** The Module's name, as the Enterprise Portal seeds it. */
   name: string;
@@ -45,7 +45,7 @@ const ICONS: Record<(typeof MODULES)[number]["name"], LucideIcon> = {
 };
 
 const GROUPS: Record<(typeof MODULES)[number]["name"], string> = {
-  Dashboard: "",
+  Dashboard: "OVERVIEW",
   "Sales Processing": "SALES",
   "Order Management": "SALES",
   "Product Management": "CATALOG",
@@ -80,7 +80,7 @@ export const systems: SystemItem[] = [
     portalName: "CRMS",
     desc: "Customers, orders, tickets & feedback",
     icon: Building2,
-    url: process.env.NEXT_PUBLIC_CRM_URL || "https://epic-crms.vercel.app",
+    url: process.env.NEXT_PUBLIC_CRM_URL || "https://creoms.buildwrite.me",
     active: false,
   },
   {
@@ -88,7 +88,7 @@ export const systems: SystemItem[] = [
     portalName: "HRMS",
     desc: "Staff directory & payroll",
     icon: Users2,
-    url: process.env.NEXT_PUBLIC_HRM_URL || "https://hrms-arae.vercel.app",
+    url: process.env.NEXT_PUBLIC_HRM_URL || "https://hrms.buildwrite.me",
     active: false,
   },
   {

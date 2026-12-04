@@ -8,7 +8,8 @@ import { StaffProvider } from "@/context/AuthContext";
 let pathname = "/";
 vi.mock("next/navigation", () => ({ usePathname: () => pathname }));
 
-const ada = { name: "Ada Okafor", username: "ada.okafor", email: "ada@brenraphaels.test", role: "Manager" };
+// Admin may use all seven Modules, so the `modules` passed in alone decide what shows.
+const ada = { name: "Ada Okafor", username: "ada.okafor", email: "ada@brenraphaels.test", role: "Admin" };
 
 const render = (modules: string[]) =>
   renderToStaticMarkup(
@@ -44,7 +45,7 @@ describe("sidebar", () => {
     const labels = [...html.matchAll(/<li aria-hidden="true" class="[^"]*">([A-Z]+)<\/li>/g)].map((m) => m[1]);
 
     expect(linkTexts(html)).toEqual(["Dashboard", "Sales Reports", "Location Management"]);
-    expect(labels).toEqual(["INSIGHTS", "ADMIN"]);
+    expect(labels).toEqual(["OVERVIEW", "INSIGHTS", "ADMIN"]);
     expect(html).toContain('href="/location-management"');
     expect(activeLinks(html)).toEqual(["Location Management"]);
   });
@@ -62,11 +63,12 @@ describe("sidebar", () => {
     expect(linkTexts(render(names))).toEqual(names);
   });
 
-  it("groups the Modules under SALES, CATALOG and INSIGHTS, with Dashboard alone on top", () => {
+  it("groups the Modules under OVERVIEW, SALES, CATALOG and INSIGHTS, with the Dashboard under OVERVIEW on top", () => {
     const html = render(navItemsFor(["Dashboard", "Sales Processing", "Order Management", "Product Management", "Stock Management", "Sales Reports"]).map((i) => i.name));
     const labels = [...html.matchAll(/<li aria-hidden="true" class="[^"]*">([A-Z]+)<\/li>/g)].map((m) => m[1]);
 
-    expect(labels).toEqual(["SALES", "CATALOG", "INSIGHTS"]);
+    expect(labels).toEqual(["OVERVIEW", "SALES", "CATALOG", "INSIGHTS"]);
+    expect(html.indexOf("OVERVIEW")).toBeLessThan(html.indexOf("Dashboard"));
     expect(html.indexOf("Dashboard")).toBeLessThan(html.indexOf("SALES"));
   });
 
@@ -74,7 +76,18 @@ describe("sidebar", () => {
     const html = render(["Dashboard", "Sales Processing", "Sales Reports"]);
     const labels = [...html.matchAll(/<li aria-hidden="true" class="[^"]*">([A-Z]+)<\/li>/g)].map((m) => m[1]);
 
-    expect(labels).toEqual(["SALES", "INSIGHTS"]);
+    expect(labels).toEqual(["OVERVIEW", "SALES", "INSIGHTS"]);
+  });
+
+  it("shows no OVERVIEW label without the Dashboard", () => {
+    expect(render(["Sales Processing"])).not.toContain("OVERVIEW");
+  });
+
+  it("spaces items 4px apart with an 8px icon gap, as CREOMS renders them", () => {
+    const html = render(["Dashboard"]);
+
+    expect(html).toMatch(/data-sidebar="menu" class="[^"]*\bgap-1\b/);
+    expect(html).toMatch(/data-sidebar="menu-button"[^>]*class="[^"]*\bgap-2\b/);
   });
 
   it("sets items in 15px medium text with 18px icons", () => {
@@ -103,15 +116,15 @@ describe("sidebar", () => {
 
 describe("system switcher", () => {
   it("has exactly the five entries, POS active", () => {
-    expect(systems.map((s) => s.fullName)).toEqual(["Enterprise Portal", "CRM", "HRM", "POS", "IMS"]);
-    expect(systems.filter((s) => s.active).map((s) => s.fullName)).toEqual(["POS"]);
+    expect(systems.map((s) => s.portalName ?? s.fullName)).toEqual(["Enterprise Portal", "CRMS", "HRMS", "POS", "IMS"]);
+    expect(systems.filter((s) => s.active).map((s) => s.portalName)).toEqual(["POS"]);
   });
 
   it("defaults to the production addresses", () => {
-    expect(Object.fromEntries(systems.map((s) => [s.fullName, s.url]))).toEqual({
+    expect(Object.fromEntries(systems.map((s) => [s.portalName ?? s.fullName, s.url]))).toEqual({
       "Enterprise Portal": "https://br-auth-three.vercel.app",
-      CRM: "https://epic-crms.vercel.app",
-      HRM: "https://hrms-arae.vercel.app",
+      CRMS: "https://creoms.buildwrite.me",
+      HRMS: "https://hrms.buildwrite.me",
       POS: undefined,
       IMS: "https://br-sims.vercel.app",
     });
