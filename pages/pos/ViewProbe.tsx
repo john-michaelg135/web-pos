@@ -673,7 +673,7 @@ export function ViewProbe() {
               <CustomSelect aria-label="Period" value={String(days)} onChange={(v) => setDays(v === "30" ? 30 : 7)} options={PERIOD_OPTIONS} />
             </div>
             {/* Holds the branch picker's place while the branches load, for those who see every branch. */}
-            {!scope && seesEveryBranch && <Skeleton className="h-11 w-full rounded-xl sm:w-56" />}
+            {!scope && seesEveryBranch && <Skeleton className="h-[37.5px] w-full rounded-[10px] sm:w-56" />}
             {branchOptions.length > 1 && (
               <CustomSelect aria-label="Branch" className="w-full sm:w-56" value={locationId === null ? "all" : String(locationId)}
                 onChange={(v) => setLocationId(v === "all" ? null : Number(v))} options={branchOptions} />
