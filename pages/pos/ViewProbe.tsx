@@ -447,11 +447,23 @@ function HowThisWorks() {
   return (
     <section className="rounded-2xl border border-border bg-card px-5 py-4 text-[13px] text-muted-foreground">
       <h2 className="m-0 mb-1 text-[15px] font-semibold text-foreground">How this works</h2>
-      <p className="m-0">
-        Every card, figure and priority comes from fixed rules over your branch&apos;s sales, refunds, stock and payments. Each morning at
-        6:00 am Probe works them out again, and an AI writes the &quot;why and what to do&quot; using only those figures. Unusual activity is
-        checked each time you open the page. Probe only suggests: nothing here changes an order, a refund, stock or a price.
-      </p>
+      <div className="flex flex-col gap-2">
+        <p className="m-0">
+          Every card, figure and priority comes from fixed rules over your branch&apos;s sales, refunds, stock and payments. Each morning at
+          6:00 am Probe works them out again, and an AI writes the &quot;why and what to do&quot; using only those figures. Unusual activity is
+          checked each time you open the page.
+        </p>
+        <p className="m-0">
+          <span className="font-medium text-foreground">Copilot</span> (the sparkle button) answers questions about your branch from the same
+          figures. <span className="font-medium text-foreground">Predictive restocking</span> has an AI forecast the next 10 days from the last
+          28 days of sales; the forecast is checked against the average pace, and the average pace is used instead when the two are far apart.
+          Each person can ask 40 questions a day.
+        </p>
+        <p className="m-0">
+          Probe and Copilot only suggest: nothing here changes an order, a refund, stock or a price, or sends a stock request. A Manager opens
+          a request from Copilot&apos;s suggestion and sends it themselves.
+        </p>
+      </div>
     </section>
   );
 }
@@ -666,7 +678,7 @@ export function ViewProbe() {
       )}
 
       {!loading && <Brief data={data} waiting={waiting} />}
-      {loading ? <Skeleton className="h-[86px] w-full rounded-2xl" /> : <StatRow stats={run?.enoughData ? run.stats : null} />}
+      {loading ? <Skeleton className="h-[92px] w-full rounded-2xl" /> : <StatRow stats={run?.enoughData ? run.stats : null} />}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <InsightsPanel data={data} waiting={waiting} loading={loading} cards={cards} tab={tab} onTab={setTab}
