@@ -151,7 +151,7 @@ function Brief({ data, waiting, cardCount }: { data: ProbeInsights | null; waiti
   else if (run && !run.enoughData) body = `Not enough completed sales yet: ${run.orders} in the period. Insights start at ${minOrdersOf(data)}.`;
   else if (run?.summary) body = productBadges(run.summary);
   // Enough sales but no AI summary (the model was off or didn't answer): still say what the period held.
-  else if (run) body = briefFallback(run.orders, cardCount, data?.days ?? run.days);
+  else if (run) body = briefFallback(cardCount);
   else return null;
 
   return (
