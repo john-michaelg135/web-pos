@@ -102,16 +102,36 @@ function StatRow({ stats }: { stats: ProbeStats | null }) {
   );
 }
 
-/** The top of the page while it loads, shaped like the "Updated" line and the brief. */
+/** One line of text while it loads: a bar inside a box one line-height tall, so it takes the text's exact height. */
+function SkeletonLine({ text, bar }: { text: string; bar: string }) {
+  return (
+    <div className={cn("flex h-[1lh] items-center", text)}>
+      <Skeleton className={cn("rounded-md", bar)} />
+    </div>
+  );
+}
+
+/** The top of the page while it loads, shaped like the "Updated" line, the brief and the stat cards. */
 function TopSkeleton() {
   return (
     <>
-      {/* The "Updated … · refreshes each morning at 6:00 am · branch" line: 12px text on a 16px line, pulled up 8px. */}
-      <Skeleton className="-mt-2 h-4 w-[22rem] max-w-full rounded-md" />
+      {/* The "Updated … · refreshes each morning at 6:00 am · branch" line, pulled up 8px like the real one. */}
+      <SkeletonLine text="-mt-2 text-xs" bar="h-3 w-[22rem] max-w-full" />
       <div className="rounded-2xl border border-[#e6e1ee] bg-[#faf8fc] px-5 py-4 dark:border-border dark:bg-card">
-        <Skeleton className="h-5 w-56 rounded-md" />
-        <Skeleton className="mt-3 h-3.5 w-full rounded-md" />
-        <Skeleton className="mt-2 h-3.5 w-4/5 rounded-md" />
+        <SkeletonLine text="text-[15px]" bar="h-4 w-56" />
+        <div className="mt-2">
+          <SkeletonLine text="text-[13px]" bar="h-3 w-full" />
+          <SkeletonLine text="text-[13px]" bar="h-3 w-4/5" />
+        </div>
+      </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {STAT_ORDER.map(([key]) => (
+          <div key={key} className="rounded-2xl border border-border bg-card px-4 py-3">
+            <SkeletonLine text="text-xs" bar="h-3 w-24" />
+            <SkeletonLine text="mt-1 text-xl" bar="h-5 w-16" />
+            <SkeletonLine text="mt-0.5 text-xs" bar="h-3 w-32" />
+          </div>
+        ))}
       </div>
     </>
   );
