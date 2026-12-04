@@ -159,9 +159,9 @@ function WhyBox({ insight, className }: { insight: ProbeInsight; className?: str
         <ConfidencePill confidence={insight.confidence} />
       </div>
       <p className="m-0 mt-2 text-[13px] leading-relaxed text-foreground">{productBadges(insight.ai ?? insight.nextStep)}</p>
-      <p className="m-0 mt-2 text-xs text-muted-foreground">
-        {insight.ai ? "AI suggestion from the figures above. Nothing has been changed." : "Suggested by a fixed rule. Nothing has been changed."}
-      </p>
+      {insight.ai && (
+        <p className="m-0 mt-2 text-xs text-muted-foreground">AI suggestion from the figures above. Nothing has been changed.</p>
+      )}
     </div>
   );
 }
