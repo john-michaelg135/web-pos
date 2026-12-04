@@ -208,3 +208,71 @@ describe("CourierTrackingPanel", () => {
     expect(screen.queryByRole("button", { name: /Refresh|Link/ })).toBeNull();
   });
 });
+
+describe("CourierTrackingPanel auto-update", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const setVisibility = (state: DocumentVisibilityState) =>
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+
+  it("picks up a new status every 15 seconds without Refresh, reading POS only", async () => {
+    vi.useFakeTimers();
+    setVisibility("visible");
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn((url: string, init: RequestInit) => {
+      urls.push(`${init.method} ${url}`);
+      return Promise.resolve(json(tracking({ status: "COMPLETED", awaitingPosConfirmation: true, statusAt: "2026-12-04T03:00:00Z" })));
+    }));
+    const onChange = renderPanel(order({ courierTracking: tracking() }), { mode: "enabled", message: null });
+    expect(screen.getByText("Updates automatically while this order is open.")).toBeTruthy();
+
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(urls).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(urls).toEqual(["GET /api/pos/order-management/orders/700/courier-booking"]);
+    expect(onChange).toHaveBeenCalledWith("700", expect.objectContaining({ status: "COMPLETED" }));
+    expect(screen.getByRole("button", { name: "Refresh status" })).toBeTruthy();
+  });
+
+  it("doesn't re-render the order when nothing changed", async () => {
+    vi.useFakeTimers();
+    setVisibility("visible");
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(json(tracking()))));
+    const onChange = renderPanel(order({ courierTracking: tracking() }), { mode: "enabled", message: null });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("waits while the tab is hidden", async () => {
+    vi.useFakeTimers();
+    setVisibility("hidden");
+    const fetchSpy = vi.fn(() => Promise.resolve(json(tracking())));
+    vi.stubGlobal("fetch", fetchSpy);
+    renderPanel(order({ courierTracking: tracking() }), { mode: "enabled", message: null });
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["tracking is off", order({ courierTracking: tracking() }), "manual"],
+    ["the booking is delivered", order({ courierTracking: tracking({ status: "COMPLETED" }) }), "enabled"],
+    ["the booking was canceled", order({ courierTracking: tracking({ status: "CANCELED", needsReview: true }) }), "enabled"],
+    ["the order is completed", order({ status: "completed", courierTracking: tracking() }), "enabled"],
+    ["no booking is linked", order(), "enabled"],
+  ] as const)("doesn't poll when %s", async (_label, o, mode) => {
+    vi.useFakeTimers();
+    setVisibility("visible");
+    const fetchSpy = vi.fn(() => Promise.resolve(json(tracking())));
+    vi.stubGlobal("fetch", fetchSpy);
+    renderPanel(o, { mode, message: null });
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("allows the status read through the proxy", () => {
+    expect(isAllowedPosEndpoint("GET", "order-management/orders/700/courier-booking")).toBe(true);
+  });
+});

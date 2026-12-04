@@ -8,6 +8,7 @@ const ORDER_ACTION =
 // Credentials stay in api-pos; these only carry a booking ID.
 const COURIER_CAPABILITY = "order-management/courier-tracking/capability";
 const COURIER_ACTION = /^order-management\/orders\/\d+\/courier-booking\/(preview|refresh)$/;
+const COURIER_CURRENT = /^order-management\/orders\/\d+\/courier-booking$/;
 // A stock loss's signature image (Stock Losses → View). api-pos checks manager role and branch.
 const STOCK_LOSS_SIGNATURE = /^inventory\/adjustments\/losses\/\d{1,10}\/signature$/;
 // Proof photo uploads: request a signed upload address, then confirm it. Photo bytes never pass here.
@@ -26,7 +27,9 @@ export function isAllowedPosEndpoint(method: PosProxyMethod, endpoint: string): 
         || endpoint === GCASH_REFERENCE_CHECK
         // Ticket #29: only whether the manager has a PIN; the PIN itself is never readable.
         || endpoint === "user-pin/status"
-        || endpoint === COURIER_CAPABILITY;
+        || endpoint === COURIER_CAPABILITY
+        // The saved courier status (no Lalamove call), polled while an order is open.
+        || COURIER_CURRENT.test(endpoint);
     case "PUT":
       return ORDER_ACTION.test(endpoint);
     case "POST":

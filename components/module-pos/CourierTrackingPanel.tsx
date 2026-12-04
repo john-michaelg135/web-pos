@@ -1,12 +1,16 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Order } from "./types";
 import {
+  COURIER_POLL_MS,
   type CourierBookingPreview,
+  courierTrackingChanged,
   courierStageLabel,
   courierTone,
+  fetchCurrentCourierTracking,
   formatCourierTime,
+  isFinalCourierStatus,
   linkCourierBooking,
   normalizeBookingId,
   previewCourierBooking,
@@ -50,6 +54,38 @@ export function CourierTrackingPanel({ order, canEdit, primary, muted, border, t
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const headingId = useId();
+
+  // Pick up webhook updates on their own while the order is open and the booking is still moving.
+  // Reads POS only (no Lalamove call); Refresh status stays for an immediate provider check.
+  const watching = order.type === "institutional" && enabled && isShipped && !!tracking && !isFinalCourierStatus(tracking.status);
+  const latest = useRef(tracking);
+  useEffect(() => { latest.current = tracking; }, [tracking]);
+  useEffect(() => {
+    if (!watching) return;
+    let stopped = false;
+    let inFlight: AbortController | null = null;
+    const tick = async () => {
+      if (document.visibilityState !== "visible" || inFlight) return;
+      inFlight = new AbortController();
+      try {
+        const next = await fetchCurrentCourierTracking(order.id, AbortSignal.any([inFlight.signal, AbortSignal.timeout(10_000)]));
+        if (!stopped && next && courierTrackingChanged(latest.current, next)) onTrackingChange?.(order.id, next);
+      } catch {
+        // Keep what's shown; the next tick (or Refresh status) tries again.
+      } finally {
+        inFlight = null;
+      }
+    };
+    const timer = setInterval(() => void tick(), COURIER_POLL_MS);
+    const onVisible = () => { if (document.visibilityState === "visible") void tick(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      inFlight?.abort();
+    };
+  }, [watching, order.id, onTrackingChange]);
 
   if (order.type !== "institutional") return null;
   // Not set up yet on a shipped order: say so once; the manual controls above are unchanged.
@@ -182,6 +218,12 @@ export function CourierTrackingPanel({ order, canEdit, primary, muted, border, t
           </button>
         )}
       </div>
+
+      {watching && (
+        <p className="text-[11px] m-0" style={{ color: muted }}>
+          Updates automatically while this order is open.
+        </p>
+      )}
 
       {canManage && linking && (
         <LinkBookingForm
