@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import axios from "axios";
@@ -12,7 +13,6 @@ import {
   ChevronDown,
   Check,
   Calendar,
-  Radar,
 } from "lucide-react";
 import { apiClient } from "../../components/module-pos/api";
 import { Button } from "@/components/ui/button";
@@ -53,7 +53,7 @@ import StartingCashGate from "@/components/module-pos/StartingCashGate";
 import { GcashWalletCheckFields, useGcashWalletCheck } from "@/components/module-pos/GcashWalletCheck";
 import { gcashRefusalOf, type GcashEvidence, type GcashRefusal } from "@/components/module-pos/gcashReference";
 import { cn } from "@/lib/utils";
-import { isSuperUser, probeRoleFor } from "@/lib/portal/roles";
+import { isManager, isSuperUser } from "@/lib/portal/roles";
 
 import { ProductCatalogSkeleton, SalesProcessingSkeleton } from "@/components/shared/PageSkeleton";
 
@@ -114,10 +114,10 @@ export default function ViewSalesProcessing() {
   // True once today's starting cash is recorded. Selling is blocked until then.
   const [startingCashDeclared, setStartingCashDeclared] = useState(false);
   const [shiftClosed, setShiftClosed] = useState(false);
-  // The owner opens POS-PROBE from here but doesn't ring up sales, so selling is locked for them.
+  // The owner doesn't ring up sales, so selling is locked for them.
   const ownerOnly = isSuperUser(authUser?.role);
   // Managers and the owner see items with no price yet (to know what to price); cashiers don't.
-  const canSeeUnset = probeRoleFor(authUser?.role) !== null;
+  const canSeeUnset = isManager(authUser?.role) || isSuperUser(authUser?.role);
   const salesLocked = shiftClosed || ownerOnly;
   const [products, setProducts] = useState<Product[]>(mockProducts);
   // False until the first product-grid response (or failure), so the catalog shows a skeleton, not a blank panel.
@@ -1157,24 +1157,12 @@ export default function ViewSalesProcessing() {
           )}
         </div>
         </div>
-        {/* POS-PROBE (forecasting and anomaly alerts) is for the owner and POS Managers only. */}
-        {probeRoleFor(authUser?.role) && (
-          <a
-            href="/api/probe/open"
-            target="_blank"
-            rel="noopener"
-            className="px-3 py-2 shrink-0 bg-primary/10 text-primary hover:bg-primary/20 rounded-xl text-sm font-semibold transition-colors flex items-center gap-2"
-          >
-            <Radar className="w-4 h-4" aria-hidden />
-            Open Probe
-          </a>
-        )}
       </div>
 
       {ownerOnly && (
         <div className="shrink-0 rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm text-foreground">
-          Sales are rung up by cashiers and managers, so selling is turned off for the owner. Use{" "}
-          <span className="font-semibold text-primary">Open Probe</span> to check the predicted demand of the products.
+          Sales are rung up by cashiers and managers, so selling is turned off for the owner. Open{" "}
+          <Link href="/probe" className="font-semibold text-primary hover:underline">Probe</Link> for sales and stock insights.
         </div>
       )}
 

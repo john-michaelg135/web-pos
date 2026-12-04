@@ -29,8 +29,11 @@ The Owner's view of the business at a glance: sales, orders, best sellers, branc
 _Avoid_: Home, overview
 
 **Probe**:
-The page under OVERVIEW, after the Dashboard, that shows Managers what changed at their branch in the last 7 or 30 days, what to look at next, and unusual activity happening now. Fixed rules in api-pos work out every card; an AI only words them, and only every morning at 6:00 am. Like Starting Cash it belongs to no Module: it opens by Role, for Manager, POS Manager, General Manager, Admin and CEO. A Manager sees their own branch; the General Manager and the Owner see every branch. It only suggests and never changes anything. Not the separate POS-PROBE forecasting dashboard.
+The page under OVERVIEW, after the Dashboard, that shows Managers what changed at their branch in the last 7 or 30 days, what to look at next, and unusual activity happening now. Fixed rules in api-pos work out every card; an AI only words them, and only every morning at 6:00 am. Like Starting Cash it belongs to no Module: it opens by Role, for Manager, POS Manager, General Manager, Admin and CEO. A Manager sees their own branch; the General Manager and the Owner see every branch. It only suggests and never changes anything. Not the separate POS-PROBE forecasting dashboard, which POS no longer links to.
 _Avoid_: AI insights, PROBE
+
+**Copilot**:
+The chat drawer on the Probe page only, opened from the purple sparkle button. It advises from the branch's own sales and stock and changes nothing. Its first quick pick, **Predictive restocking**, has the AI predict each item's next 10 days of sales; api-pos checks every prediction against the average pace before showing it. For a Manager or POS Manager each item has **Open a Stock Request**, which opens Stock Management with the request form filled in; the Manager still sends it. 40 questions a person a day.
 
 **Money Collected**:
 The Dashboard's sales figure: every payment received (cash, GCash, downpayments, settled balances) minus approved refunds, counted on the day the money came in. A downpayment counts when it is received; the balance counts when it is confirmed.

@@ -11,7 +11,7 @@ import { useAuth } from "@/context/AuthContext";
 import { POS_MODULES } from "@/lib/permissions";
 import { useMyLocations } from "@/lib/useMyLocations";
 import { apiClient } from "@/components/module-pos/api";
-import { StockLevelGrid } from "@/components/module-pos/StockLevelGrid";
+import { StockLevelGrid, type ParsedStock } from "@/components/module-pos/StockLevelGrid";
 import { StockReceivingForm } from "@/components/module-pos/StockReceivingForm";
 import { StockMovementTable } from "@/components/module-pos/StockMovementTable";
 import { StockInventoryMovement } from "@/components/module-pos/StockInventoryTable";
@@ -28,6 +28,7 @@ import { CancelStockRequestDialog } from "@/components/module-pos/CancelStockReq
 import { StockLossTable, type StockLossRecord } from "@/components/module-pos/StockLossTable";
 import { StockLossDetailDialog } from "@/components/module-pos/StockLossDetailDialog";
 import { isManager as isManagerRole } from "@/lib/portal/roles";
+import { requestLinkFrom } from "@/lib/probe-copilot";
 import { DeleteConfirmDialog } from "@/components/module-pos/DeleteConfirmDialog";
 import { SearchInput } from "@/components/module-pos/SearchInput";
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
@@ -47,7 +48,7 @@ const isStockTab = (value: string | null): value is StockTab => !!value && (STOC
 
 export function ViewStockManagement() {
   const { user: authUser, isLoading: authLoading, canRead } = useAuth();
-  const { scope, locations: myLocations } = useMyLocations();
+  const { scope, locations: myLocations, isLoading: myLocationsLoading } = useMyLocations();
   const router = useRouter();
   const [isMounted, setIsMounted] = useState(false);
 
@@ -70,6 +71,15 @@ export function ViewStockManagement() {
     setAppliedLink(linkKey);
     setPendingRequestLink(linkRequestId || null);
   }
+
+  // Copilot's "Open a Stock Request" (issue #46): ?tab=levels&locationId=…&variationId=…&request=N opens that item's
+  // Request stock form with N filled in, once. Only for a Manager or POS Manager, and only at a branch they're
+  // assigned to; it never sends anything. Anyone else just sees the item.
+  const copilotLink = linkTab === "levels" && isManagerRole(authUser?.role) ? requestLinkFrom(searchParams) : null;
+  const copilotKey = copilotLink ? linkKey : null;
+  const [copilotHandled, setCopilotHandled] = useState<string | null>(null);
+  const [fromCopilot, setFromCopilot] = useState(false);
+  const copilotPending = !!copilotKey && copilotHandled !== copilotKey;
 
   // Only admins/owners (super users, "all" scope) may see or switch between
   // locations. Assigned staff are pinned to their own branch.
@@ -335,16 +345,36 @@ export function ViewStockManagement() {
     }
   };
 
+  // Runs when the linked item's stock row arrives (or doesn't).
+  const handleCopilotItem = (stock: ParsedStock | null) => {
+    if (!copilotLink || !copilotKey) return;
+    setCopilotHandled(copilotKey);
+    // Drop `request` from the address so a reload or Back doesn't open the form again; keep the item in view.
+    const url = new URL(window.location.href);
+    url.searchParams.delete("request");
+    router.replace(`${url.pathname}?${url.searchParams.toString()}`, { scroll: false });
+    const assigned = myLocations.some((l) => l.locationId === copilotLink.locationId);
+    if (!stock || !assigned) {
+      toast.error("That item isn't stocked at this branch.");
+      return;
+    }
+    setFromCopilot(true);
+    handleAdjustStock(stock as unknown as StockLevel, {
+      quantity: Math.min(copilotLink.quantity, MAX_STOCK_REQUEST_QUANTITY),
+      note: "Suggested by Copilot from the last 28 days of sales.",
+    });
+  };
+
   const refreshRequestViews = () => {
     if (selectedStock && showAdjustmentDialog) fetchStockRequests(selectedStock);
     fetchOpenRequestCounts();
     if (activeTab === "requests") fetchBranchRequests();
   };
 
-  const handleAdjustStock = (stock: StockLevel) => {
+  const handleAdjustStock = (stock: StockLevel, prefill?: { quantity: number; note: string }) => {
     setSelectedStock(stock);
-    setAdjustmentQuantity("");
-    setAdjustmentReason("");
+    setAdjustmentQuantity(prefill ? String(prefill.quantity) : "");
+    setAdjustmentReason(prefill?.note ?? "");
     setClientRequestId(newClientRequestId());
     setStockRequests([]);
     setShowAdjustmentDialog(true);
@@ -556,13 +586,15 @@ export function ViewStockManagement() {
           </div>
           {focusVariationId != null && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 px-4 py-2.5 text-sm">
-              <span className="text-foreground">Showing the item from your notification.</span>
+              <span className="text-foreground">{fromCopilot ? "Showing the item Copilot suggested." : "Showing the item from your notification."}</span>
               <Button variant="outline" size="sm" onClick={() => router.replace("/stock-management?tab=levels")}>
                 Show all items
               </Button>
             </div>
           )}
-          <StockLevelGrid key={refreshKey} searchQuery={stockSearch} selectedLocation={selectedLocation} viewMode={viewMode} onAdjustStock={handleAdjustStock} canSwitchLocation={canSwitchLocation} hiddenLocationIds={inactiveLocationIds} focusVariationId={focusVariationId} openRequestCounts={openRequestCounts} onViewRequests={handleViewItemRequests} />
+          <StockLevelGrid key={refreshKey} searchQuery={stockSearch} selectedLocation={selectedLocation} viewMode={viewMode} onAdjustStock={handleAdjustStock} canSwitchLocation={canSwitchLocation} hiddenLocationIds={inactiveLocationIds} focusVariationId={focusVariationId} openRequestCounts={openRequestCounts} onViewRequests={handleViewItemRequests}
+            openOnLoad={copilotPending && copilotLink && !myLocationsLoading ? { locationId: copilotLink.locationId, variationId: copilotLink.variationId } : null}
+            onOpenOnLoad={handleCopilotItem} />
         </TabsContent>
 
         {/* Receive Stock */}

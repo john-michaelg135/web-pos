@@ -8,9 +8,11 @@ import {
   ThumbsUp, TrendingDown, Undo2, Wallet, X, type LucideIcon,
 } from "lucide-react";
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
+import { ProbeCopilot } from "@/components/module-pos/ProbeCopilot";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/context/AuthContext";
+import { MODULES, PROBE_PATH } from "@/lib/portal/modules";
 import { mayOpenProbe } from "@/lib/portal/roles";
 import {
   CONFIDENCE_LABELS, CONFIDENCE_SHORT, PRIORITY_LABELS, PROBE_TABS, STATUS_STYLE, TAB_LABELS, cardsForTab, describeUnusual, minOrdersOf, notEnoughMessage,
@@ -458,8 +460,13 @@ function HowThisWorks() {
  * (Manager, POS Manager, General Manager, Admin, CEO); api-pos checks the Role and the branch again on every call.
  */
 export function ViewProbe() {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const allowed = mayOpenProbe(user?.role);
+  // Copilot's links may only go to pages this person opens: Probe and their Modules (never the root Dashboard).
+  const copilotPages = useMemo(
+    () => [PROBE_PATH, ...MODULES.filter((m) => m.path !== "/" && can(m.name)).map((m) => m.path)],
+    [can],
+  );
   const [scope, setScope] = useState<ProbeScopeInfo | null>(null);
   // The last 30 days by default: a week is often too few sales for a card at a single branch.
   const [days, setDays] = useState<7 | 30>(30);
@@ -672,6 +679,12 @@ export function ViewProbe() {
       <EvidenceDrawer insight={evidenceFor} records={records} error={evidenceError} answer={evidenceFor ? answers[evidenceFor.key] : undefined}
         onClose={() => setEvidenceFor(null)}
         onAnswer={(h) => evidenceFor && answerInsight(evidenceFor, h)} />
+
+      {/* Copilot (issue #46) lives on Probe only. It follows the branch picked above. */}
+      {scope && (
+        <ProbeCopilot locationId={locationId} permittedPages={copilotPages}
+          scopeName={locationId === null ? "All branches" : scope.locations.find((l) => l.id === locationId)?.name ?? ""} />
+      )}
     </div>
   );
 }
