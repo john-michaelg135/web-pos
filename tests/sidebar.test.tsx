@@ -8,7 +8,8 @@ import { StaffProvider } from "@/context/AuthContext";
 let pathname = "/";
 vi.mock("next/navigation", () => ({ usePathname: () => pathname }));
 
-// Admin may use all seven Modules, so the `modules` passed in alone decide what shows.
+// Admin may use all seven Modules, so the `modules` passed in alone decide what shows. Admin's Role also
+// opens Probe (issue #39), which sits under OVERVIEW right after the Dashboard whatever the Modules.
 const ada = { name: "Ada Okafor", username: "ada.okafor", email: "ada@brenraphaels.test", role: "Admin" };
 
 const render = (modules: string[]) =>
@@ -34,6 +35,7 @@ describe("sidebar", () => {
   it("shows only the allowed Modules, in sidebar order", () => {
     expect(linkTexts(render(["Stock Management", "Dashboard", "Sales Reports"]))).toEqual([
       "Dashboard",
+      "Probe",
       "Stock Management",
       "Sales Reports",
     ]);
@@ -44,7 +46,7 @@ describe("sidebar", () => {
     const html = render(["Dashboard", "Sales Reports", "Location Management"]);
     const labels = [...html.matchAll(/<li aria-hidden="true" class="[^"]*">([A-Z]+)<\/li>/g)].map((m) => m[1]);
 
-    expect(linkTexts(html)).toEqual(["Dashboard", "Sales Reports", "Location Management"]);
+    expect(linkTexts(html)).toEqual(["Dashboard", "Probe", "Sales Reports", "Location Management"]);
     expect(labels).toEqual(["OVERVIEW", "INSIGHTS", "ADMIN"]);
     expect(html).toContain('href="/location-management"');
     expect(activeLinks(html)).toEqual(["Location Management"]);
@@ -57,10 +59,10 @@ describe("sidebar", () => {
     expect(html).not.toContain("ADMIN");
   });
 
-  it("shows all seven Modules when all are allowed", () => {
+  it("shows all seven Modules when all are allowed, with Probe after the Dashboard", () => {
     const names = ["Dashboard", "Sales Processing", "Order Management", "Product Management", "Stock Management", "Sales Reports", "Location Management"];
 
-    expect(linkTexts(render(names))).toEqual(names);
+    expect(linkTexts(render(names))).toEqual(["Dashboard", "Probe", ...names.slice(1)]);
   });
 
   it("groups the Modules under OVERVIEW, SALES, CATALOG and INSIGHTS, with the Dashboard under OVERVIEW on top", () => {
@@ -79,8 +81,11 @@ describe("sidebar", () => {
     expect(labels).toEqual(["OVERVIEW", "SALES", "INSIGHTS"]);
   });
 
-  it("shows no OVERVIEW label without the Dashboard", () => {
-    expect(render(["Sales Processing"])).not.toContain("OVERVIEW");
+  it("keeps OVERVIEW for Probe alone without the Dashboard", () => {
+    const html = render(["Sales Processing"]);
+
+    expect(linkTexts(html)).toEqual(["Probe", "Sales Processing"]);
+    expect(html).toContain("OVERVIEW");
   });
 
   it("spaces items 4px apart with an 8px icon gap, as CREOMS renders them", () => {
@@ -109,8 +114,8 @@ describe("sidebar", () => {
     expect(html).toContain("logo-tile.png");
   });
 
-  it("shows no items when no Module is allowed", () => {
-    expect(linkTexts(render([]))).toEqual([]);
+  it("shows only the Role-opened Probe when no Module is allowed", () => {
+    expect(linkTexts(render([]))).toEqual(["Probe"]);
   });
 });
 
