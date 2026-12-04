@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { CheckCircleIcon } from "@/icons/index";
 import { DeliveryConfirmationInput, SubmitOutcome, Order, STATUS_LABELS, OrderStatus, formatRefundDeadline, refundMethodOf, isVoidableToday, requestAttemptsLeft } from "@/components/module-pos/types";
 import { ConfirmDeliveryDialog, DeliveryConfirmationDetails, ProofPhoto } from "./ConfirmDeliveryDialog";
+import { CourierTrackingPanel } from "./CourierTrackingPanel";
 import { renderVariationBadges } from "./utils";
 import { toast } from "@/lib/toast";
 import { useAuth } from "@/context/AuthContext";
@@ -497,6 +498,18 @@ onRejectVoid,
               </button>
             </div>
           )}
+
+          {/* Issue #31: Lalamove courier progress. Renders nothing for manual-only shipments. */}
+          <CourierTrackingPanel
+            key={order.id}
+            order={order}
+            canEdit={isAuthorizedToEdit}
+            primary={primary}
+            muted={muted}
+            border={border}
+            text={text}
+            cardBg={cardBg}
+          />
 
           {order.deliveryConfirmation && (
             <DeliveryConfirmationDetails
