@@ -1,4 +1,4 @@
-import { SUPER_ROLES } from "./roles";
+import { PROBE_ROLES, SUPER_ROLES } from "./roles";
 
 /** The seven Modules, named as the Enterprise Portal seeds them, in sidebar order. */
 export const MODULES = [
@@ -13,6 +13,9 @@ export const MODULES = [
 
 /** Starting Cash belongs to no Module; the Role guard owns it. */
 const STARTING_CASH = "/manager/starting-cash";
+
+/** Probe belongs to no Module either; the Role guard owns it (issue #39). */
+export const PROBE_PATH = "/probe";
 
 const MANAGER_ROLES = ["POS Manager", "Manager"];
 
@@ -46,6 +49,7 @@ const MODULES_FOR_ROLE: Record<string, readonly string[]> = {
 /** The Roles that open each page outside every Module. */
 const ROLES_FOR_PAGE: Record<string, string[]> = {
   [STARTING_CASH]: ["Cashier", ...MANAGER_ROLES, ...SUPER_ROLES],
+  [PROBE_PATH]: [...PROBE_ROLES],
 };
 
 const under = (pathname: string, base: string) =>

@@ -28,6 +28,10 @@ _Avoid_: Admin, superuser
 The Owner's view of the business at a glance: sales, orders, best sellers, branches and what needs attention. It holds no order numbers, product codes or other system detail.
 _Avoid_: Home, overview
 
+**Probe**:
+The page under OVERVIEW, after the Dashboard, that shows Managers what changed at their branch in the last 7 or 30 days, what to look at next, and unusual activity happening now. Fixed rules in api-pos work out every card; an AI only words them, and only every morning at 6:00 am. Like Starting Cash it belongs to no Module: it opens by Role, for Manager, POS Manager, General Manager, Admin and CEO. A Manager sees their own branch; the General Manager and the Owner see every branch. It only suggests and never changes anything. Not the separate POS-PROBE forecasting dashboard.
+_Avoid_: AI insights, PROBE
+
 **Money Collected**:
 The Dashboard's sales figure: every payment received (cash, GCash, downpayments, settled balances) minus approved refunds, counted on the day the money came in. A downpayment counts when it is received; the balance counts when it is confirmed.
 _Avoid_: Sales, Revenue (on their own)

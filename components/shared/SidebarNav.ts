@@ -10,9 +10,11 @@ import {
   CreditCard,
   MapPin,
   LayoutGrid,
+  Sparkles,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { MODULES } from "@/lib/portal/modules";
+import { MODULES, PROBE_PATH } from "@/lib/portal/modules";
+import { mayOpenProbe } from "@/lib/portal/roles";
 
 export interface NavItem {
   /** The label above its section of the sidebar, as in CREOMS: the Dashboard sits under OVERVIEW. */
@@ -65,6 +67,20 @@ export const mainNavItems: NavItem[] = MODULES.map(({ name, path }) => ({
 /** The items for the Modules the Enterprise Portal allowed, in sidebar order. */
 export const navItemsFor = (allowedModules: readonly string[]): NavItem[] =>
   mainNavItems.filter((item) => allowedModules.includes(item.name));
+
+/** Probe (issue #39): opened by Role, not by a Module, so it isn't among the seven. */
+export const probeNavItem: NavItem = { group: "OVERVIEW", name: "Probe", href: PROBE_PATH, icon: Sparkles };
+
+/** The sidebar for this Staff member: their Modules, with Probe under OVERVIEW right after the Dashboard when their Role opens it. */
+export function sidebarItemsFor(allowedModules: readonly string[], role: string | undefined): NavItem[] {
+  const items = navItemsFor(allowedModules);
+  if (!mayOpenProbe(role)) return items;
+
+  const afterOverview = items.findIndex((item) => item.group !== "OVERVIEW");
+  const at = afterOverview === -1 ? items.length : afterOverview;
+
+  return [...items.slice(0, at), probeNavItem, ...items.slice(at)];
+}
 
 // NEXT_PUBLIC_ values are inlined at build time, so each is read by its literal name.
 export const systems: SystemItem[] = [

@@ -26,7 +26,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { absoluteUrl, groupNavItems, navItemsFor } from "./SidebarNav";
+import { absoluteUrl, groupNavItems, sidebarItemsFor } from "./SidebarNav";
 import { useVisibleSystems } from "./use-visible-systems";
 import { leaveForSystem } from "@/lib/loading-bar/store";
 import { SidebarProfileFooter } from "./SidebarProfileFooter";
@@ -36,7 +36,7 @@ import { useNavClick, useNavigationPending } from "./NavigationPending";
 
 export function Sidebar() {
   const pathname = usePathname();
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const { open, openMobile, setOpenMobile, toggleSidebar, isMobile } =
     useSidebar();
   const [mounted, setMounted] = useState(false);
@@ -63,7 +63,7 @@ export function Sidebar() {
     return null;
   }
 
-  const visibleNavItems = navItemsFor(MODULES.map((m) => m.name).filter((name) => can(name)));
+  const visibleNavItems = sidebarItemsFor(MODULES.map((m) => m.name).filter((name) => can(name)), user?.role);
 
   return (
     <>

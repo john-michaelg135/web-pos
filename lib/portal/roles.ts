@@ -28,6 +28,14 @@ export const startingCashRule = (
 ): "mandatory" | "optional" | "exempt" =>
   seesAllLocations(role) ? "exempt" : isManager(role) ? "optional" : "mandatory";
 
+/**
+ * Probe (issue #39), under OVERVIEW: AI insights and Unusual activity. Decided by Role, not by an
+ * Enterprise Portal Module grant. Managers see their own branch; the General Manager and the Owner see every branch.
+ */
+export const PROBE_ROLES: readonly string[] = ["Manager", "POS Manager", "General Manager", ...SUPER_ROLES];
+
+export const mayOpenProbe = (role: string | undefined) => !!role && PROBE_ROLES.includes(role);
+
 /** The POS-PROBE role a POS role opens the probe as: the owner (Admin, CEO) or a manager; anyone else can't. */
 export const probeRoleFor = (role: string | undefined): "owner" | "manager" | null =>
   isSuperUser(role) ? "owner" : isManager(role) ? "manager" : null;
