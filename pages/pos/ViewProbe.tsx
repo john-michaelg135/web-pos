@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import {
-  AlertTriangle, ArrowRight, ChevronLeft, ChevronRight, LayoutGrid, Package, PackageX, Percent, RefreshCw, Sparkles, ThumbsDown,
-  ThumbsUp, TrendingDown, Undo2, Wallet, X, type LucideIcon,
+  AlertTriangle, ArrowRight, Check, ChevronLeft, ChevronRight, LayoutGrid, Package, PackageX, Percent, RefreshCw, RotateCcw, Sparkles,
+  ThumbsDown, ThumbsUp, TrendingDown, Undo2, Wallet, X, type LucideIcon,
 } from "lucide-react";
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
 import { ProbeCopilot } from "@/components/module-pos/ProbeCopilot";
@@ -15,9 +15,10 @@ import { useAuth } from "@/context/AuthContext";
 import { MODULES, PROBE_PATH } from "@/lib/portal/modules";
 import { isGeneralManager, isSuperUser, mayOpenProbe } from "@/lib/portal/roles";
 import {
-  CONFIDENCE_LABELS, CONFIDENCE_SHORT, briefFallback, PRIORITY_LABELS, PROBE_TABS, STATUS_STYLE, TAB_LABELS, cardsForTab, describeUnusual, minOrdersOf, notEnoughMessage,
-  pageOf, recordDate, scopeQuery, statValue, statusTone, updatedLabel, visibleLinks, type ProbeConfidence, type ProbeEvidenceRecord, type ProbeInsight, type ProbeInsights, type ProbeScopeInfo,
-  type ProbeStats, type ProbeTab, type ProbeUnusualCard,
+  ALERT_FILTERS, ALERT_STATUS_STYLE, CONFIDENCE_LABELS, CONFIDENCE_SHORT, briefFallback, PRIORITY_LABELS, PROBE_TABS, RISK_STYLE, STATUS_STYLE, TAB_LABELS, alertTime,
+  anomalyQuery, cardsForTab, emptyAlertsMessage, evidenceLines, latestRequest, minOrdersOf, notEnoughMessage, recordDate, scanNote, scopeQuery, statValue, statusActions,
+  statusBody, statusTone, updatedLabel, type AnomalyFilter, type AnomalyRisk, type AnomalyStatus, type ProbeAnomalyAlert, type ProbeAnomalyDetail,
+  type ProbeAnomalyPage, type ProbeConfidence, type ProbeEvidenceRecord, type ProbeInsight, type ProbeInsights, type ProbeScopeInfo, type ProbeStats, type ProbeTab,
 } from "@/lib/probe";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -305,69 +306,228 @@ function InsightsPanel({ data, waiting, loading, cards, tab, onTab, onDismiss, o
   );
 }
 
-function UnusualPanel({ cards, loading, unavailable, page, onPage, onDismiss, showBranch }: {
-  cards: ProbeUnusualCard[];
-  loading: boolean;
-  unavailable: boolean;
-  page: number;
-  onPage: (page: number) => void;
-  onDismiss: (card: ProbeUnusualCard) => void;
-  showBranch: boolean;
+function RiskPill({ risk }: { risk: AnomalyRisk }) {
+  return <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold", RISK_STYLE[risk])}>{risk} risk</span>;
+}
+
+function AlertStatusPill({ status }: { status: AnomalyStatus }) {
+  return <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium", ALERT_STATUS_STYLE[status])}>{status}</span>;
+}
+
+/** The review buttons for one alert. Disabled while its change is being saved. */
+function AlertActions({ alert, saving, onStatus, size = "sm" }: {
+  alert: ProbeAnomalyAlert;
+  saving: boolean;
+  onStatus: (alert: ProbeAnomalyAlert, status: AnomalyStatus) => void;
+  size?: "sm" | "md";
 }) {
-  const paged = pageOf(cards, page);
+  return (
+    <>
+      {statusActions(alert.status).map((action) => (
+        <button key={action.status} type="button" disabled={saving} onClick={() => onStatus(alert, action.status)}
+          className={cn(size === "md" ? OUTLINE_BUTTON : "inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-xs font-medium text-foreground hover:bg-muted",
+            "disabled:cursor-wait disabled:opacity-50")}>
+          {action.status === "Reviewed" ? <Check className="h-3.5 w-3.5" aria-hidden /> : action.status === "Dismissed" ? <X className="h-3.5 w-3.5" aria-hidden /> : <RotateCcw className="h-3.5 w-3.5" aria-hidden />}
+          {action.label}
+        </button>
+      ))}
+    </>
+  );
+}
+
+/**
+ * Anomaly alerts (issue #49): what api-pos's scheduled scans stored for the branch, newest first. The panel reads them
+ * and sets a review status everyone who sees the branch shares; it never starts a scan.
+ */
+function AnomalyPanel({ data, loading, error, filter, onFilter, onPage, onOpen, onStatus, saving, showBranch, onRetry }: {
+  data: ProbeAnomalyPage | null;
+  loading: boolean;
+  error: string | null;
+  filter: AnomalyFilter;
+  onFilter: (filter: AnomalyFilter) => void;
+  onPage: (page: number) => void;
+  onOpen: (alert: ProbeAnomalyAlert) => void;
+  onStatus: (alert: ProbeAnomalyAlert, status: AnomalyStatus) => void;
+  saving: ReadonlySet<string>;
+  showBranch: boolean;
+  onRetry: () => void;
+}) {
+  const note = !loading && !error ? scanNote(data?.scan) : null;
+  const alerts = data?.alerts ?? [];
 
   return (
-    <section aria-label="Unusual activity" className={PANEL}>
-      <h2 className="m-0 text-[15px] font-semibold text-foreground">Unusual activity</h2>
+    <section aria-label="Anomaly alerts" className={PANEL}>
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="m-0 flex-1 text-[15px] font-semibold text-foreground">Anomaly alerts</h2>
+        <div role="group" aria-label="Alert status" className="flex flex-wrap gap-1">
+          {ALERT_FILTERS.map((f) => {
+            const count = f.value === "All" ? undefined : data?.statusCounts[f.value];
+            return (
+              <button key={f.value} type="button" aria-pressed={filter === f.value} onClick={() => onFilter(f.value)}
+                className={cn("rounded-full px-2.5 py-1 text-xs font-medium transition-colors",
+                  filter === f.value ? "bg-[#5b2a86] text-white" : "bg-muted text-muted-foreground hover:text-foreground")}>
+                {f.label}{count !== undefined && !loading ? ` (${count})` : ""}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      {note && <p className="m-0 mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">{note}</p>}
       <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
         {loading ? (
-          [0, 1, 2].map((i) => <Skeleton key={i} className="h-40 w-full rounded-xl" />)
-        ) : unavailable ? (
-          <p className="my-auto w-full text-center text-[13px] text-muted-foreground">Couldn&apos;t check for unusual activity. Try again.</p>
-        ) : cards.length === 0 ? (
-          <p className="my-auto w-full text-center text-[13px] text-muted-foreground">No unusual activity right now.</p>
+          <div role="status" aria-label="Loading anomaly alerts" className="flex flex-col gap-3">
+            {[0, 1, 2].map((i) => <Skeleton key={i} className="h-32 w-full rounded-xl" />)}
+          </div>
+        ) : error ? (
+          <div role="alert" className="my-auto flex flex-col items-center gap-2 text-center text-[13px] text-muted-foreground">
+            <p className="m-0">{error}</p>
+            <button type="button" onClick={onRetry} className="font-semibold text-primary">Try again</button>
+          </div>
+        ) : alerts.length === 0 ? (
+          <p className="my-auto w-full text-center text-[13px] text-muted-foreground">{emptyAlertsMessage(filter)}</p>
         ) : (
-          paged.items.map((card) => {
-            const { shown, more } = visibleLinks(card.links);
-            return (
-              <article key={card.key} className="flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50/70 p-4 dark:border-amber-500/30 dark:bg-amber-500/10">
-                <div className="flex items-start gap-2">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden />
-                  <h3 className="m-0 min-w-0 flex-1 text-[14px] font-semibold leading-snug text-foreground">{productBadges(card.headline)}</h3>
-                  <button type="button" onClick={() => onDismiss(card)} className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-                    <X className="h-3.5 w-3.5" />Dismiss
-                  </button>
-                </div>
-                {showBranch && <p className="m-0 text-xs text-muted-foreground">{card.branch}</p>}
-                {card.why && <p className="m-0 text-[13px] text-foreground"><AiMark className="mr-1 inline" /><span className="font-semibold">Why:</span> {productBadges(card.why)}</p>}
-                {card.whatToDo && <p className="m-0 text-[13px] text-foreground"><AiMark className="mr-1 inline" /><span className="font-semibold">What to do:</span> {productBadges(card.whatToDo)}</p>}
-                <p className="m-0 text-xs text-muted-foreground">{describeUnusual(card.key, card.numbers)}</p>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
-                  {shown.map((link) => (
-                    <Link key={link.label} href={link.href} prefetch={false} className="font-medium text-[#5b2a86] hover:underline dark:text-violet-300">{productBadges(link.label)}</Link>
-                  ))}
-                  {more > 0 && <span className="text-xs text-muted-foreground">+{more} more</span>}
-                </div>
-              </article>
-            );
-          })
+          alerts.map((alert) => (
+            <article key={alert.alertId} aria-label={`${alert.kindLabel} alert ${alert.alertId}`}
+              className={cn("flex flex-col gap-2 rounded-xl border p-4",
+                alert.risk === "High" ? "border-red-200 bg-red-50/60 dark:border-red-500/30 dark:bg-red-500/10" : "border-amber-200 bg-amber-50/70 dark:border-amber-500/30 dark:bg-amber-500/10")}>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <AlertTriangle className={cn("h-4 w-4 shrink-0", alert.risk === "High" ? "text-red-700" : "text-amber-700")} aria-hidden />
+                <h3 className="m-0 text-[14px] font-semibold text-foreground">{alert.kindLabel}</h3>
+                <RiskPill risk={alert.risk} />
+                <AlertStatusPill status={alert.status} />
+                {alert.aggregate && <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">Several records</span>}
+              </div>
+              <p className="m-0 text-[13px] leading-relaxed text-foreground">{alert.reason}</p>
+              <p className="m-0 text-xs text-muted-foreground">
+                {[alertTime(alert.occurredAt), showBranch ? alert.branch : null, alert.orderNumber && (alert.aggregate ? `latest ${alert.orderNumber}` : alert.orderNumber)]
+                  .filter(Boolean).join(" · ")}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={() => onOpen(alert)} className="text-[13px] font-medium text-[#5b2a86] hover:underline dark:text-violet-300">
+                  See evidence
+                </button>
+                <span className="ml-auto flex flex-wrap gap-1.5">
+                  <AlertActions alert={alert} saving={saving.has(alert.alertId)} onStatus={onStatus} />
+                </span>
+              </div>
+            </article>
+          ))
         )}
       </div>
-      {!loading && cards.length > 0 && (
+      {!loading && !error && data && data.total > 0 && (
         <div className="mt-3 flex items-center justify-between border-t border-border pt-3 text-xs text-muted-foreground">
-          <span>{paged.range}</span>
+          <span>{`${(data.page - 1) * data.pageSize + 1}–${(data.page - 1) * data.pageSize + alerts.length} of ${data.total}`}</span>
           <span className="flex items-center gap-1">
-            <button type="button" aria-label="Previous page" disabled={paged.page === 0} onClick={() => onPage(paged.page - 1)} className="rounded p-1 hover:bg-muted disabled:opacity-40">
+            <button type="button" aria-label="Previous page" disabled={data.page <= 1} onClick={() => onPage(data.page - 1)} className="rounded p-1 hover:bg-muted disabled:opacity-40">
               <ChevronLeft className="h-4 w-4" />
             </button>
-            Page {paged.page + 1} of {paged.pages}
-            <button type="button" aria-label="Next page" disabled={paged.page >= paged.pages - 1} onClick={() => onPage(paged.page + 1)} className="rounded p-1 hover:bg-muted disabled:opacity-40">
+            Page {data.page} of {Math.max(1, data.totalPages)}
+            <button type="button" aria-label="Next page" disabled={data.page >= data.totalPages} onClick={() => onPage(data.page + 1)} className="rounded p-1 hover:bg-muted disabled:opacity-40">
               <ChevronRight className="h-4 w-4" />
             </button>
           </span>
         </div>
       )}
     </section>
+  );
+}
+
+/** One alert's explanation and evidence, in the same drawer style as an insight's. */
+function AlertDrawer({ alert, detail, error, saving, onClose, onStatus, onRetry }: {
+  alert: ProbeAnomalyAlert | null;
+  detail: ProbeAnomalyDetail | null;
+  error: string | null;
+  saving: boolean;
+  onClose: () => void;
+  onStatus: (alert: ProbeAnomalyAlert, status: AnomalyStatus) => void;
+  onRetry: () => void;
+}) {
+  const shown = detail?.alert ?? alert;
+  return (
+    <DialogPrimitive.Root open={!!alert} onOpenChange={(open) => !open && onClose()}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-[2px] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
+        <DialogPrimitive.Content
+          className="fixed inset-y-0 right-0 z-[71] flex h-full w-full flex-col bg-background shadow-2xl outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:w-[34rem] sm:border-l sm:border-border"
+        >
+          {shown && (
+            <>
+              <header className="flex items-start gap-3 border-b border-border px-6 py-5">
+                <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
+                  <AlertTriangle className="h-5 w-5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <DialogPrimitive.Title className="m-0 text-base font-semibold leading-snug text-foreground">{shown.kindLabel} alert</DialogPrimitive.Title>
+                  <DialogPrimitive.Description asChild>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                      <RiskPill risk={shown.risk} />
+                      <AlertStatusPill status={shown.status} />
+                      <span>{alertTime(shown.occurredAt)}{shown.branch ? ` · ${shown.branch}` : ""}</span>
+                    </div>
+                  </DialogPrimitive.Description>
+                </div>
+              </header>
+
+              <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
+                <p className="m-0 text-[13px] text-foreground">{shown.reason}</p>
+                {error ? (
+                  <div role="alert" className="text-[13px] text-muted-foreground">
+                    {error}{" "}
+                    <button type="button" onClick={onRetry} className="font-semibold text-primary">Try again</button>
+                  </div>
+                ) : !detail ? (
+                  <div role="status" aria-label="Loading the alert" className="space-y-2">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-10 w-full rounded-xl" />)}</div>
+                ) : (
+                  <>
+                    <section>
+                      <h3 className="m-0 text-[13px] font-semibold text-foreground">Why Probe flagged it</h3>
+                      <ul className="m-0 mt-2 list-disc space-y-1.5 pl-5 text-[13px] leading-relaxed text-foreground">
+                        {detail.explanation.map((line) => <li key={line}>{line}</li>)}
+                      </ul>
+                    </section>
+                    {detail.findings.length > 0 && (
+                      <section>
+                        <h3 className="m-0 text-[13px] font-semibold text-foreground">Checks that fired</h3>
+                        <ul className="m-0 mt-2 list-none space-y-2 p-0">
+                          {detail.findings.map((f) => (
+                            <li key={f.code} className="flex items-start gap-2 text-[13px] text-foreground"><RiskPill risk={f.risk} /><span>{f.text}</span></li>
+                          ))}
+                        </ul>
+                      </section>
+                    )}
+                    <section>
+                      <h3 className="m-0 text-[13px] font-semibold text-foreground">Evidence</h3>
+                      <ul className="m-0 mt-2 list-none space-y-1 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+                        {evidenceLines(detail).map((line) => <li key={line}>{line}</li>)}
+                      </ul>
+                      {shown.aggregate && (
+                        <p className="m-0 mt-2 text-xs text-muted-foreground">This alert covers several records; the link opens the latest one.</p>
+                      )}
+                    </section>
+                    {shown.statusChangedByName && shown.statusChangedAt && (
+                      <p className="m-0 text-xs text-muted-foreground">{shown.status} by {shown.statusChangedByName}, {alertTime(shown.statusChangedAt)}</p>
+                    )}
+                    <p className="m-0 text-xs text-muted-foreground">A flag means the record needs a second look; it is not proof of wrongdoing.</p>
+                  </>
+                )}
+              </div>
+
+              <footer className="flex flex-wrap items-center gap-2 border-t border-border bg-muted/30 px-6 py-4">
+                <AlertActions alert={shown} saving={saving} onStatus={onStatus} size="md" />
+                <span className="ml-auto flex items-center gap-2">
+                  <DialogPrimitive.Close className={OUTLINE_BUTTON}>Close</DialogPrimitive.Close>
+                  {detail?.link && (
+                    <Link href={detail.link.href} prefetch={false} className={PRIMARY_BUTTON}>
+                      {detail.link.label}<ArrowRight className="h-4 w-4" aria-hidden />
+                    </Link>
+                  )}
+                </span>
+              </footer>
+            </>
+          )}
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 }
 
@@ -495,8 +655,13 @@ function HowThisWorks() {
       <div className="flex flex-col gap-2">
         <p className="m-0">
           Every card, figure and priority comes from fixed rules over your branch&apos;s sales, refunds, stock and payments. Each morning at
-          6:00 am Probe works them out again, and an AI writes the &quot;why and what to do&quot; using only those figures. Unusual activity is
-          checked each time you open the page.
+          6:00 am Probe works them out again, and an AI writes the &quot;why and what to do&quot; using only those figures.
+        </p>
+        <p className="m-0">
+          <span className="font-medium text-foreground">Anomaly alerts</span> come from POS itself: every few minutes it compares new
+          sales, refunds and voids with the last 90 days at the same branch and sales channel, and a model trained on POS sales flags
+          unusual combinations. Each alert says why. &quot;Mark reviewed&quot; and &quot;Dismiss alert&quot; are shared with everyone who
+          sees the branch, and an alert is never changed or removed by a later scan. A flag is a reason to look, not proof of wrongdoing.
         </p>
         <p className="m-0">
           <span className="font-medium text-foreground">Copilot</span> (the sparkle button) answers questions about your branch from the same
@@ -567,7 +732,8 @@ export function ProbeSkeleton() {
         <TopSkeleton summaryLines={1} />
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <InsightsPanel data={null} waiting={false} loading cards={[]} tab="all" onTab={noop} onDismiss={noop} onEvidence={noop} />
-          <UnusualPanel cards={[]} loading unavailable={false} page={0} onPage={noop} onDismiss={noop} showBranch={false} />
+          <AnomalyPanel data={null} loading error={null} filter="New" onFilter={noop} onPage={noop} onOpen={noop} onStatus={noop}
+            saving={new Set()} showBranch={false} onRetry={noop} />
         </div>
         <HowThisWorks />
       </div>
@@ -576,7 +742,7 @@ export function ProbeSkeleton() {
 }
 
 /**
- * Probe (issue #39): what changed at a branch, what to look at next, and unusual activity now. Opened by Role
+ * Probe (issue #39): what changed at a branch, what to look at next, and anomaly alerts (issue #49). Opened by Role
  * (Manager, POS Manager, General Manager, Admin, CEO); api-pos checks the Role and the branch again on every call.
  */
 export function ViewProbe() {
@@ -594,23 +760,32 @@ export function ViewProbe() {
   const [data, setData] = useState<ProbeInsights | null>(null);
   const [cards, setCards] = useState<ProbeInsight[]>([]);
   const [answers, setAnswers] = useState<Record<string, boolean>>({});
-  const [unusual, setUnusual] = useState<ProbeUnusualCard[]>([]);
-  const [unusualUnavailable, setUnusualUnavailable] = useState(false);
   // Loading is "the newest request hasn't answered yet", so no effect sets it directly.
   const [insightsLoadedFor, setInsightsLoadedFor] = useState<string | null>(null);
-  const [unusualLoadedFor, setUnusualLoadedFor] = useState<string | null>(null);
+  const [alertsLoadedFor, setAlertsLoadedFor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<ProbeTab>("all");
-  const [page, setPage] = useState(0);
+  const [alertFilter, setAlertFilter] = useState<AnomalyFilter>("New");
+  const [alertPage, setAlertPage] = useState(1);
+  const [alerts, setAlerts] = useState<ProbeAnomalyPage | null>(null);
+  const [alertsError, setAlertsError] = useState<string | null>(null);
+  const [alertsReload, setAlertsReload] = useState(0);
+  const [saving, setSaving] = useState<ReadonlySet<string>>(() => new Set());
+  const [openAlert, setOpenAlert] = useState<ProbeAnomalyAlert | null>(null);
+  const [alertDetail, setAlertDetail] = useState<ProbeAnomalyDetail | null>(null);
+  const [alertDetailError, setAlertDetailError] = useState<string | null>(null);
+  const [detailReload, setDetailReload] = useState(0);
   const [evidenceFor, setEvidenceFor] = useState<ProbeInsight | null>(null);
   const [records, setRecords] = useState<ProbeEvidenceRecord[] | null>(null);
   const [evidenceError, setEvidenceError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
-  const asked = useRef(new Set<string>());
+  // Only the newest request's answer is shown, so a slow answer for another branch or page never lands here.
+  const alertRequests = useRef(latestRequest());
+  const detailRequests = useRef(latestRequest());
   const insightsKey = `${days}:${locationId}:${reload}`;
-  const unusualKey = `${locationId}:${reload}`;
+  const alertsKey = `${locationId}:${alertFilter}:${alertPage}:${reload}:${alertsReload}`;
   const loadingInsights = insightsLoadedFor !== insightsKey;
-  const loadingUnusual = unusualLoadedFor !== unusualKey;
+  const loadingAlerts = alertsLoadedFor !== alertsKey;
 
   // Which branches this person may pick. A Manager starts on their primary branch; others on All branches.
   useEffect(() => {
@@ -645,39 +820,86 @@ export function ViewProbe() {
     return () => { cancelled = true; };
   }, [scope, days, locationId, insightsKey]);
 
-  // Unusual activity: worked out now, on open and on refresh only (never on a timer).
+  // Anomaly alerts: what api-pos's scheduled scans stored. Reading never starts a scan.
   useEffect(() => {
     if (!scope) return;
-    let cancelled = false;
-    const query = locationId === null ? "" : `?locationId=${locationId}`;
-    fetch(`/api-pos/probe/unusual-activity${query}`, { cache: "no-store", credentials: "same-origin" })
-      .then((r) => json<{ cards: ProbeUnusualCard[]; unavailable: string[] }>(r))
+    const id = alertRequests.current.next();
+    fetch(`/api-pos/probe/anomaly-alerts?${anomalyQuery(locationId, alertPage, alertFilter)}`, { cache: "no-store", credentials: "same-origin" })
+      .then((r) => json<ProbeAnomalyPage>(r))
       .then((result) => {
-        if (cancelled) return;
-        setUnusual(result.cards);
-        setUnusualUnavailable(result.unavailable.length > 0);
-        setPage(0);
+        if (!alertRequests.current.isCurrent(id)) return;
+        // Past the last page (the last alert on it was reviewed): go back to the last page.
+        if (result.totalPages > 0 && result.page > result.totalPages) {
+          setAlertPage(result.totalPages);
+          return;
+        }
+        setAlerts(result);
+        setAlertsError(null);
       })
-      .catch(() => !cancelled && setUnusualUnavailable(true))
-      .finally(() => !cancelled && setUnusualLoadedFor(unusualKey));
-    return () => { cancelled = true; };
-  }, [scope, locationId, unusualKey]);
+      .catch(() => alertRequests.current.isCurrent(id) && setAlertsError("Couldn't load anomaly alerts."))
+      .finally(() => alertRequests.current.isCurrent(id) && setAlertsLoadedFor(alertsKey));
+  }, [scope, locationId, alertFilter, alertPage, alertsKey]);
 
-  // Ask once per card for its "Why" and "What to do" when none is kept yet. The Owner only reads kept text.
+  // The open alert's explanation and evidence.
   useEffect(() => {
-    if (!scope?.mayAskModel) return;
-    for (const card of unusual) {
-      if (card.why || card.whatToDo || asked.current.has(card.key)) continue;
-      asked.current.add(card.key);
-      post("/api-pos/probe/unusual-activity/explain", "x-pos-probe-explain", { locationId, key: card.key })
-        .then((r) => json<{ ok: boolean; why: string | null; whatToDo: string | null }>(r))
-        .then((result) => {
-          if (!result.ok || (!result.why && !result.whatToDo)) return;
-          setUnusual((list) => list.map((c) => (c.key === card.key ? { ...c, why: result.why, whatToDo: result.whatToDo } : c)));
-        })
-        .catch(() => undefined);
+    if (!openAlert) return;
+    const id = detailRequests.current.next();
+    const query = locationId === null ? "" : `?locationId=${locationId}`;
+    fetch(`/api-pos/probe/anomaly-alerts/${encodeURIComponent(openAlert.alertId)}${query}`, { cache: "no-store", credentials: "same-origin" })
+      .then((r) => json<ProbeAnomalyDetail>(r))
+      .then((result) => detailRequests.current.isCurrent(id) && setAlertDetail(result))
+      .catch(() => detailRequests.current.isCurrent(id) && setAlertDetailError("Couldn't load this alert's evidence."));
+    // Only the alert's ID matters: a status change updates the open alert without loading it again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openAlert?.alertId, locationId, detailReload]);
+
+  const pickBranch = useCallback((id: number | null) => {
+    setLocationId(id);
+    setAlertPage(1);
+    setOpenAlert(null);
+  }, []);
+
+  const pickAlertFilter = useCallback((filter: AnomalyFilter) => {
+    setAlertFilter(filter);
+    setAlertPage(1);
+  }, []);
+
+  const openAlertDetail = useCallback((alert: ProbeAnomalyAlert) => {
+    setAlertDetail(null);
+    setAlertDetailError(null);
+    setOpenAlert(alert);
+  }, []);
+
+  const closeAlertDetail = useCallback(() => {
+    detailRequests.current.next();
+    setOpenAlert(null);
+  }, []);
+
+  const setAlertStatus = useCallback(async (alert: ProbeAnomalyAlert, status: AnomalyStatus) => {
+    setSaving((s) => new Set(s).add(alert.alertId));
+    try {
+      const updated = await json<ProbeAnomalyAlert>(await fetch(`/api-pos/probe/anomaly-alerts/${encodeURIComponent(alert.alertId)}/status`, {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json", "x-pos-probe-alert": "1" },
+        body: JSON.stringify(statusBody(locationId, status)),
+      }));
+      setOpenAlert((open) => (open?.alertId === updated.alertId ? updated : open));
+      setAlertDetail((d) => (d && d.alert.alertId === updated.alertId ? { ...d, alert: updated } : d));
+      // Load the page again: the alert may now belong under another filter, and the counts changed.
+      setAlertsReload((n) => n + 1);
+      toast.success(status === "Reviewed" ? "Alert marked reviewed." : status === "Dismissed" ? "Alert dismissed." : "Alert marked as new.");
+    } catch (e) {
+      toast.error(e instanceof Error && e.message && !e.message.startsWith("Couldn't load Probe")
+        ? `Couldn't update the alert: ${e.message}` : "Couldn't update the alert. Nothing was changed; try again.");
+    } finally {
+      setSaving((s) => {
+        const next = new Set(s);
+        next.delete(alert.alertId);
+        return next;
+      });
     }
-  }, [unusual, scope, locationId]);
+  }, [locationId]);
 
   const dismissInsight = useCallback(async (insight: ProbeInsight) => {
     const before = cards;
@@ -705,19 +927,6 @@ export function ViewProbe() {
       toast.error(e instanceof Error ? e.message : "Could not save that. Please try again.");
     }
   }, [answers, days, locationId]);
-
-  const dismissUnusual = useCallback(async (card: ProbeUnusualCard) => {
-    const before = unusual;
-    setUnusual((list) => list.filter((c) => c.key !== card.key));
-    try {
-      const result = await json<{ ok: boolean; reason?: string }>(await post("/api-pos/probe/unusual-activity", "x-pos-probe-dismiss",
-        { locationId, key: card.key, numbers: card.numbers }));
-      if (!result.ok) throw new Error(result.reason ?? "Could not dismiss that. Please try again.");
-    } catch (e) {
-      setUnusual(before);
-      toast.error(e instanceof Error ? e.message : "Could not dismiss that. Please try again.");
-    }
-  }, [unusual, locationId]);
 
   const openEvidence = useCallback(async (insight: ProbeInsight) => {
     setEvidenceFor(insight);
@@ -751,11 +960,11 @@ export function ViewProbe() {
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      <ProbeHeader days={days} onDays={setDays} branchBone={!scope && seesEveryBranch} refreshing={loadingInsights || loadingUnusual}
+      <ProbeHeader days={days} onDays={setDays} branchBone={!scope && seesEveryBranch} refreshing={loadingInsights || loadingAlerts}
         onRefresh={() => setReload((n) => n + 1)}
         branchPicker={branchOptions.length > 1 && (
           <CustomSelect aria-label="Branch" className="w-full sm:w-56" value={locationId === null ? "all" : String(locationId)}
-            onChange={(v) => setLocationId(v === "all" ? null : Number(v))} options={branchOptions} />
+            onChange={(v) => pickBranch(v === "all" ? null : Number(v))} options={branchOptions} />
         )} />
 
       {!loading && run && <p className="-mt-2 m-0 text-xs text-muted-foreground">{updatedLabel(run.createdAt, new Date())} · refreshes each morning at 6:00 am{data && ` · ${data.scopeName}`}</p>}
@@ -777,11 +986,16 @@ export function ViewProbe() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <InsightsPanel data={data} waiting={waiting} loading={loading} cards={cards} tab={tab} onTab={setTab}
           onDismiss={dismissInsight} onEvidence={openEvidence} />
-        <UnusualPanel cards={unusual} loading={loadingUnusual || !scope} unavailable={unusualUnavailable} page={page} onPage={setPage}
-          onDismiss={dismissUnusual} showBranch={locationId === null && !!scope?.seesAllBranches} />
+        <AnomalyPanel data={alerts} loading={loadingAlerts || !scope} error={alertsError} filter={alertFilter} onFilter={pickAlertFilter}
+          onPage={setAlertPage} onOpen={openAlertDetail} onStatus={setAlertStatus} saving={saving}
+          showBranch={locationId === null && !!scope?.seesAllBranches} onRetry={() => setAlertsReload((n) => n + 1)} />
       </div>
 
       <HowThisWorks />
+
+      <AlertDrawer alert={openAlert} detail={alertDetail} error={alertDetailError} saving={!!openAlert && saving.has(openAlert.alertId)}
+        onClose={closeAlertDetail} onStatus={setAlertStatus}
+        onRetry={() => { setAlertDetailError(null); setDetailReload((n) => n + 1); }} />
 
       <EvidenceDrawer insight={evidenceFor} records={records} error={evidenceError} answer={evidenceFor ? answers[evidenceFor.key] : undefined}
         onClose={() => setEvidenceFor(null)}
