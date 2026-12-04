@@ -96,7 +96,7 @@ export function OnlineSalesSummary({ from, to, inStoreNetSales, branchLabel }: {
   ];
 
   return (
-    <section aria-label="In-store and online sales" className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-4 print:break-inside-avoid print:p-3">
+    <section aria-label="In-store and online sales" className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-4 print:break-inside-avoid print:border-0 print:p-0 print:space-y-2">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-foreground m-0">In-store and online sales</h2>
@@ -106,7 +106,7 @@ export function OnlineSalesSummary({ from, to, inStoreNetSales, branchLabel }: {
           </p>
         </div>
       </div>
-      <div className={cn("grid grid-cols-1 gap-4", figures.length === 3 ? "sm:grid-cols-3 print:grid-cols-3" : "sm:grid-cols-2 print:grid-cols-2")}>
+      <div className={cn("grid grid-cols-1 gap-4 print:hidden", figures.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
         {figures.map((figure) => (
           <div key={figure.label} className="rounded-xl border border-border p-4 min-w-0">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0">{figure.label}</p>
@@ -119,6 +119,24 @@ export function OnlineSalesSummary({ from, to, inStoreNetSales, branchLabel }: {
           </div>
         ))}
       </div>
+      <table aria-label="Sales by channel" className="hidden print:table w-full border-collapse border border-border text-left">
+        <thead className="bg-muted/30">
+          <tr>
+            <th scope="col">Sales channel</th>
+            <th scope="col">Details</th>
+            <th scope="col" className="text-right">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {figures.map((figure, index) => (
+            <tr key={figure.label} className={cn("border-t border-border", index === 2 && "border-t-2 font-bold")}>
+              <th scope="row" className="font-[inherit]">{figure.label}</th>
+              <td>{figure.note}</td>
+              <td className="text-right tabular-nums whitespace-nowrap">{figure.value ?? (figure.loading ? "Loading" : "Unavailable")}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
       {loaded && !loaded.ok && <p className="text-xs text-muted-foreground m-0">{loaded.message}</p>}
       {branchLabel !== null && (
         <p className="text-xs text-muted-foreground m-0">The online storefront has no branch, so its sales are not added to {branchLabel}&apos;s.</p>

@@ -54,25 +54,27 @@ describe("Online sales summary on the Sales Report", () => {
   it("shows in-store, online and both together for all branches", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json(data)));
     render(<OnlineSalesSummary from="2026-11-01" to="2026-11-30" inStoreNetSales={10000} branchLabel={null} />);
-    expect(await screen.findByText("₱25,595.50")).toBeTruthy();
-    expect(screen.getByText("₱10,000.00")).toBeTruthy();
-    expect(screen.getByText("₱35,595.50")).toBeTruthy();
-    expect(screen.getByText("3 orders · CREOMS storefront")).toBeTruthy();
+    expect(await screen.findAllByText("₱25,595.50")).toBeTruthy();
+    expect(screen.getAllByText("₱10,000.00")).toBeTruthy();
+    expect(screen.getAllByText("₱35,595.50")).toBeTruthy();
+    expect(screen.getAllByText("3 orders · CREOMS storefront")).toBeTruthy();
+    expect(screen.getByRole("table", { name: "Sales by channel" }).querySelectorAll("tr")).toHaveLength(4);
     expect(screen.queryByRole("button", { name: "Online sales by product" })).toBeNull();
   });
 
   it("never adds company-wide online sales to one branch", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json(data)));
     render(<OnlineSalesSummary from="2026-11-01" to="2026-11-30" inStoreNetSales={10000} branchLabel="Makati" />);
-    expect(await screen.findByText("₱25,595.50")).toBeTruthy();
+    expect(await screen.findAllByText("₱25,595.50")).toBeTruthy();
+    expect(screen.getByRole("table", { name: "Sales by channel" }).querySelectorAll("tbody tr")).toHaveLength(2);
     expect(screen.queryByText("In-store and online")).toBeNull();
-    expect(screen.getByText(/not added to Makati/)).toBeTruthy();
+    expect(screen.getAllByText(/not added to Makati/)).toBeTruthy();
   });
 
   it("keeps the in-store figure when CREOMS is unavailable", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 503 })));
     render(<OnlineSalesSummary from="2026-11-01" to="2026-11-30" inStoreNetSales={10000} branchLabel={null} />);
-    expect(await screen.findByText("Online sales are unavailable right now.")).toBeTruthy();
-    expect(screen.getByText("₱10,000.00")).toBeTruthy();
+    expect(await screen.findAllByText("Online sales are unavailable right now.")).toBeTruthy();
+    expect(screen.getAllByText("₱10,000.00")).toBeTruthy();
   });
 });
