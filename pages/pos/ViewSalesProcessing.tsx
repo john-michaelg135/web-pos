@@ -1914,6 +1914,8 @@ export default function ViewSalesProcessing() {
 
                 setShowInstitutionalModal(false);
                 setAmountPaid("");
+                // Same as the main checkout button: a fresh attempt, which the GCash receipt upload is bound to.
+                startCheckoutAttempt(crypto.randomUUID());
                 setShowCheckoutDialog(true);
               }}
             >
