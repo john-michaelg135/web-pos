@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import {
-  AlertTriangle, ArrowRight, ChevronLeft, ChevronRight, LayoutGrid, Package, PackageX, Percent, Receipt, RefreshCw, Sparkles, ThumbsDown,
+  AlertTriangle, ArrowRight, ChevronLeft, ChevronRight, LayoutGrid, Package, PackageX, Percent, RefreshCw, Sparkles, ThumbsDown,
   ThumbsUp, TrendingDown, Undo2, Wallet, X, type LucideIcon,
 } from "lucide-react";
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
@@ -102,7 +102,7 @@ function StatRow({ stats }: { stats: ProbeStats | null }) {
   );
 }
 
-/** The top of the page while it loads, shaped like the brief and the stock cards. */
+/** The top of the page while it loads, shaped like the brief. */
 function TopSkeleton() {
   return (
     <>
@@ -111,7 +111,6 @@ function TopSkeleton() {
         <Skeleton className="mt-3 h-3.5 w-full rounded-md" />
         <Skeleton className="mt-2 h-3.5 w-4/5 rounded-md" />
       </div>
-      <Skeleton className="h-[92px] w-full rounded-2xl" />
     </>
   );
 }
@@ -311,7 +310,6 @@ function UnusualPanel({ cards, loading, unavailable, page, onPage, onDismiss, sh
                 {showBranch && <p className="m-0 text-xs text-muted-foreground">{card.branch}</p>}
                 {card.why && <p className="m-0 text-[13px] text-foreground"><AiMark className="mr-1 inline" /><span className="font-semibold">Why:</span> {productBadges(card.why)}</p>}
                 {card.whatToDo && <p className="m-0 text-[13px] text-foreground"><AiMark className="mr-1 inline" /><span className="font-semibold">What to do:</span> {productBadges(card.whatToDo)}</p>}
-                {(card.why || card.whatToDo) && <p className="m-0 flex items-center gap-1 text-xs text-muted-foreground"><AiMark />AI suggestion. Nothing has been changed.</p>}
                 <p className="m-0 text-xs text-muted-foreground">{describeUnusual(card.key, card.numbers)}</p>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
                   {shown.map((link) => (
@@ -342,7 +340,7 @@ function UnusualPanel({ cards, loading, unavailable, page, onPage, onDismiss, sh
   );
 }
 
-const RECORD_ICON: Record<string, LucideIcon> = { order: Receipt, refund: Undo2, adjustment: PackageX };
+const RECORD_ICON: Record<string, LucideIcon> = { order: Package, refund: Undo2, adjustment: PackageX };
 
 /**
  * The evidence drawer. Built on the dialog primitive rather than the shared Sheet so its overlay sits above the
@@ -411,11 +409,13 @@ function EvidenceDrawer({ insight, records, error, answer, onClose, onAnswer }: 
                     ) : (
                       <ul className="m-0 list-none divide-y divide-border overflow-hidden rounded-xl border border-border p-0">
                         {records.map((r) => {
-                          const Icon = RECORD_ICON[r.type] ?? Receipt;
+                          const Icon = RECORD_ICON[r.type] ?? Package;
                           return (
                             <li key={`${r.type}:${r.id}`}>
                               <Link href={r.href} prefetch={false} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/60">
-                                <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                                <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#f1ecf8] text-[#5b2a86] dark:bg-violet-500/15 dark:text-violet-300">
+                                  <Icon className="h-4 w-4" />
+                                </span>
                                 <div className="min-w-0 flex-1">
                                   <p className="m-0 truncate text-[13px] font-medium text-foreground">{productBadges(r.label)}</p>
                                   <p className="m-0 truncate text-xs text-muted-foreground">{productBadges([recordDate(r.at), r.detail].filter(Boolean).join(" · "))}</p>
