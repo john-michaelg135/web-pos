@@ -27,6 +27,8 @@ import { Badge } from "@/components/ui/badge";
 import { orderTablePageSize } from "@/lib/orderTablePageSize";
 import { cn } from "@/lib/utils";
 import type { CompletePaymentEvidence, CompletePaymentOutcome } from "@/components/module-pos/ViewOrderModal";
+import { CourierTrackingContext, MANUAL_CAPABILITY, fetchCourierCapability, readCourierTracking, type CourierCapability } from "@/components/module-pos/courierTracking";
+import type { CourierTracking } from "@/components/module-pos/types";
 
 /** api-pos GcashPaymentEvidenceDto (issue #28). */
 type GcashPaymentDto = {
@@ -257,6 +259,7 @@ export default function ViewOrderManagement() {
       : [],
     createdAt: dto.createdAt || undefined,
     deliveryConfirmation: (dto as any).deliveryConfirmation ?? null,
+    courierTracking: readCourierTracking((dto as { courierTracking?: unknown }).courierTracking),
     hasRefundProof: !!(dto as any).hasRefundProof,
     refundProofPending: !!(dto as any).refundProofPending,
     refundedAmount: Number((dto as any).refundedAmount) || 0,
@@ -324,6 +327,24 @@ export default function ViewOrderManagement() {
   };
 
   useEffect(() => { setIsMounted(true); }, []);
+
+  // Issue #31: is Lalamove courier tracking on for this deployment? Until it answers (or if it
+  // can't), staff get the manual controls: tracking link, then Confirm Delivery.
+  const [courierCapability, setCourierCapability] = useState<CourierCapability>(MANUAL_CAPABILITY);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchCourierCapability(controller.signal).then((capability) => {
+      if (!controller.signal.aborted) setCourierCapability(capability);
+    });
+    return () => controller.abort();
+  }, []);
+  const applyCourierTracking = useCallback((orderId: string, tracking: CourierTracking) => {
+    setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, courierTracking: tracking } : o)));
+  }, []);
+  const courierContext = useMemo(
+    () => ({ capability: courierCapability, onTrackingChange: applyCourierTracking }),
+    [courierCapability, applyCourierTracking],
+  );
 
   // Wait for location scope before fetching so an unscoped initial response
   // cannot be replaced by a narrower branch response after it renders.
@@ -748,6 +769,7 @@ export default function ViewOrderManagement() {
   );
 
   return (
+    <CourierTrackingContext.Provider value={courierContext}>
     <div className="w-full min-h-full px-4 pt-8 pb-4 md:px-5 space-y-3 animate-page-in">
       {/* Header */}
       <div className={cn("mx-2 flex justify-between gap-5 pb-3 md:mx-3", isMobile ? "flex-col gap-4" : "items-center")}>
@@ -946,5 +968,6 @@ export default function ViewOrderManagement() {
       {/* View Manager PIN: password confirmation, then the PIN */}
       {showManagerPinDialog && <ManagerPinDialog onClose={() => setShowManagerPinDialog(false)} />}
     </div>
+    </CourierTrackingContext.Provider>
   );
 }

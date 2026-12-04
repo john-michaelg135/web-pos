@@ -1,0 +1,154 @@
+"use client";
+
+import { createContext, useContext } from "react";
+import type { CourierTracking, OrderStatus } from "./types";
+
+/**
+ * Lalamove courier tracking (issue #31). api-pos decides whether it is on
+ * (LALAMOVE_INTEGRATION); web-pos only asks. Anything but "enabled" — including a capability that
+ * couldn't be loaded — means the manual controls: paste the tracking link, then Confirm Delivery.
+ */
+export type CourierMode = "manual" | "unavailable" | "enabled";
+
+export type CourierCapability = { mode: CourierMode; message: string | null };
+
+export const MANUAL_CAPABILITY: CourierCapability = { mode: "manual", message: null };
+
+type CourierTrackingContextValue = {
+  capability: CourierCapability;
+  /** Show a link or refresh result on the order without reloading the list. */
+  onTrackingChange?: (orderId: string, tracking: CourierTracking) => void;
+};
+
+export const CourierTrackingContext = createContext<CourierTrackingContextValue>({ capability: MANUAL_CAPABILITY });
+
+export const useCourierTracking = () => useContext(CourierTrackingContext);
+
+export const LALAMOVE_STATUS = {
+  assigningDriver: "ASSIGNING_DRIVER",
+  onGoing: "ON_GOING",
+  pickedUp: "PICKED_UP",
+  completed: "COMPLETED",
+  canceled: "CANCELED",
+  rejected: "REJECTED",
+  expired: "EXPIRED",
+} as const;
+
+/** What staff read for a courier status. A delivery is only final once staff confirm it in POS. */
+export function courierStageLabel(status: string | null | undefined, orderStatus?: OrderStatus): string {
+  switch (status) {
+    case LALAMOVE_STATUS.assigningDriver: return "Finding a driver";
+    case LALAMOVE_STATUS.onGoing: return "Driver assigned — heading to pickup";
+    case LALAMOVE_STATUS.pickedUp: return "Picked up by courier";
+    case LALAMOVE_STATUS.completed:
+      return orderStatus === "shipped" ? "Delivered by courier — awaiting POS confirmation" : "Delivered by courier";
+    case LALAMOVE_STATUS.canceled: return "Booking canceled";
+    case LALAMOVE_STATUS.rejected: return "Booking rejected";
+    case LALAMOVE_STATUS.expired: return "Booking expired";
+    case null:
+    case undefined:
+    case "": return "Waiting for the courier's first update";
+    default: return status;
+  }
+}
+
+export type CourierTone = "progress" | "done" | "review" | "idle";
+
+export function courierTone(tracking: Pick<CourierTracking, "status" | "needsReview">): CourierTone {
+  if (tracking.needsReview) return "review";
+  if (tracking.status === LALAMOVE_STATUS.completed) return "done";
+  if (!tracking.status) return "idle";
+  return "progress";
+}
+
+/** A Lalamove order ID: digits, spaces and dashes removed. Null for anything else (such as a link). */
+export function normalizeBookingId(raw: string): string | null {
+  const id = raw.replace(/[\s-]/g, "");
+  return /^[A-Za-z0-9]{1,64}$/.test(id) ? id : null;
+}
+
+export function readCapability(body: unknown): CourierCapability {
+  const value = body as { mode?: unknown; message?: unknown } | null;
+  const mode = value?.mode === "enabled" || value?.mode === "unavailable" ? value.mode : "manual";
+  return { mode, message: typeof value?.message === "string" ? value.message : null };
+}
+
+export type CourierBookingPreview = {
+  bookingId: string;
+  status: string;
+  shareLink: string | null;
+  driverAssigned: boolean;
+  stops: { name: string | null; address: string | null }[];
+  alreadyLinkedToThisOrder: boolean;
+  replacesBookingId: string | null;
+};
+
+async function call<T>(path: string, method: "GET" | "POST" | "PUT", body?: unknown, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(`/api/pos/${path}`, {
+    method,
+    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache: "no-store",
+    credentials: "same-origin",
+    signal: signal ?? AbortSignal.timeout(25_000),
+  });
+  const text = await response.text();
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  if (!response.ok) {
+    const message = typeof (data as { message?: unknown } | null)?.message === "string"
+      ? (data as { message: string }).message
+      : typeof data === "string" ? data : text.trim() || `Request failed (${response.status}).`;
+    throw new Error(message);
+  }
+  return data as T;
+}
+
+/** Never throws: if the capability can't be loaded, staff keep the manual controls. */
+export async function fetchCourierCapability(signal?: AbortSignal): Promise<CourierCapability> {
+  try {
+    return readCapability(await call<unknown>("order-management/courier-tracking/capability", "GET", undefined, signal));
+  } catch {
+    return MANUAL_CAPABILITY;
+  }
+}
+
+export const previewCourierBooking = (orderId: string, bookingId: string) =>
+  call<CourierBookingPreview>(`order-management/orders/${orderId}/courier-booking/preview`, "POST", { bookingId });
+
+export const linkCourierBooking = (orderId: string, bookingId: string) =>
+  call<CourierTracking>(`order-management/orders/${orderId}/courier-booking`, "PUT", { bookingId });
+
+export const refreshCourierBooking = (orderId: string) =>
+  call<CourierTracking>(`order-management/orders/${orderId}/courier-booking/refresh`, "POST", {});
+
+/** api-pos's tracking object, tolerating missing fields. */
+export function readCourierTracking(value: unknown): CourierTracking | null {
+  const t = value as Partial<CourierTracking> | null | undefined;
+  if (!t || typeof t.bookingId !== "string" || !t.bookingId) return null;
+  return {
+    provider: typeof t.provider === "string" ? t.provider : "Lalamove",
+    bookingId: t.bookingId,
+    status: typeof t.status === "string" ? t.status : null,
+    statusAt: t.statusAt ?? null,
+    driverAssignedAt: t.driverAssignedAt ?? null,
+    needsReview: !!t.needsReview,
+    awaitingPosConfirmation: !!t.awaitingPosConfirmation,
+    lastCheckedAt: t.lastCheckedAt ?? null,
+    trackingUnavailable: !!t.trackingUnavailable,
+    linkedAt: t.linkedAt ?? "",
+    linkedByName: t.linkedByName ?? null,
+    previousBookingIds: Array.isArray(t.previousBookingIds) ? t.previousBookingIds.map(String) : [],
+    history: Array.isArray(t.history) ? t.history : [],
+  };
+}
+
+export const formatCourierTime = (iso: string | null | undefined) => {
+  if (!iso) return null;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? null : date.toLocaleString();
+};

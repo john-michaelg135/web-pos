@@ -97,6 +97,8 @@ export type Order = {
   /** ISO timestamp the order was placed (`date` is display-only). */
   createdAt?: string;
   deliveryConfirmation?: DeliveryConfirmation | null;
+  /** Issue #31: linked Lalamove booking and its last known courier status. Kept when tracking is off. */
+  courierTracking?: CourierTracking | null;
   /** A refund request photo exists (fetched separately). */
   hasRefundProof?: boolean;
   /** The refund photo is saved but file storage hasn't finished attaching it yet. */
@@ -301,3 +303,34 @@ export function formatRefundDeadline(deadlineIso: string): string {
     minute: "2-digit",
   });
 }
+
+/** Issue #31: a Lalamove booking linked to an institutional shipment, as api-pos returns it. */
+export type CourierTracking = {
+  provider: string;
+  bookingId: string;
+  /** ASSIGNING_DRIVER, ON_GOING, PICKED_UP, COMPLETED, CANCELED, REJECTED, EXPIRED; null before the first status. */
+  status: string | null;
+  statusAt: string | null;
+  driverAssignedAt: string | null;
+  /** Canceled, rejected or expired: staff rebook or use the failed-delivery process. */
+  needsReview: boolean;
+  /** The courier reports delivery and the order is still Shipped: staff confirm it in POS. */
+  awaitingPosConfirmation: boolean;
+  lastCheckedAt: string | null;
+  /** The last lookup failed; the status shown is the last one known. */
+  trackingUnavailable: boolean;
+  linkedAt: string;
+  linkedByName: string | null;
+  previousBookingIds: string[];
+  history: CourierTrackingEvent[];
+};
+
+export type CourierTrackingEvent = {
+  at: string;
+  source: string;
+  eventType: string;
+  bookingId: string;
+  status: string | null;
+  applied: boolean;
+  note: string | null;
+};
