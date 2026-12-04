@@ -39,6 +39,26 @@ const post = (url: string, header: string, body: unknown) =>
     body: JSON.stringify(body),
   });
 
+function productBadges(text: string) {
+  // Stored runs can contain a raw variation or the API's "Product (250g pouch)" label.
+  const variation = /[\w.-]+\|([^|()\n]+?)\|(\d+(?:\.\d+)?\s*[a-z]+)\b|\((\d+(?:\.\d+)?[a-z]+) ([a-z][a-z -]*)\)/gi;
+  const parts: ReactNode[] = [];
+  let start = 0;
+  for (const match of text.matchAll(variation)) {
+    const packaging = (match[1] ?? match[4]).trim();
+    const size = match[2] ?? match[3];
+    parts.push(text.slice(start, match.index), (
+      <span key={match.index} className="inline-flex items-center gap-1.5 align-middle">
+        {[packaging, size].map((label, index) => (
+          <span key={index} className="rounded-md border border-[#e2e6ed] bg-[#eef1f6] px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-[#4a5568]">{label}</span>
+        ))}
+      </span>
+    ));
+    start = match.index + match[0].length;
+  }
+  return parts.length ? [...parts, text.slice(start)] : text;
+}
+
 function AiMark({ className }: { className?: string }) {
   return <Sparkles aria-hidden className={cn("h-3.5 w-3.5 shrink-0 text-[#5b2a86]", className)} />;
 }
@@ -84,7 +104,7 @@ function Brief({ data, waiting }: { data: ProbeInsights | null; waiting: boolean
   let body: ReactNode;
   if (waiting) body = "Waiting for the first morning run. Probe works out its insights each morning at 6:00 am.";
   else if (run && !run.enoughData) body = `Not enough completed sales yet: ${run.orders} in the period. Insights start at ${minOrdersOf(data)}.`;
-  else if (run?.summary) body = run.summary;
+  else if (run?.summary) body = productBadges(run.summary);
   else return null;
 
   return (
@@ -95,7 +115,7 @@ function Brief({ data, waiting }: { data: ProbeInsights | null; waiting: boolean
         </h2>
         {run?.summary && run.summaryConfidence && <ConfidenceBadge confidence={run.summaryConfidence} />}
       </div>
-      <p className="m-0 mt-2 text-sm text-foreground">{body}</p>
+      <p className="m-0 mt-2 text-[13px] text-foreground">{body}</p>
     </section>
   );
 }
@@ -135,10 +155,10 @@ function WhyBox({ insight, className }: { insight: ProbeInsight; className?: str
     <div className={cn("rounded-xl border border-[#ece4f6] bg-[#faf7fd] p-4 dark:border-violet-500/20 dark:bg-violet-500/5", className)}>
       <div className="flex items-center gap-2">
         <AiMark className="h-4 w-4" />
-        <p className="m-0 flex-1 text-sm font-semibold text-[#5b2a86] dark:text-violet-300">Why and what to do</p>
+        <p className="m-0 flex-1 text-[13px] font-semibold text-[#5b2a86] dark:text-violet-300">Why and what to do</p>
         <ConfidencePill confidence={insight.confidence} />
       </div>
-      <p className="m-0 mt-2 text-sm leading-relaxed text-foreground">{insight.ai ?? insight.nextStep}</p>
+      <p className="m-0 mt-2 text-[13px] leading-relaxed text-foreground">{productBadges(insight.ai ?? insight.nextStep)}</p>
       <p className="m-0 mt-2 text-xs text-muted-foreground">
         {insight.ai ? "AI suggestion from the figures above. Nothing has been changed." : "Suggested by a fixed rule. Nothing has been changed."}
       </p>
@@ -147,9 +167,9 @@ function WhyBox({ insight, className }: { insight: ProbeInsight; className?: str
 }
 
 const PRIMARY_BUTTON =
-  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#5b2a86] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#4a2270]";
+  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#5b2a86] px-3 py-1.5 text-[13px] leading-5 font-semibold text-white transition-colors hover:bg-[#4a2270]";
 const OUTLINE_BUTTON =
-  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted";
+  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-background px-3 py-1.5 text-[13px] leading-5 font-medium text-foreground transition-colors hover:bg-muted";
 
 function InsightCard({ insight, onDismiss, onEvidence }: {
   insight: ProbeInsight;
@@ -157,20 +177,20 @@ function InsightCard({ insight, onDismiss, onEvidence }: {
   onEvidence: () => void;
 }) {
   return (
-    <article className="flex flex-col gap-3 rounded-2xl border border-border bg-background p-5">
+    <article className="flex flex-col gap-3 rounded-2xl border border-border bg-background p-4">
       <div className="flex items-start gap-3">
         <CategoryTile category={insight.category} />
-        <h3 className="m-0 min-w-0 flex-1 self-center text-base font-semibold leading-snug text-foreground">{insight.headline}</h3>
+        <h3 className="m-0 min-w-0 flex-1 self-center text-[14px] font-semibold leading-snug text-foreground">{productBadges(insight.headline)}</h3>
         <PriorityPill priority={insight.priority} />
       </div>
-      <p className="m-0 text-sm text-muted-foreground"><span className="font-medium text-foreground">Based on:</span> {insight.basedOn}</p>
+      <p className="m-0 text-[13px] text-muted-foreground"><span className="font-medium text-foreground">Based on:</span> {productBadges(insight.basedOn)}</p>
       <WhyBox insight={insight} />
       <div className="flex flex-wrap items-center gap-2 pt-1">
         <button type="button" onClick={onEvidence} className={OUTLINE_BUTTON}>See evidence</button>
         <Link href={insight.action.href} prefetch={false} className={PRIMARY_BUTTON}>
           {insight.action.label}<ArrowRight className="h-4 w-4" aria-hidden />
         </Link>
-        <button type="button" onClick={onDismiss} className="ml-auto rounded-md px-2 py-1 text-sm font-medium text-muted-foreground hover:text-foreground">
+        <button type="button" onClick={onDismiss} className="ml-auto rounded-md px-2 py-1 text-[13px] font-medium text-muted-foreground hover:text-foreground">
           Dismiss
         </button>
       </div>
@@ -216,18 +236,18 @@ function InsightsPanel({ data, waiting, loading, cards, tab, onTab, onDismiss, o
           <div className="mx-auto my-auto flex w-full max-w-[24rem] flex-col items-center gap-2 px-2 text-center">
             <Sparkles className="h-7 w-7 text-muted-foreground" aria-hidden />
             <p className="m-0 font-semibold text-foreground">No insights yet</p>
-            <p className="m-0 text-sm text-muted-foreground">
+            <p className="m-0 text-[13px] text-muted-foreground">
               {waiting
                 ? "Probe works out its insights each morning at 6:00 am. Until then, Sales Reports shows the numbers so far."
                 : notEnoughMessage(minOrdersOf(data))}
             </p>
             <Link href="/manager/reports" prefetch={false}
-              className="mt-1 inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-[#5b2a86] px-4 py-2 text-sm font-semibold text-white hover:bg-[#4a2270]">
+              className="mt-1 inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-[#5b2a86] px-3 py-1.5 text-[13px] leading-5 font-semibold text-white hover:bg-[#4a2270]">
               <LayoutGrid className="h-4 w-4 shrink-0" />Open Sales Reports
             </Link>
           </div>
         ) : shown.length === 0 ? (
-          <p className="my-auto w-full text-center text-sm text-muted-foreground">{tab === "all" ? "Nothing to look at right now." : `No ${TAB_LABELS[tab].toLowerCase()} insights right now.`}</p>
+          <p className="my-auto w-full text-center text-[13px] text-muted-foreground">{tab === "all" ? "Nothing to look at right now." : `No ${TAB_LABELS[tab].toLowerCase()} insights right now.`}</p>
         ) : (
           shown.map((insight) => (
             <InsightCard key={insight.key} insight={insight} onDismiss={() => onDismiss(insight)} onEvidence={() => onEvidence(insight)} />
@@ -256,9 +276,9 @@ function UnusualPanel({ cards, loading, unavailable, page, onPage, onDismiss, sh
         {loading ? (
           [0, 1, 2].map((i) => <Skeleton key={i} className="h-40 w-full rounded-xl" />)
         ) : unavailable ? (
-          <p className="my-auto w-full text-center text-sm text-muted-foreground">Couldn&apos;t check for unusual activity. Try again.</p>
+          <p className="my-auto w-full text-center text-[13px] text-muted-foreground">Couldn&apos;t check for unusual activity. Try again.</p>
         ) : cards.length === 0 ? (
-          <p className="my-auto w-full text-center text-sm text-muted-foreground">No unusual activity right now.</p>
+          <p className="my-auto w-full text-center text-[13px] text-muted-foreground">No unusual activity right now.</p>
         ) : (
           paged.items.map((card) => {
             const { shown, more } = visibleLinks(card.links);
@@ -266,19 +286,19 @@ function UnusualPanel({ cards, loading, unavailable, page, onPage, onDismiss, sh
               <article key={card.key} className="flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50/70 p-4 dark:border-amber-500/30 dark:bg-amber-500/10">
                 <div className="flex items-start gap-2">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden />
-                  <h3 className="m-0 min-w-0 flex-1 text-[15px] font-semibold leading-snug text-foreground">{card.headline}</h3>
+                  <h3 className="m-0 min-w-0 flex-1 text-[14px] font-semibold leading-snug text-foreground">{productBadges(card.headline)}</h3>
                   <button type="button" onClick={() => onDismiss(card)} className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
                     <X className="h-3.5 w-3.5" />Dismiss
                   </button>
                 </div>
                 {showBranch && <p className="m-0 text-xs text-muted-foreground">{card.branch}</p>}
-                {card.why && <p className="m-0 text-sm text-foreground"><AiMark className="mr-1 inline" /><span className="font-semibold">Why:</span> {card.why}</p>}
-                {card.whatToDo && <p className="m-0 text-sm text-foreground"><AiMark className="mr-1 inline" /><span className="font-semibold">What to do:</span> {card.whatToDo}</p>}
+                {card.why && <p className="m-0 text-[13px] text-foreground"><AiMark className="mr-1 inline" /><span className="font-semibold">Why:</span> {productBadges(card.why)}</p>}
+                {card.whatToDo && <p className="m-0 text-[13px] text-foreground"><AiMark className="mr-1 inline" /><span className="font-semibold">What to do:</span> {productBadges(card.whatToDo)}</p>}
                 {(card.why || card.whatToDo) && <p className="m-0 flex items-center gap-1 text-xs text-muted-foreground"><AiMark />AI suggestion. Nothing has been changed.</p>}
                 <p className="m-0 text-xs text-muted-foreground">{describeUnusual(card.key, card.numbers)}</p>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
                   {shown.map((link) => (
-                    <Link key={link.label} href={link.href} prefetch={false} className="font-medium text-[#5b2a86] hover:underline dark:text-violet-300">{link.label}</Link>
+                    <Link key={link.label} href={link.href} prefetch={false} className="font-medium text-[#5b2a86] hover:underline dark:text-violet-300">{productBadges(link.label)}</Link>
                   ))}
                   {more > 0 && <span className="text-xs text-muted-foreground">+{more} more</span>}
                 </div>
@@ -311,14 +331,13 @@ const RECORD_ICON: Record<string, LucideIcon> = { order: Receipt, refund: Undo2,
  * The evidence drawer. Built on the dialog primitive rather than the shared Sheet so its overlay sits above the
  * sidebar (z-60) and darkens the whole screen, and so it has its own footer instead of the Sheet's Cancel bar.
  */
-function EvidenceDrawer({ insight, records, error, answer, onClose, onAnswer, onDismiss }: {
+function EvidenceDrawer({ insight, records, error, answer, onClose, onAnswer }: {
   insight: ProbeInsight | null;
   records: ProbeEvidenceRecord[] | null;
   error: string | null;
   answer: boolean | undefined;
   onClose: () => void;
   onAnswer: (helpful: boolean) => void;
-  onDismiss: () => void;
 }) {
   return (
     <DialogPrimitive.Root open={!!insight} onOpenChange={(open) => !open && onClose()}>
@@ -332,7 +351,7 @@ function EvidenceDrawer({ insight, records, error, answer, onClose, onAnswer, on
               <header className="flex items-start gap-3 border-b border-border px-6 py-5">
                 <CategoryTile category={insight.category} />
                 <div className="min-w-0 flex-1">
-                  <DialogPrimitive.Title className="m-0 text-lg font-semibold leading-snug text-foreground">{insight.headline}</DialogPrimitive.Title>
+                  <DialogPrimitive.Title className="m-0 text-base font-semibold leading-snug text-foreground">{productBadges(insight.headline)}</DialogPrimitive.Title>
                   <DialogPrimitive.Description asChild>
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">{TAB_LABELS[insight.category]}</span>
@@ -340,23 +359,20 @@ function EvidenceDrawer({ insight, records, error, answer, onClose, onAnswer, on
                     </div>
                   </DialogPrimitive.Description>
                 </div>
-                <DialogPrimitive.Close className="-mr-2 -mt-1 rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Close">
-                  <X className="h-5 w-5" />
-                </DialogPrimitive.Close>
               </header>
 
               <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
-                <p className="m-0 text-sm text-muted-foreground"><span className="font-medium text-foreground">Based on:</span> {insight.basedOn}</p>
+                <p className="m-0 text-[13px] text-muted-foreground"><span className="font-medium text-foreground">Based on:</span> {productBadges(insight.basedOn)}</p>
 
                 <WhyBox insight={insight} />
 
                 <section>
-                  <h3 className="m-0 text-sm font-semibold text-foreground">How Probe worked it out</h3>
+                  <h3 className="m-0 text-[13px] font-semibold text-foreground">How Probe worked it out</h3>
                   <ol className="m-0 mt-3 list-none space-y-3 p-0">
                     {insight.steps.map((step, i) => (
-                      <li key={step} className="flex gap-3 text-sm text-foreground">
+                      <li key={step} className="flex gap-3 text-[13px] text-foreground">
                         <span aria-hidden className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#f1ecf8] text-xs font-semibold text-[#5b2a86] dark:bg-violet-500/15 dark:text-violet-300">{i + 1}</span>
-                        <span className="pt-0.5 leading-relaxed">{step}</span>
+                        <span className="pt-0.5 leading-relaxed">{productBadges(step)}</span>
                       </li>
                     ))}
                   </ol>
@@ -364,17 +380,17 @@ function EvidenceDrawer({ insight, records, error, answer, onClose, onAnswer, on
                 </section>
 
                 <section>
-                  <h3 className="m-0 flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <h3 className="m-0 flex items-center gap-2 text-[13px] font-semibold text-foreground">
                     The records behind it
                     {records && records.length > 0 && <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{records.length}</span>}
                   </h3>
                   <div className="mt-3">
                     {error ? (
-                      <p className="m-0 text-sm text-muted-foreground">{error}</p>
+                      <p className="m-0 text-[13px] text-muted-foreground">{error}</p>
                     ) : records === null ? (
                       <div className="space-y-2">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-14 w-full rounded-xl" />)}</div>
                     ) : records.length === 0 ? (
-                      <p className="m-0 text-sm text-muted-foreground">No records to show.</p>
+                      <p className="m-0 text-[13px] text-muted-foreground">No records to show.</p>
                     ) : (
                       <ul className="m-0 list-none divide-y divide-border overflow-hidden rounded-xl border border-border p-0">
                         {records.map((r) => {
@@ -384,8 +400,8 @@ function EvidenceDrawer({ insight, records, error, answer, onClose, onAnswer, on
                               <Link href={r.href} prefetch={false} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/60">
                                 <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
                                 <div className="min-w-0 flex-1">
-                                  <p className="m-0 truncate text-sm font-medium text-foreground">{r.label}</p>
-                                  <p className="m-0 truncate text-xs text-muted-foreground">{[recordDate(r.at), r.detail].filter(Boolean).join(" · ")}</p>
+                                  <p className="m-0 truncate text-[13px] font-medium text-foreground">{productBadges(r.label)}</p>
+                                  <p className="m-0 truncate text-xs text-muted-foreground">{productBadges([recordDate(r.at), r.detail].filter(Boolean).join(" · "))}</p>
                                 </div>
                                 <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium", STATUS_STYLE[statusTone(r.status)])}>{r.status}</span>
                                 <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -400,17 +416,17 @@ function EvidenceDrawer({ insight, records, error, answer, onClose, onAnswer, on
               </div>
 
               <footer className="flex flex-wrap items-center gap-2 border-t border-border bg-muted/30 px-6 py-4">
-                <span className="text-sm text-muted-foreground">Was this useful?</span>
+                <span className="text-[13px] text-muted-foreground">Was this useful?</span>
                 <button type="button" aria-pressed={answer === true} onClick={() => onAnswer(true)}
-                  className={cn("inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm", answer === true ? "border-[#5b2a86] bg-[#f1ecf8] text-[#5b2a86]" : "border-border bg-background text-foreground hover:bg-muted")}>
+                  className={cn("inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[13px]", answer === true ? "border-[#5b2a86] bg-[#f1ecf8] text-[#5b2a86]" : "border-border bg-background text-foreground hover:bg-muted")}>
                   <ThumbsUp className="h-4 w-4" />Yes
                 </button>
                 <button type="button" aria-pressed={answer === false} onClick={() => onAnswer(false)}
-                  className={cn("inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm", answer === false ? "border-[#5b2a86] bg-[#f1ecf8] text-[#5b2a86]" : "border-border bg-background text-foreground hover:bg-muted")}>
+                  className={cn("inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[13px]", answer === false ? "border-[#5b2a86] bg-[#f1ecf8] text-[#5b2a86]" : "border-border bg-background text-foreground hover:bg-muted")}>
                   <ThumbsDown className="h-4 w-4" />No
                 </button>
                 <span className="ml-auto flex items-center gap-2">
-                  <button type="button" onClick={onDismiss} className="rounded-md px-2 py-1 text-sm font-medium text-muted-foreground hover:text-foreground">Dismiss</button>
+                  <DialogPrimitive.Close className={OUTLINE_BUTTON}>Close</DialogPrimitive.Close>
                   <Link href={insight.action.href} prefetch={false} className={PRIMARY_BUTTON}>
                     {insight.action.label}<ArrowRight className="h-4 w-4" aria-hidden />
                   </Link>
@@ -426,7 +442,7 @@ function EvidenceDrawer({ insight, records, error, answer, onClose, onAnswer, on
 
 function HowThisWorks() {
   return (
-    <section className="rounded-2xl border border-border bg-card px-5 py-4 text-sm text-muted-foreground">
+    <section className="rounded-2xl border border-border bg-card px-5 py-4 text-[13px] text-muted-foreground">
       <h2 className="m-0 mb-1 text-[15px] font-semibold text-foreground">How this works</h2>
       <p className="m-0">
         Every card, figure and priority comes from fixed rules over your branch&apos;s sales, refunds, stock and payments. Each morning at
@@ -614,7 +630,7 @@ export function ViewProbe() {
             <AiMark className="h-3 w-3" />Suggestions only
           </span>
         }
-        subtitle="What changed, where, and what to look at next. Probe only suggests: nothing here changes an order, a refund, stock or a price."
+        subtitle="Predictive Restocking and Outlier Behavior Engine (Probe) uses AI Analytics technology to come up with stock predictions and flags unusual activities."
         actions={
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <div className="w-full sm:w-[180px]">
@@ -625,7 +641,7 @@ export function ViewProbe() {
                 onChange={(v) => setLocationId(v === "all" ? null : Number(v))} options={branchOptions} />
             )}
             <button type="button" onClick={() => setReload((n) => n + 1)} disabled={loadingInsights || loadingUnusual} aria-label="Refresh Probe"
-              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-60">
+              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-[13px] font-medium text-foreground hover:bg-muted disabled:opacity-60">
               <RefreshCw className={cn("h-4 w-4", (loadingInsights || loadingUnusual) && "animate-spin")} />
             </button>
           </div>
@@ -635,7 +651,7 @@ export function ViewProbe() {
       {run && <p className="-mt-2 m-0 text-xs text-muted-foreground">{updatedLabel(run.createdAt, new Date())} · refreshes each morning at 6:00 am{data && ` · ${data.scopeName}`}</p>}
 
       {error && (
-        <section className="rounded-2xl border border-border bg-card px-5 py-4 text-sm text-muted-foreground">
+        <section className="rounded-2xl border border-border bg-card px-5 py-4 text-[13px] text-muted-foreground">
           {error}{" "}
           <button type="button" onClick={() => setReload((n) => n + 1)} className="font-semibold text-primary">Try again</button>
         </section>
@@ -655,8 +671,7 @@ export function ViewProbe() {
 
       <EvidenceDrawer insight={evidenceFor} records={records} error={evidenceError} answer={evidenceFor ? answers[evidenceFor.key] : undefined}
         onClose={() => setEvidenceFor(null)}
-        onAnswer={(h) => evidenceFor && answerInsight(evidenceFor, h)}
-        onDismiss={() => evidenceFor && dismissInsight(evidenceFor)} />
+        onAnswer={(h) => evidenceFor && answerInsight(evidenceFor, h)} />
     </div>
   );
 }

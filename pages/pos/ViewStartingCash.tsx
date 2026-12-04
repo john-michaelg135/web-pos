@@ -405,7 +405,7 @@ export function ViewStartingCash({
                     </td>
                     <td className="row-span-2 grid [grid-template-rows:subgrid]">
                       <div className="px-4 pt-3 pb-2 print:px-2"><strong>Starting:</strong> {peso(r.amount)}</div>
-                      <div className="border-t border-border/60 px-4 pt-2 pb-3 print:px-2"><strong>Expected{r.isLive ? " so far" : ""}:</strong> {r.expectedCash == null ? "—" : peso(r.expectedCash)}</div>
+                      <div className="border-t border-border/60 px-4 pt-2 pb-3 print:px-2"><strong>Expected{r.isLive ? " so far" : ""}:</strong> {r.expectedCash == null ? "—" : peso(r.expectedCash)}{r.expectedCash != null && r.keptChangeAmount ? <><br /><span className="text-xs text-muted-foreground">Includes {peso(r.keptChangeAmount)} change kept</span></> : null}</div>
                     </td>
                     <td className="row-span-2 grid [grid-template-rows:subgrid]">
                       <div className="px-4 pt-3 pb-2 print:px-2"><strong>Received:</strong> {r.cashTenderedAmount == null ? "—" : peso(r.cashTenderedAmount)}<br /><strong>Change:</strong> {r.changeGivenAmount == null ? "—" : peso(-r.changeGivenAmount || 0)}</div>

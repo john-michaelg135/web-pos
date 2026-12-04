@@ -7,7 +7,7 @@ export const metadata = {
 
 export default function ProbePage() {
   return (
-    <div className="px-4 py-7 sm:px-8">
+    <div className="w-full px-6 pt-8 pb-7 md:px-8">
       <ViewProbe />
     </div>
   );
