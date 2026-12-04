@@ -1153,7 +1153,9 @@ export default function ViewSalesProcessing() {
       )}
 
       {/* The owner doesn't run a cash drawer, so there's no starting cash to show them. */}
-      {!ownerOnly && <StartingCashGate locationId={effectiveLocationId} onChange={handleStartingCashChange} />}
+      {/* Wait for the branch: before it loads the page falls back to branch 1, and checking that one
+          showed cashiers of other branches no starting cash (or an access error). */}
+      {!ownerOnly && !locationsLoading && <StartingCashGate locationId={effectiveLocationId} onChange={handleStartingCashChange} />}
 
       <div
         inert={salesLocked}

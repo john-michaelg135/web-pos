@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { useMemo, useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { CheckCircleIcon } from "@/icons/index";
-import { DeliveryConfirmationInput, SubmitOutcome, Order, STATUS_LABELS, OrderStatus, formatRefundDeadline, refundMethodOf, isVoidableToday } from "@/components/module-pos/types";
+import { DeliveryConfirmationInput, SubmitOutcome, Order, STATUS_LABELS, OrderStatus, formatRefundDeadline, refundMethodOf, isVoidableToday, requestAttemptsLeft } from "@/components/module-pos/types";
 import { ConfirmDeliveryDialog, DeliveryConfirmationDetails, ProofPhoto } from "./ConfirmDeliveryDialog";
 import { renderVariationBadges } from "./utils";
 import { toast } from "@/lib/toast";
@@ -145,6 +145,15 @@ onRejectVoid,
   // A leftover request from an earlier day can still be rejected (the server enforces both).
   const voidableToday = isVoidableToday(order?.createdAt, mountedAt);
   const canRequestVoid = can(POS_MODULES.ORDER_MANAGEMENT, "write") && voidableToday;
+  // Each kind may be requested a few times; every rejection uses one attempt (the server enforces it).
+  const voidAttemptsLeft = requestAttemptsLeft(order?.voidRejections, order?.maxRequestAttempts);
+  const refundAttemptsLeft = requestAttemptsLeft(order?.refundRejections, order?.maxRequestAttempts);
+  const attemptsTitle = (kind: "void" | "refund", left: number, rejections: number | undefined) =>
+    left === 0
+      ? `This order's ${kind} requests were rejected ${rejections ?? 0} times, so it can't be requested again.`
+      : (rejections ?? 0) > 0
+        ? `${left} ${kind} request${left === 1 ? "" : "s"} left for this order.`
+        : undefined;
   const canApproveVoid = can(POS_MODULES.ORDER_MANAGEMENT, "approve");
   const canRejectVoid = can(POS_MODULES.ORDER_MANAGEMENT, "approve");
   const _canRequestRefund_unused = can(POS_MODULES.ORDER_MANAGEMENT, "write");
@@ -740,9 +749,11 @@ onRejectVoid,
             {canRequestVoid && !isPartlyRefunded && !["shipped", "void_requested", "voided", "refund_requested", "refunded", "cancelled", "rejected"].includes(order.status) && onRequestVoid && (
               <button
                 onClick={onRequestVoid}
-                className="px-4 py-2 text-xs font-bold text-white bg-orange-600 rounded-lg hover:bg-orange-700 active:scale-95 transition-all shadow-sm"
+                disabled={voidAttemptsLeft === 0}
+                title={attemptsTitle("void", voidAttemptsLeft, order.voidRejections)}
+                className="px-4 py-2 text-xs font-bold text-white bg-orange-600 rounded-lg hover:bg-orange-700 active:scale-95 transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-orange-600 disabled:active:scale-100"
               >
-                Request Void
+                Request Void{(order.voidRejections ?? 0) > 0 && voidAttemptsLeft > 0 ? ` (${voidAttemptsLeft} left)` : ""}
               </button>
             )}
 
@@ -780,7 +791,9 @@ onRejectVoid,
             {canRequestRefund && isShippedInstitutional && onRequestRefund && (
               <button
                 onClick={onRequestRefund}
-                className="px-4 py-2 text-xs font-bold text-white bg-red-600 rounded-lg hover:bg-red-700 active:scale-95 transition-all shadow-sm"
+                disabled={refundAttemptsLeft === 0}
+                title={attemptsTitle("refund", refundAttemptsLeft, order.refundRejections)}
+                className="px-4 py-2 text-xs font-bold text-white bg-red-600 rounded-lg hover:bg-red-700 active:scale-95 transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-red-600 disabled:active:scale-100"
               >
                 Failed Delivery
               </button>
@@ -791,11 +804,15 @@ onRejectVoid,
             {canRequestRefund && !isPartlyRefunded && (order.status === "completed" || (!isInstitutional && order.paymentStatus === "paid" && !isShippedInstitutional)) && !["refund_requested", "refunded", "cancelled", "rejected", "void_requested", "voided"].includes(order.status) && onRequestRefund && (
               <button
                 onClick={onRequestRefund}
-                disabled={refundWindowClosed}
-                title={refundWindowClosed && refundDeadlineText ? `The refund window ended on ${refundDeadlineText}.` : undefined}
+                disabled={refundWindowClosed || refundAttemptsLeft === 0}
+                title={
+                  refundWindowClosed && refundDeadlineText
+                    ? `The refund window ended on ${refundDeadlineText}.`
+                    : attemptsTitle("refund", refundAttemptsLeft, order.refundRejections)
+                }
                 className="px-4 py-2 text-xs font-bold text-white bg-red-600 rounded-lg hover:bg-red-700 active:scale-95 transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-red-600 disabled:active:scale-100"
               >
-                Request Refund
+                Request Refund{(order.refundRejections ?? 0) > 0 && refundAttemptsLeft > 0 ? ` (${refundAttemptsLeft} left)` : ""}
               </button>
             )}
 

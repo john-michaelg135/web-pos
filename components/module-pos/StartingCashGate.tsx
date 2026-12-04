@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
@@ -87,6 +87,8 @@ export default function StartingCashGate({ locationId, onChange }: StartingCashG
   const [showEndShiftModal, setShowEndShiftModal] = useState(false);
   const [endShiftAmount, setEndShiftAmount] = useState("");
   const [isEndingShift, setIsEndingShift] = useState(false);
+  // Set when today's entry couldn't be checked; the prompt stays hidden so nobody records a second one.
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => setMounted(true), []);
 
@@ -106,30 +108,53 @@ export default function StartingCashGate({ locationId, onChange }: StartingCashG
     [isDismissed, isExempt, isOptional, isRequired, onChange]
   );
 
+  // Only the latest check may update the gate: an earlier one (another branch while locations
+  // loaded, or before sign-in finished) can answer last and would otherwise hide a recorded entry.
+  const requestSeq = useRef(0);
+  const entryRef = useRef<StartingCashEntry | null>(null);
+  useEffect(() => {
+    entryRef.current = entry;
+  }, [entry]);
+
   const fetchToday = useCallback(async () => {
+    const seq = ++requestSeq.current;
     setLoading(true);
+    setLoadError(null);
+    const params = { locationId, cashierName: currentCashierName || undefined };
     try {
-      const res = await apiClient.instance.get("/api-pos/starting-cash/today", {
-        headers,
-        params: {
-          locationId,
-          cashierName: currentCashierName || undefined,
-        },
-      });
+      let res;
+      try {
+        res = await apiClient.instance.get("/api-pos/starting-cash/today", { headers, params });
+      } catch (first: unknown) {
+        // One quiet retry for a blip (network, Portal briefly unavailable); a refusal won't change.
+        const status = (first as { response?: { status?: number } })?.response?.status;
+        if (status === 401 || status === 403) throw first;
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+        if (seq !== requestSeq.current) return;
+        res = await apiClient.instance.get("/api-pos/starting-cash/today", { headers, params });
+      }
+      if (seq !== requestSeq.current) return;
       apply(res.data?.entry ?? null);
     } catch (err) {
+      if (seq !== requestSeq.current) return;
       console.warn("Failed to load starting cash:", err);
-      toast.error("Could not check today's starting cash.");
-      apply(null);
+      const message = errorMessage(err, "Could not check today's starting cash.");
+      setLoadError(message);
+      toast.error(message);
+      // Keep an entry already shown; never treat a failed check as "nothing recorded".
+      const current = entryRef.current;
+      onChange?.(!!current || isExempt || (isOptional && isDismissed), !!current?.endShiftAt);
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [locationId, currentCashierName, apply]);
+  }, [locationId, currentCashierName, apply, isDismissed, isExempt, isOptional, onChange]);
 
   useEffect(() => {
+    // Wait for sign-in so the check runs once, with the cashier's name.
+    if (authLoading) return;
     fetchToday();
-  }, [fetchToday]);
+  }, [authLoading, fetchToday]);
 
   const handleSave = async () => {
     const value = parseFloat(amount);
@@ -198,6 +223,7 @@ export default function StartingCashGate({ locationId, onChange }: StartingCashG
     mounted &&
     !authLoading &&
     !loading &&
+    !loadError &&
     !entry &&
     !isExempt &&
     !(isOptional && isDismissed);
@@ -334,6 +360,19 @@ export default function StartingCashGate({ locationId, onChange }: StartingCashG
 
   return (
     <>
+      {loadError && !entry && !isExempt && !(isOptional && isDismissed) && (
+        <div
+          role="alert"
+          className="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-1 min-h-[54px] rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm"
+        >
+          <span className="font-bold text-destructive">Couldn&apos;t check today&apos;s starting cash</span>
+          <span className="text-muted-foreground">{loadError}</span>
+          <Button className="ml-auto" size="sm" onClick={fetchToday} disabled={loading}>
+            {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            Try again
+          </Button>
+        </div>
+      )}
       {entry && (
         <div
           role={entry.endShiftAt ? "status" : undefined}

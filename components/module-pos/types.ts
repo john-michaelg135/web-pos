@@ -111,7 +111,19 @@ export type Order = {
   refundMethod?: "Cash" | "GCash";
   /** ISO time the refund window closes (exclusive); set by the server's RefundPolicy. */
   refundDeadline?: string | null;
+  /** Void / refund requests a manager has rejected so far. At `maxRequestAttempts` no more can be filed. */
+  voidRejections?: number;
+  refundRejections?: number;
+  maxRequestAttempts?: number;
 };
+
+/** Same limit as api-pos (RequestRejectionLimit): an order may be requested this many times per kind. */
+export const MAX_REQUEST_ATTEMPTS = 3;
+
+/** Attempts left for a void or refund request; 0 means the order is no longer eligible. */
+export function requestAttemptsLeft(rejections: number | undefined, max: number | undefined): number {
+  return Math.max(0, (max ?? MAX_REQUEST_ATTEMPTS) - (rejections ?? 0));
+}
 
 /** Institutional proof of delivery. The photo is fetched separately when `hasProofImage`. */
 export type DeliveryConfirmation = {

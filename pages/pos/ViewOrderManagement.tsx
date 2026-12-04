@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import { Search } from "lucide-react";
-import { DeliveryConfirmationInput, Order, OrderStatus, REFUND_METHOD_HINT, STATUS_LABELS, SubmitOutcome, latestRefundWasRejected, pendingRefundLines, refundMethodOf } from "@/components/module-pos/types";
+import { DeliveryConfirmationInput, MAX_REQUEST_ATTEMPTS, Order, OrderStatus, REFUND_METHOD_HINT, STATUS_LABELS, SubmitOutcome, latestRefundWasRejected, pendingRefundLines, refundMethodOf } from "@/components/module-pos/types";
 import OrderCard from "@/components/module-pos/OrderCard";
 import RefundFormDialog from "@/components/module-pos/RefundFormDialog";
 import type { ProofPayload } from "@/components/module-pos/ProofPhotoPicker";
@@ -264,6 +264,9 @@ export default function ViewOrderManagement() {
     requestedByCurrentUser: !!(dto as any).requestedByCurrentUser,
     refundMethod: (dto as any).refundMethod === "GCash" ? "GCash" : (dto as any).refundMethod === "Cash" ? "Cash" : undefined,
     refundDeadline: (dto as any).refundDeadline ?? null,
+    voidRejections: Number((dto as any).voidRejections) || 0,
+    refundRejections: Number((dto as any).refundRejections) || 0,
+    maxRequestAttempts: Number((dto as any).maxRequestAttempts) || MAX_REQUEST_ATTEMPTS,
   });
 
   const fetchOrders = useCallback(async (targetLocId?: number) => {
