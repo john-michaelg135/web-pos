@@ -691,7 +691,8 @@ function ConfusionMatrix({ counts }: { counts: NonNullable<ReturnType<typeof con
   const head = "flex flex-col justify-end px-1 pb-1 text-xs font-semibold text-foreground";
   const sub = "text-[11px] font-normal text-muted-foreground";
   return (
-    <div className="max-w-2xl">
+    // Not max-w-2xl: globals.css defines --spacing-2xl (48px), and Tailwind v4 makes max-w-2xl 48px wide.
+    <div className="w-full max-w-[44rem]">
       <p id="confusion-caption" className="m-0 mb-2 text-xs font-medium text-muted-foreground">
         Confusion matrix · training sales, {counts.total.toLocaleString("en-PH")} in all
       </p>
@@ -795,7 +796,7 @@ function ProbeHeader({ days, onDays, branchBone, branchPicker, refreshing, onRef
           <AiMark className="h-3 w-3" />Suggestions only
         </span>
       }
-      subtitle="Predictive Restocking and Outlier Behavior Engine (Probe) uses AI Analytics technology to come up with stock predictions and flags unusual activities."
+      subtitle="Predictive Restocking and Outlier Behavior Engine (Probe) uses AI Analytics and Machine Learning technology to come up with stock predictions and flag unusual activities."
       actions={
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <div className="w-full sm:w-[180px]">
