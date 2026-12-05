@@ -16,7 +16,7 @@ import { MODULES, PROBE_PATH } from "@/lib/portal/modules";
 import { isGeneralManager, isSuperUser, mayOpenProbe } from "@/lib/portal/roles";
 import {
   ALERT_FILTERS, ALERT_STATUS_STYLE, CONFIDENCE_LABELS, CONFIDENCE_SHORT, briefFallback, PRIORITY_LABELS, PROBE_TABS, RISK_STYLE, STATUS_STYLE, TAB_LABELS, alertTime,
-  anomalyQuery, cardsForTab, channelLine, confusionCounts, percentText, reportDate, trainingWindow, type ProbeModelReport, emptyAlertsMessage, evidenceLines, latestRequest, minOrdersOf, notEnoughMessage, recordDate, scanNote, scopeQuery, statValue, statusActions,
+  anomalyQuery, cardsForTab, confusionCounts, percentText, reportDate, trainingWindow, type ProbeModelReport, emptyAlertsMessage, evidenceLines, latestRequest, minOrdersOf, notEnoughMessage, recordDate, scanNote, scopeQuery, statValue, statusActions,
   statusBody, statusTone, updatedLabel, type AnomalyFilter, type AnomalyRisk, type AnomalyStatus, type ProbeAnomalyAlert, type ProbeAnomalyDetail,
   type ProbeAnomalyPage, type ProbeConfidence, type ProbeEvidenceRecord, type ProbeInsight, type ProbeInsights, type ProbeScopeInfo, type ProbeStats, type ProbeTab,
 } from "@/lib/probe";
@@ -668,8 +668,8 @@ function MetricTile({ label, value, note }: { label: string; value: string; note
 }
 
 /**
- * Model accuracy report (issue #49): the Isolation Forest behind anomaly alerts. Training figures are the trainer's
- * own check against proxy labels; review counts are this model's alerts in the branches picked above.
+ * Model accuracy report (issue #49): the Isolation Forest behind anomaly alerts, with the trainer's own check
+ * against proxy labels.
  */
 function ModelReport({ report, loading, error, onRetry }: {
   report: ProbeModelReport | null;
@@ -698,8 +698,7 @@ function ModelReport({ report, loading, error, onRetry }: {
         </p>
       ) : (
         <div className="mt-4 flex flex-col gap-5">
-          <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
-            <ReportFact label="Model" value={report.artifactId ?? "—"} />
+          <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
             <ReportFact label="Trained" value={reportDate(report.trainedAt)} />
             <ReportFact label="Sales it learned from" value={trainingWindow(report)} />
             <ReportFact label="Expected share flagged" value={percentText(report.contamination)} />
@@ -743,29 +742,6 @@ function ModelReport({ report, loading, error, onRetry }: {
           ) : (
             <p className="m-0 text-muted-foreground">This model was saved without accuracy figures. Train it again to see them.</p>
           )}
-
-          <div>
-            <h3 className="m-0 text-[13px] font-semibold text-foreground">Sales channels</h3>
-            <ul className="m-0 mt-2 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
-              {report.channels.map((c) => (
-                <li key={c.segment} className="flex items-start gap-2">
-                  <span aria-hidden className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", c.trained ? "bg-green-600" : "bg-muted-foreground/40")} />
-                  <span><span className="font-medium capitalize text-foreground">{c.label}</span>: <span className="text-muted-foreground">{channelLine(c, report.minTrainingOrders)}</span></span>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <p className="m-0 text-muted-foreground">
-            <span className="font-medium text-foreground">Its alerts here:</span>{" "}
-            {report.reviews.new} waiting for review, {report.reviews.reviewed} reviewed, {report.reviews.dismissed} dismissed.
-          </p>
-
-          <p className="m-0 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
-            There are no confirmed fraud cases to score against, so the model is checked against sales far outside their channel&apos;s usual
-            amount, units or price per unit (robust z-score 3.5 or more). The model looks for unusual combinations, not only large values, so
-            low recall here is expected. These figures are a sanity check, not a fraud rate, and a flag is a reason to look, not proof of wrongdoing.
-          </p>
         </div>
       )}
     </section>
