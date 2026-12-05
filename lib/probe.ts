@@ -345,13 +345,6 @@ export function confusionCounts(matrix: number[][] | null | undefined) {
   };
 }
 
-/** One channel's line: what it was trained on, or why it has no model. */
-export function channelLine(channel: ProbeModelChannel, minOrders: number): string {
-  return channel.trained
-    ? `Trained on ${channel.trainingOrders.toLocaleString("en-PH")} orders`
-    : `No model: under ${minOrders} orders. Rules and statistics still check these sales.`;
-}
-
 const reportDay = new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", year: "numeric" });
 
 /** "180 days to Dec 5, 2026". */

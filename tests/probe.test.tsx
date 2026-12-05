@@ -12,7 +12,7 @@ import { guard } from "@/lib/portal/guard";
 import { rolesForPath } from "@/lib/portal/modules";
 import { mayOpenProbe } from "@/lib/portal/roles";
 import {
-  alertTime, anomalyQuery, cardsForTab, channelLine, confusionCounts, percentText, reportDate, trainingWindow, type ProbeModelReport, emptyAlertsMessage, evidenceLines, latestRequest, minOrdersOf, recordDate, scanNote, statusActions, statusBody, statusTone,
+  alertTime, anomalyQuery, cardsForTab, confusionCounts, percentText, reportDate, trainingWindow, type ProbeModelReport, emptyAlertsMessage, evidenceLines, latestRequest, minOrdersOf, recordDate, scanNote, statusActions, statusBody, statusTone,
   notEnoughMessage, scopeQuery, statValue, updatedLabel, type ProbeAnomalyAlert, type ProbeAnomalyDetail, type ProbeAnomalyPage, type ProbeInsight,
 } from "@/lib/probe";
 import { toast } from "@/lib/toast";
@@ -290,11 +290,6 @@ describe("Model accuracy report helpers", () => {
     expect(confusionCounts([[1, 2, 3]])).toBeNull();
   });
 
-  it("says what each channel was trained on, or why it has no model", () => {
-    expect(channelLine(MODEL_REPORT.channels[0], 40)).toBe("Trained on 979 orders");
-    expect(channelLine(MODEL_REPORT.channels[3], 40)).toBe("No model: under 40 orders. Rules and statistics still check these sales.");
-  });
-
   it("dates the training window in Philippine time", () => {
     expect(trainingWindow(MODEL_REPORT)).toBe("180 days to Dec 5, 2026");
     expect(trainingWindow({ trainingDays: null, trainedUntil: null })).toBe("—");
@@ -475,7 +470,7 @@ describe("Anomaly alerts panel", () => {
   it("shows the model accuracy report in place of How this works", async () => {
     openPage();
     const report = await screen.findByRole("region", { name: "Model accuracy report" });
-    await within(report).findByText("iforest_20261204_233645");
+    await within(report).findByText("Precision");
     expect(screen.queryByText("How this works")).toBeNull();
     expect(report.textContent).toContain("180 days to Dec 5, 2026");
     expect(report.textContent).toContain("Precision30.0%");
@@ -484,10 +479,12 @@ describe("Anomaly alerts panel", () => {
     const rows = within(report).getAllByRole("row").map((r) => r.textContent);
     expect(rows).toContain("Far outside the usual range3139");
     expect(rows).toContain("Within the usual range7830");
-    expect(report.textContent).toContain("walk-in store: Trained on 979 orders");
-    expect(report.textContent).toContain("online: No model: under 40 orders.");
-    expect(report.textContent).toContain("6 waiting for review, 3 reviewed, 1 dismissed.");
-    expect(report.textContent).toContain("not a fraud rate");
+    // Kept off the page: the model's file name, the channel list, the review counts and the proxy-label note.
+    expect(report.textContent).not.toContain("iforest_20261204_233645");
+    expect(within(report).queryByText("Sales channels")).toBeNull();
+    expect(report.textContent).not.toContain("Trained on 979 orders");
+    expect(report.textContent).not.toContain("Its alerts here");
+    expect(report.textContent).not.toContain("not a fraud rate");
   });
 
   it("says when no model is deployed, and when the report couldn't load", async () => {
@@ -503,7 +500,7 @@ describe("Anomaly alerts panel", () => {
     expect((await within(failed).findByRole("alert")).textContent).toContain("Couldn't load the model report.");
     modelHandler = () => ok(MODEL_REPORT);
     fireEvent.click(within(failed).getByRole("button", { name: "Try again" }));
-    expect(await within(failed).findByText("iforest_20261204_233645")).toBeTruthy();
+    expect(await within(failed).findByText("Precision")).toBeTruthy();
   });
 
   it("asks for the report for the branch picked above", async () => {
