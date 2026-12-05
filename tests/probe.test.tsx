@@ -12,7 +12,7 @@ import { guard } from "@/lib/portal/guard";
 import { rolesForPath } from "@/lib/portal/modules";
 import { mayOpenProbe } from "@/lib/portal/roles";
 import {
-  alertTime, anomalyQuery, cardsForTab, emptyAlertsMessage, evidenceLines, latestRequest, minOrdersOf, recordDate, scanNote, statusActions, statusBody, statusTone,
+  alertTime, anomalyQuery, cardsForTab, channelLine, confusionCounts, percentText, reportDate, trainingWindow, type ProbeModelReport, emptyAlertsMessage, evidenceLines, latestRequest, minOrdersOf, recordDate, scanNote, statusActions, statusBody, statusTone,
   notEnoughMessage, scopeQuery, statValue, updatedLabel, type ProbeAnomalyAlert, type ProbeAnomalyDetail, type ProbeAnomalyPage, type ProbeInsight,
 } from "@/lib/probe";
 import { toast } from "@/lib/toast";
@@ -186,6 +186,19 @@ describe("Probe page guard", () => {
 
 // ── Anomaly alerts (issue #49) ──
 
+const MODEL_REPORT: ProbeModelReport = {
+  deployed: true, problem: null, artifactId: "iforest_20261204_233645", trainedAt: "2026-12-04T23:36:45Z", trainedUntil: "2026-12-04T23:36:40Z",
+  trainingDays: 180, contamination: 0.01, minTrainingOrders: 40,
+  channels: [
+    { segment: "Store", label: "walk-in store", trained: true, trainingOrders: 979 },
+    { segment: "Bazaar", label: "bazaar", trained: false, trainingOrders: 0 },
+    { segment: "Institutional", label: "institutional", trained: false, trainingOrders: 0 },
+    { segment: "Online", label: "online", trained: false, trainingOrders: 0 },
+  ],
+  metrics: { precision: 0.3, recall: 0.0211, f1: 0.0395, confusionMatrix: [[830, 7], [139, 3]], labelSource: "proxy: robust z-score >= 3.5" },
+  reviews: { new: 6, reviewed: 3, dismissed: 1 },
+};
+
 const alertOf = (over: Partial<ProbeAnomalyAlert> = {}): ProbeAnomalyAlert => ({
   alertId: "ALT-1d11e1f68c4b", kind: "sale", kindLabel: "Sale", risk: "High",
   reason: "Rung up at 2 AM, when Antipolo Store Branch rarely sells (1 of its last 259 sales)",
@@ -262,6 +275,33 @@ describe("Anomaly alert helpers", () => {
   });
 });
 
+describe("Model accuracy report helpers", () => {
+  it("writes shares with one decimal, so a small recall isn't 0%", () => {
+    expect(percentText(0.3)).toBe("30.0%");
+    expect(percentText(0.0211)).toBe("2.1%");
+    expect(percentText(null)).toBe("—");
+  });
+
+  it("names the confusion matrix cells as scikit-learn lays them out", () => {
+    expect(confusionCounts([[830, 7], [139, 3]])).toEqual({
+      usualKept: 830, usualFlagged: 7, unusualKept: 139, unusualFlagged: 3, flagged: 10, unusual: 142, total: 979,
+    });
+    expect(confusionCounts(null)).toBeNull();
+    expect(confusionCounts([[1, 2, 3]])).toBeNull();
+  });
+
+  it("says what each channel was trained on, or why it has no model", () => {
+    expect(channelLine(MODEL_REPORT.channels[0], 40)).toBe("Trained on 979 orders");
+    expect(channelLine(MODEL_REPORT.channels[3], 40)).toBe("No model: under 40 orders. Rules and statistics still check these sales.");
+  });
+
+  it("dates the training window in Philippine time", () => {
+    expect(trainingWindow(MODEL_REPORT)).toBe("180 days to Dec 5, 2026");
+    expect(trainingWindow({ trainingDays: null, trainedUntil: null })).toBe("—");
+    expect(reportDate("2026-12-04T23:36:45Z")).toBe("Dec 5, 2026");
+  });
+});
+
 /** The panel on the page, against a stand-in api-pos. */
 describe("Anomaly alerts panel", () => {
   const SCOPE = {
@@ -274,6 +314,7 @@ describe("Anomaly alerts panel", () => {
   let alertsHandler: Handler;
   let detailHandler: Handler;
   let statusHandler: Handler;
+  let modelHandler: Handler;
   let calls: { url: URL; init?: RequestInit }[];
 
   const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
@@ -284,6 +325,7 @@ describe("Anomaly alerts panel", () => {
     calls = [];
     alertsHandler = () => ok(alertPage([alertOf()]));
     detailHandler = () => ok(detailOf(alertOf()));
+    modelHandler = () => ok(MODEL_REPORT);
     statusHandler = (_url, init) => ok(alertOf({ status: JSON.parse(String(init?.body)).status, statusChangedByName: "Mara", statusChangedAt: "2026-12-05T01:00:00Z" }));
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), "http://pos.test");
@@ -291,6 +333,7 @@ describe("Anomaly alerts panel", () => {
       if (url.pathname === "/api-pos/probe/scope") return ok(SCOPE);
       if (url.pathname === "/api-pos/probe/insights") return ok(INSIGHTS);
       if (url.pathname === "/api-pos/probe/anomaly-alerts") return alertsHandler(url, init);
+      if (url.pathname === "/api-pos/probe/anomaly-model") return modelHandler(url, init);
       if (url.pathname.endsWith("/status")) return statusHandler(url, init);
       if (url.pathname.startsWith("/api-pos/probe/anomaly-alerts/")) return detailHandler(url, init);
       return fail(404, "Not found");
@@ -427,5 +470,47 @@ describe("Anomaly alerts panel", () => {
     fireEvent.click(within(await within(panel()).findByRole("article", { name: "Sale alert ALT-1d11e1f68c4b" })).getByRole("button", { name: "See evidence" }));
     const drawer = await screen.findByRole("dialog");
     expect((await within(drawer).findByRole("alert")).textContent).toContain("Couldn't load this alert's evidence.");
+  });
+
+  it("shows the model accuracy report in place of How this works", async () => {
+    openPage();
+    const report = await screen.findByRole("region", { name: "Model accuracy report" });
+    await within(report).findByText("iforest_20261204_233645");
+    expect(screen.queryByText("How this works")).toBeNull();
+    expect(report.textContent).toContain("180 days to Dec 5, 2026");
+    expect(report.textContent).toContain("Precision30.0%");
+    expect(report.textContent).toContain("Recall2.1%");
+    expect(report.textContent).toContain("F1 score0.040");
+    const rows = within(report).getAllByRole("row").map((r) => r.textContent);
+    expect(rows).toContain("Far outside the usual range3139");
+    expect(rows).toContain("Within the usual range7830");
+    expect(report.textContent).toContain("walk-in store: Trained on 979 orders");
+    expect(report.textContent).toContain("online: No model: under 40 orders.");
+    expect(report.textContent).toContain("6 waiting for review, 3 reviewed, 1 dismissed.");
+    expect(report.textContent).toContain("not a fraud rate");
+  });
+
+  it("says when no model is deployed, and when the report couldn't load", async () => {
+    modelHandler = () => ok({ ...MODEL_REPORT, deployed: false, problem: "No model artifact is deployed; rules and statistics still run.", metrics: null, channels: [] });
+    openPage();
+    const report = await screen.findByRole("region", { name: "Model accuracy report" });
+    expect(await within(report).findByText(/^No model is in use yet: No model artifact is deployed/)).toBeTruthy();
+    cleanup();
+
+    modelHandler = () => fail(503, "Database unavailable");
+    openPage();
+    const failed = await screen.findByRole("region", { name: "Model accuracy report" });
+    expect((await within(failed).findByRole("alert")).textContent).toContain("Couldn't load the model report.");
+    modelHandler = () => ok(MODEL_REPORT);
+    fireEvent.click(within(failed).getByRole("button", { name: "Try again" }));
+    expect(await within(failed).findByText("iforest_20261204_233645")).toBeTruthy();
+  });
+
+  it("asks for the report for the branch picked above", async () => {
+    openPage();
+    await screen.findByRole("region", { name: "Model accuracy report" });
+    fireEvent.click(screen.getByRole("button", { name: "Branch" }));
+    fireEvent.click(await screen.findByText("Cainta Branch"));
+    await waitFor(() => expect(calls.some((c) => c.url.pathname === "/api-pos/probe/anomaly-model" && c.url.searchParams.get("locationId") === "2")).toBe(true));
   });
 });
