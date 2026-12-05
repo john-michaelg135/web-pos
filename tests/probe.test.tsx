@@ -476,9 +476,12 @@ describe("Anomaly alerts panel", () => {
     expect(report.textContent).toContain("Precision30.0%");
     expect(report.textContent).toContain("Recall2.1%");
     expect(report.textContent).toContain("F1 score0.040");
-    const rows = within(report).getAllByRole("row").map((r) => r.textContent);
-    expect(rows).toContain("Far outside the usual range3139");
-    expect(rows).toContain("Within the usual range7830");
+    const matrix = within(report).getByRole("table", { name: /Confusion matrix · training sales, 979 in all/ });
+    const cells = within(matrix).getAllByRole("cell").map((c) => c.textContent);
+    // Rows are the actual class, columns the model's call: TP, FN, then FP, TN.
+    expect(cells).toEqual(["3True positives (TP)", "139False negatives (FN)", "7False positives (FP)", "830True negatives (TN)"]);
+    expect(within(matrix).getAllByRole("rowheader").map((h) => h.textContent))
+      .toEqual(["Far outside the usual rangeactual positive", "Within the usual rangeactual negative"]);
     // Kept off the page: the model's file name, the channel list, the review counts and the proxy-label note.
     expect(report.textContent).not.toContain("iforest_20261204_233645");
     expect(within(report).queryByText("Sales channels")).toBeNull();

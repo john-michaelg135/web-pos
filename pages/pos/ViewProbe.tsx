@@ -667,6 +667,59 @@ function MetricTile({ label, value, note }: { label: string; value: string; note
   );
 }
 
+/** Cell colours from ms-pos-probe's Model accuracy page: right answers in brand purple, false alarms red, misses amber. */
+const MATRIX_TONE = {
+  right: "bg-[#5b2a86]/10 text-[#5b2a86] dark:bg-violet-500/15 dark:text-violet-300",
+  falseAlarm: "bg-destructive/10 text-destructive",
+  miss: "bg-warning/10 text-amber-700 dark:text-amber-300",
+} as const;
+
+function MatrixCell({ value, label, short, tone }: { value: number; label: string; short: string; tone: keyof typeof MATRIX_TONE }) {
+  return (
+    <div role="cell" className={cn("flex flex-col justify-center rounded-xl px-4 py-3", MATRIX_TONE[tone])}>
+      <span className="text-2xl font-bold leading-tight tabular-nums">{value.toLocaleString("en-PH")}</span>
+      <span className="text-xs font-medium">{label} <span className="opacity-80">({short})</span></span>
+    </div>
+  );
+}
+
+/**
+ * The trainer's confusion matrix as a 2×2 grid. Rows are the proxy label (the actual class), columns the model's call.
+ * Built from divs with table roles: the app-wide table styles would otherwise force uppercase grey headers.
+ */
+function ConfusionMatrix({ counts }: { counts: NonNullable<ReturnType<typeof confusionCounts>> }) {
+  const head = "flex flex-col justify-end px-1 pb-1 text-xs font-semibold text-foreground";
+  const sub = "text-[11px] font-normal text-muted-foreground";
+  return (
+    <div className="max-w-2xl">
+      <p id="confusion-caption" className="m-0 mb-2 text-xs font-medium text-muted-foreground">
+        Confusion matrix · training sales, {counts.total.toLocaleString("en-PH")} in all
+      </p>
+      <div role="table" aria-labelledby="confusion-caption" className="grid grid-cols-[minmax(8rem,11rem)_1fr_1fr] gap-2">
+        <div role="row" className="contents">
+          <div role="columnheader" aria-label="Actual class" />
+          <div role="columnheader" className={head}>Flagged by the model<span className={sub}>predicted positive</span></div>
+          <div role="columnheader" className={head}>Not flagged<span className={sub}>predicted negative</span></div>
+        </div>
+        <div role="row" className="contents">
+          <div role="rowheader" className="flex flex-col justify-center text-[13px] font-semibold text-foreground">
+            Far outside the usual range<span className={sub}>actual positive</span>
+          </div>
+          <MatrixCell value={counts.unusualFlagged} label="True positives" short="TP" tone="right" />
+          <MatrixCell value={counts.unusualKept} label="False negatives" short="FN" tone="miss" />
+        </div>
+        <div role="row" className="contents">
+          <div role="rowheader" className="flex flex-col justify-center text-[13px] font-semibold text-foreground">
+            Within the usual range<span className={sub}>actual negative</span>
+          </div>
+          <MatrixCell value={counts.usualFlagged} label="False positives" short="FP" tone="falseAlarm" />
+          <MatrixCell value={counts.usualKept} label="True negatives" short="TN" tone="right" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Model accuracy report (issue #49): the Isolation Forest behind anomaly alerts, with the trainer's own check
  * against proxy labels.
@@ -714,30 +767,7 @@ function ModelReport({ report, loading, error, onRetry }: {
                 <MetricTile label="F1 score" value={report.metrics.f1.toFixed(3)} note="Precision and recall combined, from 0 to 1." />
               </div>
 
-              {counts && (
-                <table className="w-full max-w-xl border-collapse text-left text-[13px]">
-                  <caption className="mb-2 text-left text-xs font-medium text-muted-foreground">Training sales, {counts.total.toLocaleString("en-PH")} in all</caption>
-                  <thead>
-                    <tr className="text-xs text-muted-foreground">
-                      <th scope="col" className="py-1.5 pr-3 font-medium" />
-                      <th scope="col" className="py-1.5 pr-3 font-medium">Flagged by the model</th>
-                      <th scope="col" className="py-1.5 font-medium">Not flagged</th>
-                    </tr>
-                  </thead>
-                  <tbody className="tabular-nums">
-                    <tr className="border-t border-border">
-                      <th scope="row" className="py-1.5 pr-3 font-medium text-foreground">Far outside the usual range</th>
-                      <td className="py-1.5 pr-3">{counts.unusualFlagged.toLocaleString("en-PH")}</td>
-                      <td className="py-1.5">{counts.unusualKept.toLocaleString("en-PH")}</td>
-                    </tr>
-                    <tr className="border-t border-border">
-                      <th scope="row" className="py-1.5 pr-3 font-medium text-foreground">Within the usual range</th>
-                      <td className="py-1.5 pr-3">{counts.usualFlagged.toLocaleString("en-PH")}</td>
-                      <td className="py-1.5">{counts.usualKept.toLocaleString("en-PH")}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              )}
+              {counts && <ConfusionMatrix counts={counts} />}
             </>
           ) : (
             <p className="m-0 text-muted-foreground">This model was saved without accuracy figures. Train it again to see them.</p>
