@@ -16,7 +16,7 @@ import { MODULES, PROBE_PATH } from "@/lib/portal/modules";
 import { isGeneralManager, isSuperUser, mayOpenProbe } from "@/lib/portal/roles";
 import {
   ALERT_FILTERS, ALERT_STATUS_STYLE, CONFIDENCE_LABELS, CONFIDENCE_SHORT, briefFallback, PRIORITY_LABELS, PROBE_TABS, RISK_STYLE, STATUS_STYLE, TAB_LABELS, alertTime,
-  anomalyQuery, cardsForTab, emptyAlertsMessage, evidenceLines, latestRequest, minOrdersOf, notEnoughMessage, recordDate, scanNote, scopeQuery, statValue, statusActions,
+  anomalyQuery, cardsForTab, channelLine, confusionCounts, percentText, reportDate, trainingWindow, type ProbeModelReport, emptyAlertsMessage, evidenceLines, latestRequest, minOrdersOf, notEnoughMessage, recordDate, scanNote, scopeQuery, statValue, statusActions,
   statusBody, statusTone, updatedLabel, type AnomalyFilter, type AnomalyRisk, type AnomalyStatus, type ProbeAnomalyAlert, type ProbeAnomalyDetail,
   type ProbeAnomalyPage, type ProbeConfidence, type ProbeEvidenceRecord, type ProbeInsight, type ProbeInsights, type ProbeScopeInfo, type ProbeStats, type ProbeTab,
 } from "@/lib/probe";
@@ -648,32 +648,126 @@ function EvidenceDrawer({ insight, records, error, answer, onClose, onAnswer }: 
   );
 }
 
-function HowThisWorks() {
+function ReportFact({ label, value }: { label: string; value: string }) {
   return (
-    <section className="rounded-2xl border border-border bg-card px-5 py-4 text-[13px] text-muted-foreground">
-      <h2 className="m-0 mb-1 text-[15px] font-semibold text-foreground">How this works</h2>
-      <div className="flex flex-col gap-2">
-        <p className="m-0">
-          Every card, figure and priority comes from fixed rules over your branch&apos;s sales, refunds, stock and payments. Each morning at
-          6:00 am Probe works them out again, and an AI writes the &quot;why and what to do&quot; using only those figures.
+    <div className="min-w-0">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="m-0 truncate text-[13px] font-medium text-foreground">{value}</dd>
+    </div>
+  );
+}
+
+function MetricTile({ label, value, note }: { label: string; value: string; note: string }) {
+  return (
+    <div className="rounded-xl border border-border bg-background p-4">
+      <p className="m-0 text-xs font-medium text-muted-foreground">{label}</p>
+      <p className="m-0 mt-1 text-2xl font-semibold tabular-nums text-foreground">{value}</p>
+      <p className="m-0 mt-1 text-xs text-muted-foreground">{note}</p>
+    </div>
+  );
+}
+
+/**
+ * Model accuracy report (issue #49): the Isolation Forest behind anomaly alerts. Training figures are the trainer's
+ * own check against proxy labels; review counts are this model's alerts in the branches picked above.
+ */
+function ModelReport({ report, loading, error, onRetry }: {
+  report: ProbeModelReport | null;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+}) {
+  const counts = confusionCounts(report?.metrics?.confusionMatrix);
+  return (
+    <section aria-label="Model accuracy report" className="rounded-2xl border border-border bg-card px-5 py-4 text-[13px]">
+      <h2 className="m-0 text-[15px] font-semibold text-foreground">Model accuracy report</h2>
+      <p className="m-0 mt-0.5 text-xs text-muted-foreground">The Isolation Forest model behind anomaly alerts</p>
+
+      {loading ? (
+        <div role="status" aria-label="Loading the model report" className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {[0, 1, 2].map((i) => <Skeleton key={i} className="h-24 w-full rounded-xl" />)}
+        </div>
+      ) : error ? (
+        <div role="alert" className="mt-3 text-muted-foreground">
+          {error}{" "}
+          <button type="button" onClick={onRetry} className="font-semibold text-primary">Try again</button>
+        </div>
+      ) : !report?.deployed ? (
+        <p className="m-0 mt-3 text-muted-foreground">
+          No model is in use yet{report?.problem ? `: ${report.problem}` : "."} Anomaly alerts still come from rules and statistics until one is trained and deployed.
         </p>
-        <p className="m-0">
-          <span className="font-medium text-foreground">Anomaly alerts</span> come from POS itself: every few minutes it compares new
-          sales, refunds and voids with the last 90 days at the same branch and sales channel, and a model trained on POS sales flags
-          unusual combinations. Each alert says why. &quot;Mark reviewed&quot; and &quot;Dismiss alert&quot; are shared with everyone who
-          sees the branch, and an alert is never changed or removed by a later scan. A flag is a reason to look, not proof of wrongdoing.
-        </p>
-        <p className="m-0">
-          <span className="font-medium text-foreground">Copilot</span> (the sparkle button) answers questions about your branch from the same
-          figures. <span className="font-medium text-foreground">Predictive restocking</span> has an AI forecast the next 10 days from the last
-          28 days of sales; the forecast is checked against the average pace, and the average pace is used instead when the two are far apart.
-          Each person can ask 40 questions a day.
-        </p>
-        <p className="m-0">
-          Probe and Copilot only suggest: nothing here changes an order, a refund, stock or a price, or sends a stock request. A Manager opens
-          a request from Copilot&apos;s suggestion and sends it themselves.
-        </p>
-      </div>
+      ) : (
+        <div className="mt-4 flex flex-col gap-5">
+          <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+            <ReportFact label="Model" value={report.artifactId ?? "—"} />
+            <ReportFact label="Trained" value={reportDate(report.trainedAt)} />
+            <ReportFact label="Sales it learned from" value={trainingWindow(report)} />
+            <ReportFact label="Expected share flagged" value={percentText(report.contamination)} />
+          </dl>
+
+          {report.metrics ? (
+            <>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <MetricTile label="Precision" value={percentText(report.metrics.precision)}
+                  note="Of the sales the model flagged, the share that were also far outside the usual range." />
+                <MetricTile label="Recall" value={percentText(report.metrics.recall)}
+                  note="Of the sales far outside the usual range, the share the model flagged." />
+                <MetricTile label="F1 score" value={report.metrics.f1.toFixed(3)} note="Precision and recall combined, from 0 to 1." />
+              </div>
+
+              {counts && (
+                <table className="w-full max-w-xl border-collapse text-left text-[13px]">
+                  <caption className="mb-2 text-left text-xs font-medium text-muted-foreground">Training sales, {counts.total.toLocaleString("en-PH")} in all</caption>
+                  <thead>
+                    <tr className="text-xs text-muted-foreground">
+                      <th scope="col" className="py-1.5 pr-3 font-medium" />
+                      <th scope="col" className="py-1.5 pr-3 font-medium">Flagged by the model</th>
+                      <th scope="col" className="py-1.5 font-medium">Not flagged</th>
+                    </tr>
+                  </thead>
+                  <tbody className="tabular-nums">
+                    <tr className="border-t border-border">
+                      <th scope="row" className="py-1.5 pr-3 font-medium text-foreground">Far outside the usual range</th>
+                      <td className="py-1.5 pr-3">{counts.unusualFlagged.toLocaleString("en-PH")}</td>
+                      <td className="py-1.5">{counts.unusualKept.toLocaleString("en-PH")}</td>
+                    </tr>
+                    <tr className="border-t border-border">
+                      <th scope="row" className="py-1.5 pr-3 font-medium text-foreground">Within the usual range</th>
+                      <td className="py-1.5 pr-3">{counts.usualFlagged.toLocaleString("en-PH")}</td>
+                      <td className="py-1.5">{counts.usualKept.toLocaleString("en-PH")}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              )}
+            </>
+          ) : (
+            <p className="m-0 text-muted-foreground">This model was saved without accuracy figures. Train it again to see them.</p>
+          )}
+
+          <div>
+            <h3 className="m-0 text-[13px] font-semibold text-foreground">Sales channels</h3>
+            <ul className="m-0 mt-2 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
+              {report.channels.map((c) => (
+                <li key={c.segment} className="flex items-start gap-2">
+                  <span aria-hidden className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", c.trained ? "bg-green-600" : "bg-muted-foreground/40")} />
+                  <span><span className="font-medium capitalize text-foreground">{c.label}</span>: <span className="text-muted-foreground">{channelLine(c, report.minTrainingOrders)}</span></span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <p className="m-0 text-muted-foreground">
+            <span className="font-medium text-foreground">Its alerts here:</span>{" "}
+            {report.reviews.new} waiting for review, {report.reviews.reviewed} reviewed, {report.reviews.dismissed} dismissed.
+          </p>
+
+          <p className="m-0 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+            There are no confirmed fraud cases to score against, so the model is checked against sales far outside their channel&apos;s usual
+            amount, units or price per unit (robust z-score 3.5 or more). The model looks for unusual combinations, not only large values, so
+            low recall here is expected. These figures are a sanity check, not a fraud rate, and a flag is a reason to look, not proof of wrongdoing.
+          </p>
+        </div>
+      )}
     </section>
   );
 }
@@ -735,7 +829,7 @@ export function ProbeSkeleton() {
           <AnomalyPanel data={null} loading error={null} filter="New" onFilter={noop} onPage={noop} onOpen={noop} onStatus={noop}
             saving={new Set()} showBranch={false} onRetry={noop} />
         </div>
-        <HowThisWorks />
+        <ModelReport report={null} loading error={null} onRetry={noop} />
       </div>
     </div>
   );
@@ -775,6 +869,10 @@ export function ViewProbe() {
   const [alertDetail, setAlertDetail] = useState<ProbeAnomalyDetail | null>(null);
   const [alertDetailError, setAlertDetailError] = useState<string | null>(null);
   const [detailReload, setDetailReload] = useState(0);
+  const [modelReport, setModelReport] = useState<ProbeModelReport | null>(null);
+  const [modelError, setModelError] = useState<string | null>(null);
+  const [modelLoadedFor, setModelLoadedFor] = useState<string | null>(null);
+  const [modelReload, setModelReload] = useState(0);
   const [evidenceFor, setEvidenceFor] = useState<ProbeInsight | null>(null);
   const [records, setRecords] = useState<ProbeEvidenceRecord[] | null>(null);
   const [evidenceError, setEvidenceError] = useState<string | null>(null);
@@ -782,6 +880,7 @@ export function ViewProbe() {
   // Only the newest request's answer is shown, so a slow answer for another branch or page never lands here.
   const alertRequests = useRef(latestRequest());
   const detailRequests = useRef(latestRequest());
+  const modelRequests = useRef(latestRequest());
   const insightsKey = `${days}:${locationId}:${reload}`;
   const alertsKey = `${locationId}:${alertFilter}:${alertPage}:${reload}:${alertsReload}`;
   const loadingInsights = insightsLoadedFor !== insightsKey;
@@ -839,6 +938,24 @@ export function ViewProbe() {
       .catch(() => alertRequests.current.isCurrent(id) && setAlertsError("Couldn't load anomaly alerts."))
       .finally(() => alertRequests.current.isCurrent(id) && setAlertsLoadedFor(alertsKey));
   }, [scope, locationId, alertFilter, alertPage, alertsKey]);
+
+  // The model accuracy report. Its review counts follow the branch and change when an alert's status does.
+  const modelKey = `${locationId}:${reload}:${alertsReload}:${modelReload}`;
+  const loadingModel = modelLoadedFor !== modelKey && !modelReport;
+  useEffect(() => {
+    if (!scope) return;
+    const id = modelRequests.current.next();
+    const query = locationId === null ? "" : `?locationId=${locationId}`;
+    fetch(`/api-pos/probe/anomaly-model${query}`, { cache: "no-store", credentials: "same-origin" })
+      .then((r) => json<ProbeModelReport>(r))
+      .then((result) => {
+        if (!modelRequests.current.isCurrent(id)) return;
+        setModelReport(result);
+        setModelError(null);
+      })
+      .catch(() => modelRequests.current.isCurrent(id) && setModelError("Couldn't load the model report."))
+      .finally(() => modelRequests.current.isCurrent(id) && setModelLoadedFor(modelKey));
+  }, [scope, locationId, modelKey]);
 
   // The open alert's explanation and evidence.
   useEffect(() => {
@@ -991,7 +1108,7 @@ export function ViewProbe() {
           showBranch={locationId === null && !!scope?.seesAllBranches} onRetry={() => setAlertsReload((n) => n + 1)} />
       </div>
 
-      <HowThisWorks />
+      <ModelReport report={modelReport} loading={loadingModel || !scope} error={modelError} onRetry={() => setModelReload((n) => n + 1)} />
 
       <AlertDrawer alert={openAlert} detail={alertDetail} error={alertDetailError} saving={!!openAlert && saving.has(openAlert.alertId)}
         onClose={closeAlertDetail} onStatus={setAlertStatus}

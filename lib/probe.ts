@@ -300,3 +300,65 @@ export function latestRequest() {
     isCurrent: (id: number) => id === current,
   };
 }
+
+// ── Model accuracy report (issue #49) ──
+// The Isolation Forest behind anomaly alerts, as api-pos loaded it: what it learned from and how it was checked.
+
+export interface ProbeModelChannel { segment: string; label: string; trained: boolean; trainingOrders: number }
+
+export interface ProbeModelMetrics {
+  precision: number;
+  recall: number;
+  f1: number;
+  /** scikit-learn's matrix: rows are the proxy label (usual, unusual), columns the model (not flagged, flagged). */
+  confusionMatrix: number[][] | null;
+  labelSource: string | null;
+}
+
+export interface ProbeModelReport {
+  deployed: boolean;
+  problem: string | null;
+  artifactId: string | null;
+  trainedAt: string | null;
+  trainedUntil: string | null;
+  trainingDays: number | null;
+  contamination: number | null;
+  minTrainingOrders: number;
+  channels: ProbeModelChannel[];
+  metrics: ProbeModelMetrics | null;
+  /** This model's own alerts in the viewer's branches, by review status. */
+  reviews: { new: number; reviewed: number; dismissed: number };
+}
+
+/** "30.0%": one decimal, so a small recall like 2.1% doesn't read as 0%. */
+export const percentText = (share: number | null | undefined) => (share == null || !Number.isFinite(share) ? "—" : `${(share * 100).toFixed(1)}%`);
+
+/** The confusion matrix as named counts, or null when the artifact has none. */
+export function confusionCounts(matrix: number[][] | null | undefined) {
+  if (!matrix || matrix.length !== 2 || matrix.some((row) => row.length !== 2)) return null;
+  const [[usualKept, usualFlagged], [unusualKept, unusualFlagged]] = matrix;
+  return {
+    usualKept, usualFlagged, unusualKept, unusualFlagged,
+    flagged: usualFlagged + unusualFlagged,
+    unusual: unusualKept + unusualFlagged,
+    total: usualKept + usualFlagged + unusualKept + unusualFlagged,
+  };
+}
+
+/** One channel's line: what it was trained on, or why it has no model. */
+export function channelLine(channel: ProbeModelChannel, minOrders: number): string {
+  return channel.trained
+    ? `Trained on ${channel.trainingOrders.toLocaleString("en-PH")} orders`
+    : `No model: under ${minOrders} orders. Rules and statistics still check these sales.`;
+}
+
+const reportDay = new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", year: "numeric" });
+
+/** "180 days to Dec 5, 2026". */
+export function trainingWindow(report: Pick<ProbeModelReport, "trainingDays" | "trainedUntil">): string {
+  const end = report.trainedUntil ? reportDay.format(new Date(report.trainedUntil)) : null;
+  if (report.trainingDays && end) return `${report.trainingDays} days to ${end}`;
+  return end ? `To ${end}` : "—";
+}
+
+export const reportDate = (at: string | null) => (at ? reportDay.format(new Date(at)) : "—");
