@@ -1,5 +1,8 @@
 import { OnlineSalesReportBody } from "@/components/module-pos/OnlineSalesReportBody";
-import { useUrlTab } from "@/lib/useUrlTab";
+import { useUrlParam, useUrlTab } from "@/lib/useUrlTab";
+import { useAuth } from "@/context/AuthContext";
+import { useMyLocations } from "@/lib/useMyLocations";
+import { isGeneralManager, isManager, isSuperUser } from "@/lib/portal/roles";
 import { VariationTableSkeleton } from "@/components/module-pos/VariationTable";
 import { Tabs } from "@/components/ui/tabs";
 import { LocationManagementTabs } from "@/components/module-pos/LocationManagementTabs";
@@ -913,28 +916,114 @@ export function ReportSkeleton({ showOnlineSummary = false, showBranches = true,
 }
 
 /** Draws the tabs this Staff member will get: Online Sales for the General Manager and Owner, never for branch Managers. */
+// The report menu's subtitles, as ViewSalesAnalytics shows them (REPORTS in SpecializedReports.tsx,
+// which imports this file, so they're repeated here). Keep them in step.
+const REPORT_DESCRIPTIONS: Record<"sales-summary" | SpecializedReportSkeletonKey, string> = {
+  "daily-sales": "One branch's business day: sales, tender, the drawer count and staff activity.",
+  "sales-summary": "Company sales for a period, compared with the period before.",
+  "product-performance": "What sold, what didn't, and what each product earned.",
+  inventory: "Stock on hand, what moved in the period, and recorded losses.",
+  "employee-performance": "Sales and transactions credited to each employee.",
+  exceptions: "Every discount, void, cancellation and refund, with who asked and who approved.",
+  overview: "The main findings from every report, with the actions they call for.",
+};
+const REPORT_KEYS = Object.keys(REPORT_DESCRIPTIONS) as ("sales-summary" | SpecializedReportSkeletonKey)[];
+
+const TOOLBAR_LABEL = "text-xs font-semibold uppercase tracking-wider text-muted-foreground";
+
+/**
+ * The Sales Report page while the signed-in user's branches load: the same title row, toolbar,
+ * Sales Summary filters and tabs as ViewSalesAnalytics, for this role.
+ * - General Manager / Owner: the branch picker (all branches), and the Cashier filter.
+ * - Manager: the branch picker only with more than one branch; no Cashier filter; Money Audit has no picker.
+ */
 export function SalesReportPageSkeleton() {
+  const { user } = useAuth();
+  const { scope, locations, isLoading: scopeLoading } = useMyLocations();
   const { tabs, canSubmitReport, canOnlineSales } = useSalesReportTabs();
   const activeTab = useUrlTab(tabs.map(tab => tab.value), "analytics");
+  const report = useUrlParam("report", REPORT_KEYS, "sales-summary");
+  const companyWide = isSuperUser(user?.role) || isGeneralManager(user?.role);
+  const manager = isManager(user?.role) && !companyWide;
+  // Until the branch scope answers, the role says whether this user sees every branch.
+  const allBranches = scopeLoading ? companyWide : scope === "all";
+  const picker = (allBranches || locations.length > 1) && activeTab !== "online" && !(activeTab === "money-audit" && manager);
   const online = activeTab === "online";
+  const audit = activeTab === "money-audit";
+  const analytics = activeTab === "analytics";
+  const summary = analytics && report === "sales-summary";
+  const daily = analytics && report === "daily-sales";
+  const subtitle = online
+    ? "Online storefront sales from CREOMS, by product and size."
+    : audit
+      ? "Starting cash, sales and the end-of-shift count for each shift."
+      : REPORT_DESCRIPTIONS[report];
+
   return (
     <Shell label="Loading sales report">
       <div className="flex flex-col gap-5">
-        <PageTitle title="Sales Report" subtitle={online ? "Online storefront sales from CREOMS, by product and size." : "Company sales for a period, compared with the period before."} />
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Period</span>
-            <Bone className="h-10 w-[180px] rounded-xl" />
+        <div className="flex flex-col gap-1 min-w-0">
+          <h1 className="text-headline-md font-bold tracking-tight text-foreground">Sales Report</h1>
+          <div className="flex items-center gap-2 mt-1 flex-wrap min-w-0">
+            <p className="text-sm text-muted-foreground">{subtitle}</p>
+            <Bone className="h-5 w-36 rounded-md" />
+            {picker && <Bone className="ml-1 h-10 w-48 rounded-xl" />}
           </div>
-          {!online && <div className="flex gap-3">
-            <Bone className="h-9 w-[92px] rounded-md" />
-            {activeTab === "analytics" && canSubmitReport && <Bone className="h-9 w-[104px] rounded-md" />}
-            <Bone className="h-9 w-32 rounded-md" />
-          </div>}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            {analytics && (
+              <>
+                <span className={TOOLBAR_LABEL}>Report</span>
+                <Bone className="h-10 w-[230px] rounded-xl" />
+              </>
+            )}
+            {daily ? (
+              <>
+                <span className={TOOLBAR_LABEL}>Business day</span>
+                <Bone className="h-10 w-[160px] rounded-xl" />
+              </>
+            ) : (
+              <>
+                <span className={TOOLBAR_LABEL}>Period</span>
+                <Bone className="h-10 w-[180px] rounded-xl" />
+                {audit && (
+                  <div className="flex items-center gap-2">
+                    <Bone className="h-10 w-[150px] rounded-xl" />
+                    <span className="text-muted-foreground text-sm">to</span>
+                    <Bone className="h-10 w-[150px] rounded-xl" />
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+          {!online && (
+            <div className="flex gap-3">
+              <Bone className="h-9 w-[92px] rounded-md" />
+              {analytics && canSubmitReport && report !== "overview" && <Bone className="h-9 w-[104px] rounded-md" />}
+              <Bone className="h-9 w-32 rounded-md" />
+            </div>
+          )}
         </div>
       </div>
+      {summary && (
+        <div className="flex flex-wrap items-center gap-3">
+          <span className={TOOLBAR_LABEL}>Filters</span>
+          <Bone className="h-10 w-[200px] rounded-xl" />
+          <Bone className="h-10 w-[200px] rounded-xl" />
+          {companyWide && <Bone className="h-10 w-[200px] rounded-xl" />}
+        </div>
+      )}
       <SubtabSkeleton labels={tabs.map((tab) => tab.label)} />
-      {online ? <OnlineSalesReportBody /> : <ReportSkeleton showOnlineSummary={activeTab === "analytics" && canOnlineSales} />}
+      {online ? (
+        <OnlineSalesReportBody />
+      ) : audit ? (
+        <MoneyAuditSkeleton />
+      ) : summary ? (
+        <ReportSkeleton showOnlineSummary={canOnlineSales} showBranches={allBranches || locations.length > 1} />
+      ) : (
+        <SpecializedReportSkeleton report={report as SpecializedReportSkeletonKey} employees={companyWide} drawer={companyWide || manager} />
+      )}
     </Shell>
   );
 }
@@ -1294,7 +1383,7 @@ function TilesSkeleton({ labels }: { labels: string[] }) {
   );
 }
 
-const EMPLOYEE_HEADERS = ["Rank", "Employee", "Branch", "Sales", "Returns", "Net sales", "Transactions", "Avg transaction", "Hours worked", "Upsells"];
+const EMPLOYEE_HEADERS = ["Rank", "Employee", "Branch", "Sales", "Returns", "Net sales", "Transactions", "Avg transaction", "Hours worked"];
 const PRODUCT_HEADERS = ["Product", "Category", "Sold", "Returned", "Net sales", "On hand"];
 const DRAWER_HEADERS = ["Shift", "Opening cash", "Cash tendered", "Change given", "Cash refunds", "Expected cash", "Counted cash", "Variance", "Non-cash receipts"];
 

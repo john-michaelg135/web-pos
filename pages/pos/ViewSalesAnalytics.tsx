@@ -56,7 +56,7 @@ import { ViewStartingCash, type StartingCashRecord } from "./ViewStartingCash";
 
 import { SalesReportPageSkeleton } from "@/components/shared/PageSkeleton";
 
-import { MIN_REPORT_DATE, PERIOD_OPTIONS, presetRange, type PeriodPreset } from "@/lib/reportPeriods";
+import { AUDIT_PERIOD_OPTIONS, MIN_REPORT_DATE, PERIOD_OPTIONS, manilaToday, presetRange, type AuditPeriodPreset } from "@/lib/reportPeriods";
 
 export function ViewSalesAnalytics() {
   const { user: authUser, isLoading: authLoading, canRead } = useAuth();
@@ -64,7 +64,7 @@ export function ViewSalesAnalytics() {
     useMyLocations();
   const router = useRouter();
   const [isMounted, setIsMounted] = useState(false);
-  const [preset, setPreset] = useState<PeriodPreset>("this-month");
+  const [preset, setPreset] = useState<AuditPeriodPreset>("this-month");
   const [dateFrom, setDateFrom] = useState(() => presetRange("this-month").from);
   const [dateTo, setDateTo] = useState(() => presetRange("this-month").to);
   const [reportData, setReportData] = useState<SalesReportData | null>(null);
@@ -131,10 +131,10 @@ export function ViewSalesAnalytics() {
     },
   });
 
-  const handlePresetChange = (next: PeriodPreset) => {
+  const handlePresetChange = (next: AuditPeriodPreset) => {
     setPreset(next);
     if (next === "custom") return; // keep the current dates as the starting point
-    const range = presetRange(next);
+    const range = next === "today" ? { from: manilaToday(), to: manilaToday() } : presetRange(next);
     setDateFrom(range.from);
     setDateTo(range.to);
   };
@@ -449,8 +449,8 @@ export function ViewSalesAnalytics() {
                 <div className="w-[180px] shrink-0">
                   <CustomSelect
                     value={preset}
-                    onChange={(val) => handlePresetChange(val as PeriodPreset)}
-                    options={PERIOD_OPTIONS}
+                    onChange={(val) => handlePresetChange(val as AuditPeriodPreset)}
+                    options={activeTab === "money-audit" ? AUDIT_PERIOD_OPTIONS : PERIOD_OPTIONS}
                   />
                 </div>
                 {(preset === "custom" || activeTab === "money-audit") && dateInputs}
@@ -558,7 +558,15 @@ export function ViewSalesAnalytics() {
       )}
 
       {/* Tabs */}
-      <Tabs value={activeTab} onValueChange={setUrlTab} className="space-y-6">
+      <Tabs
+        value={activeTab}
+        onValueChange={(tab) => {
+          // "Today" is the Money Audit's only; the other tabs go back to the default period.
+          if (tab !== "money-audit" && preset === "today") handlePresetChange("this-month");
+          setUrlTab(tab);
+        }}
+        className="space-y-6"
+      >
         <TabsList className={cn(subtabListClass, "print:hidden")}>
           {tabs.map((tab) => (
             <TabsTrigger
