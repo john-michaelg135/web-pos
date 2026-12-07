@@ -8,8 +8,9 @@ import { Download, Info, Printer, Send, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
 import { POS_MODULES } from "@/lib/permissions";
-import { isManager } from "@/lib/portal/roles";
+import { isGeneralManager, isManager } from "@/lib/portal/roles";
 import { useSalesReportTabs } from "@/components/module-pos/salesReportTabs";
+import { DailyAutoSubmission } from "@/components/module-pos/DailyAutoSubmission";
 import { useMyLocations } from "@/lib/useMyLocations";
 import { apiClient } from "@/components/module-pos/api";
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
@@ -601,6 +602,10 @@ export function ViewSalesAnalytics() {
           )}
           {RETAIL_OVERVIEW_ENABLED && activeTab === "analytics" && activeReport === "overview" && (
             <RetailOverviewReport dateFrom={getStartOfDay(dateFrom)} dateTo={getEndOfDay(dateTo)} locationId={filterLocation} preparedBy={reportMeta.preparedBy} onData={keep("overview")} onOpen={openReport} viewer={reportViewer} />
+          )}
+          {/* api-pos #64: the all-locations Sales Summary the POS emails itself at 10 PM; the General Manager's scope. */}
+          {isSummary && activeTab === "analytics" && isGeneralManager(authUser?.role) && (
+            <div className="mb-6"><DailyAutoSubmission /></div>
           )}
           {isSummary && (
           <SalesReport
