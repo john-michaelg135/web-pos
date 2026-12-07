@@ -158,3 +158,20 @@ describe("product line", () => {
     expect(variantLine("PV-1", "Pack", "Sweets")).toBe("PV-1 · Pack · Sweets");
   });
 });
+
+describe("Money Audit periods", () => {
+  it("puts Today above This month; This month stays the Sales Report's list", async () => {
+    const { AUDIT_PERIOD_OPTIONS, PERIOD_OPTIONS } = await import("@/lib/reportPeriods");
+    expect(AUDIT_PERIOD_OPTIONS.slice(0, 2).map((o) => o.value)).toEqual(["today", "this-month"]);
+    expect(PERIOD_OPTIONS.map((o) => o.value)).not.toContain("today");
+  });
+});
+
+describe("Employee table", () => {
+  it("has no Upsells column", async () => {
+    get.mockResolvedValue({ data: daily(790, { detail: "employee", staffWithSales: 1, transactions: 2, employees: [], unattributed: { sales: 100, returns: 0, netSales: 100, transactions: 1 } }) });
+    render(<DailySalesReport date="2026-12-07" locationId={8} preparedBy="Mira" />);
+    expect(await screen.findByText("Hours worked")).toBeTruthy();
+    expect(screen.queryByText("Upsells")).toBeNull();
+  });
+});

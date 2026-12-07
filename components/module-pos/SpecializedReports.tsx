@@ -144,7 +144,6 @@ export interface EmployeeRow {
   transactions: number;
   averageTransaction: number | null;
   hoursWorked: number | null;
-  upsells: number | null;
   rank: number;
 }
 
@@ -613,7 +612,6 @@ function EmployeeTable({ rows, unattributed, total }: { rows: EmployeeRow[]; una
           <th className={cn(TH, "!text-right")}>Transactions</th>
           <th className={cn(TH, "!text-right")}>Avg transaction</th>
           <th className={cn(TH, "!text-right")}>Hours worked</th>
-          <th className={cn(TH, "!text-right")}>Upsells</th>
         </tr>
       </thead>
       <tbody>
@@ -628,7 +626,6 @@ function EmployeeTable({ rows, unattributed, total }: { rows: EmployeeRow[]; una
             <td className={cn(TD, NUM)}>{count(r.transactions)}</td>
             <td className={cn(TD, NUM)}>{r.averageTransaction == null ? <Unavailable /> : peso(r.averageTransaction)}</td>
             <td className={cn(TD, NUM)}>{r.hoursWorked == null ? <Unavailable title="No shift this employee both opened and counted" /> : r.hoursWorked.toFixed(1)}</td>
-            <td className={cn(TD, NUM)}>{r.upsells == null ? <Unavailable title="The POS doesn't record upsells" /> : count(r.upsells)}</td>
           </tr>
         ))}
         {unattributed && (
@@ -639,7 +636,7 @@ function EmployeeTable({ rows, unattributed, total }: { rows: EmployeeRow[]; una
             <td className={cn(TD, NUM)}>{deduction(unattributed.returns)}</td>
             <td className={cn(TD, NUM, "font-semibold text-foreground")}>{peso(unattributed.netSales)}</td>
             <td className={cn(TD, NUM)}>{count(unattributed.transactions)}</td>
-            <td className={TD} colSpan={3} />
+            <td className={TD} colSpan={2} />
           </tr>
         )}
         {total && (
@@ -647,7 +644,7 @@ function EmployeeTable({ rows, unattributed, total }: { rows: EmployeeRow[]; una
             <td className={TD} colSpan={5}>Total (agrees with the Sales Summary&apos;s net sales)</td>
             <td className={cn(TD, NUM)}>{peso(total.netSales)}</td>
             <td className={cn(TD, NUM)}>{count(total.transactions)}</td>
-            <td className={TD} colSpan={3} />
+            <td className={TD} colSpan={2} />
           </tr>
         )}
       </tbody>
@@ -1292,9 +1289,9 @@ export function specializedReportXlsx(report: SpecializedReportData, preparedBy:
     ls.forEach((l) => rows.push([l.label, l.transactions, money(l.netSales)]));
   };
   const employees = (es: EmployeeRow[], un?: UnattributedSales | null) => {
-    rows.push(header("Rank", "Employee", "Branch", "Sales", "Returns", "Net sales", "Transactions", "Avg transaction", "Hours worked", "Upsells"));
+    rows.push(header("Rank", "Employee", "Branch", "Sales", "Returns", "Net sales", "Transactions", "Avg transaction", "Hours worked"));
     es.forEach((e) =>
-      rows.push([e.rank, e.employee, e.branch, money(e.sales), money(-e.returns), money(e.netSales), e.transactions, money(e.averageTransaction), e.hoursWorked ?? UNAVAILABLE, e.upsells ?? UNAVAILABLE]),
+      rows.push([e.rank, e.employee, e.branch, money(e.sales), money(-e.returns), money(e.netSales), e.transactions, money(e.averageTransaction), e.hoursWorked ?? UNAVAILABLE]),
     );
     if (un) rows.push(["", "Unattributed", "", money(un.sales), money(-un.returns), money(un.netSales), un.transactions]);
   };

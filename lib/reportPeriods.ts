@@ -12,6 +12,13 @@ export const PERIOD_OPTIONS: { value: PeriodPreset; label: string }[] = [
   { value: "custom", label: "Custom range" },
 ];
 
+/** The Money Audit's periods: "Today" above the Sales Report's own ("This month" stays the default). */
+export type AuditPeriodPreset = PeriodPreset | "today";
+export const AUDIT_PERIOD_OPTIONS: { value: AuditPeriodPreset; label: string }[] = [
+  { value: "today", label: "Today" },
+  ...PERIOD_OPTIONS,
+];
+
 // Earliest date with sales records.
 export const MIN_REPORT_DATE = "2026-07-10";
 
