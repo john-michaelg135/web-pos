@@ -104,12 +104,9 @@ export function ViewSalesAnalytics() {
   // menu and enforces it, and the role's own rule fills in until it answers.
   const reportOptions = useReportOptions(undefined);
   const roleReports = reportsForRole(authUser?.role);
-  // The menu lists what the role may open; a turned-off report (the Retail Overview) shows as
-  // unavailable and can't be opened, even from a ?report= link, so it is never requested.
-  const menuReports = reportOptions
-    ? roleReports.filter((r) => reportOptions.reports.includes(r) || !reportEnabled(r))
-    : roleReports;
-  const availableReports = menuReports.filter(reportEnabled);
+  // A turned-off report (the Retail Overview) is left out of the menu and can't be opened, even
+  // from a ?report= link, so it is never requested.
+  const availableReports = (reportOptions ? roleReports.filter((r) => reportOptions.reports.includes(r)) : roleReports).filter(reportEnabled);
   const reportViewer = viewerFor(authUser?.role);
   const activeReport = useUrlParam<ReportKey>("report", availableReports, "sales-summary");
   const [dailyDate, setDailyDate] = useState(() => new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10)); // today in Manila
@@ -427,11 +424,7 @@ export function ViewSalesAnalytics() {
                       setSpecialData(null);
                       setUrlParam("report", val);
                     }}
-                    options={REPORTS.filter((r) => menuReports.includes(r.key)).map((r) => ({
-                      value: r.key,
-                      label: reportEnabled(r.key) ? r.label : `${r.label} (temporarily unavailable)`,
-                      disabled: !reportEnabled(r.key),
-                    }))}
+                    options={REPORTS.filter((r) => availableReports.includes(r.key)).map((r) => ({ value: r.key, label: r.label }))}
                   />
                 </div>
               </>
