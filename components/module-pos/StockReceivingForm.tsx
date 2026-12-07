@@ -11,7 +11,7 @@ import { CustomSelect } from "@/components/module-pos/CustomSelect";
 import { SearchInput } from "@/components/module-pos/SearchInput";
 import { useMyLocations } from "@/lib/useMyLocations";
 
-import { PendingDeliveryCardSkeletons, PendingDeliveryRowSkeletons } from "@/components/shared/PageSkeleton";
+import { ColGroup, PENDING_DELIVERY_COLUMNS, PENDING_DELIVERY_TABLE, PendingDeliveryCardSkeletons, PendingDeliveryRowSkeletons } from "@/components/shared/PageSkeleton";
 import { TransferReceiveDialog, type PendingTransfer } from "@/components/module-pos/TransferReceiveDialog";
 
 const formatDate = (iso: string) =>
@@ -377,7 +377,8 @@ export function StockReceivingForm({ onSuccess, onReceived, initialSearch }: Sto
       {/* Table of pending deliveries */}
       <div className="hidden md:block border border-gray-200 dark:border-gray-800 rounded-2xl overflow-hidden bg-white dark:bg-gray-900 shadow-sm">
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className={PENDING_DELIVERY_TABLE}>
+            <ColGroup widths={PENDING_DELIVERY_COLUMNS} />
             <thead>
               <tr className="border-b border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/50">
                 <th className="px-6 py-4 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Reference</th>
@@ -431,7 +432,7 @@ export function StockReceivingForm({ onSuccess, onReceived, initialSearch }: Sto
                       </td>
                       <td className="px-6 py-4 text-right font-black text-sm text-gray-900 dark:text-white tabular-nums">{unitsIn(t)}</td>
                       <td className="px-6 py-4">
-                        <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 whitespace-nowrap">
+                        <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 inline-block max-w-full truncate align-top">
                           {t.destinationLocationName}
                         </span>
                       </td>

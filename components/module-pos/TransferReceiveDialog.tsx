@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { toast } from "@/lib/toast";
 import { apiClient } from "@/components/module-pos/api";
 import { Button } from "@/components/ui/button";
+import { CustomSelect, isCustomSelectMenu } from "@/components/module-pos/CustomSelect";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 export interface PendingTransferLine {
@@ -195,7 +196,13 @@ export function TransferReceiveDialog({
 
   return (
     <Dialog open={!!transfer} onOpenChange={(open) => !open && !submitting && onClose()}>
-      <DialogContent className="w-[calc(100vw-2rem)] max-w-[44rem] flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0">
+      <DialogContent
+        className="w-[calc(100vw-2rem)] max-w-[44rem] flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0"
+        // Picking from the Received by menu (rendered outside the dialog) isn't a click outside.
+        onInteractOutside={(e) => {
+          if (isCustomSelectMenu(e.target)) e.preventDefault();
+        }}
+      >
         <DialogHeader className="shrink-0 px-6 py-4">
           <DialogTitle>{confirming ? "Confirm receipt" : "Receive delivery"}</DialogTitle>
           <DialogDescription>
@@ -246,24 +253,15 @@ export function TransferReceiveDialog({
               <label htmlFor="receive-received-by" className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Received by <span className="text-destructive">*</span>
               </label>
-              <select
+              <CustomSelect
                 id="receive-received-by"
-                required
                 aria-describedby="receive-received-by-hint"
                 value={receiver ? receiverId : ""}
+                onChange={setReceiverId}
                 disabled={currentRoster?.status !== "ready" || employees.length === 0}
-                onChange={(e) => setReceiverId(e.target.value)}
-                className="w-full h-9 px-2.5 text-sm bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
-              >
-                <option value="" disabled>
-                  {currentRoster?.status === "ready" ? "Choose who took the delivery" : currentRoster?.status === "error" ? "Employee list unavailable" : "Loading employees…"}
-                </option>
-                {employees.map((e) => (
-                  <option key={e.userId} value={e.userId}>
-                    {receiverLabel(e)}{e.role ? ` · ${e.role}` : ""}
-                  </option>
-                ))}
-              </select>
+                placeholder={currentRoster?.status === "ready" ? "Choose who took the delivery" : currentRoster?.status === "error" ? "Employee list unavailable" : "Loading employees…"}
+                options={employees.map((e) => ({ value: e.userId, label: `${receiverLabel(e)}${e.role ? ` · ${e.role}` : ""}` }))}
+              />
               <div id="receive-received-by-hint" className="text-xs text-muted-foreground">
                 {currentRoster?.status === "error" ? (
                   <span className="text-error-600 dark:text-error-400">

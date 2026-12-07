@@ -6,7 +6,7 @@ import type { StockMovement } from "./types";
 import { MOCK_VARIATIONS, MOCK_PRODUCTS } from "./productData";
 import { renderVariationBadges } from "./utils";
 import { useTheme as useRealTheme } from "@/context/ThemeContext";
-import { StockMovementCardSkeletons, StockMovementRowSkeletons } from "@/components/shared/PageSkeleton";
+import { ColGroup, STOCK_HISTORY_COLUMNS, STOCK_HISTORY_TABLE, StockMovementCardSkeletons, StockMovementRowSkeletons } from "@/components/shared/PageSkeleton";
 
 const useTheme = () => {
   try {
@@ -136,7 +136,8 @@ export function StockMovementTable({ movements, isLoading = false, onOpenReceipt
           )}
         </ul>
         <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className={STOCK_HISTORY_TABLE}>
+            <ColGroup widths={STOCK_HISTORY_COLUMNS} />
             <thead>
               <tr className="border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50">
                 <th className="px-4 sm:px-6 py-4 text-[10px] sm:text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide whitespace-nowrap">Date</th>
@@ -181,8 +182,8 @@ export function StockMovementTable({ movements, isLoading = false, onOpenReceipt
                           }
                         })()}
                       </td>
-                      <td className="px-4 sm:px-6 py-4 whitespace-nowrap">
-                        <div className="text-[11px] sm:text-sm font-semibold text-primary line-clamp-1">
+                      <td className="px-4 sm:px-6 py-4">
+                        <div className="text-[11px] sm:text-sm font-semibold text-primary truncate" title={pName}>
                           {pName}
                         </div>
                         {vName && (
@@ -199,10 +200,10 @@ export function StockMovementTable({ movements, isLoading = false, onOpenReceipt
                           {m.type}
                         </span>
                       </td>
-                      <td className="px-4 sm:px-6 py-4 text-sm font-medium text-gray-900 dark:text-white whitespace-nowrap">
+                      <td className="px-4 sm:px-6 py-4 text-sm font-medium text-gray-900 dark:text-white truncate">
                         <Reference m={m} onOpenReceipt={onOpenReceipt} />
                       </td>
-                      <td className="px-4 sm:px-6 py-4 text-sm text-gray-400 dark:text-gray-500 hidden sm:table-cell whitespace-nowrap">
+                      <td className="px-4 sm:px-6 py-4 text-sm text-gray-400 dark:text-gray-500 hidden sm:table-cell truncate" title={m.notes || undefined}>
                         {m.notes || "-"}
                       </td>
                     </tr>

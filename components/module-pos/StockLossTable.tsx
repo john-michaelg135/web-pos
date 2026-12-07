@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { PackageX, RefreshCw } from "lucide-react";
 
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
-import { Bone, StockLossRowSkeletons } from "@/components/shared/PageSkeleton";
+import { Bone, ColGroup, STOCK_LOSS_TABLE, StockLossRowSkeletons, stockLossColumns } from "@/components/shared/PageSkeleton";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -111,7 +111,8 @@ export function StockLossTable({ losses, isLoading, onRefresh, showBranch, onVie
 
       <div className="overflow-hidden rounded-2xl border border-border bg-card">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[900px] text-left text-sm">
+          <table className={STOCK_LOSS_TABLE}>
+            <ColGroup widths={stockLossColumns(showBranch)} />
             <thead>
               <tr className="border-b border-border bg-muted/40 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <th className="px-5 py-3.5">Recorded</th>
@@ -150,7 +151,7 @@ export function StockLossTable({ losses, isLoading, onRefresh, showBranch, onVie
                       <span className="inline-flex rounded-full bg-destructive/10 px-2 py-0.5 text-[11px] font-semibold text-destructive">
                         {reasonLabel(l.lossReason)}
                       </span>
-                      {l.notes && <p className="m-0 mt-1 max-w-[260px] text-xs text-muted-foreground">{l.notes}</p>}
+                      {l.notes && <p className="m-0 mt-1 break-words text-xs text-muted-foreground">{l.notes}</p>}
                     </td>
                     <td className="px-5 py-3.5 text-left align-top font-semibold tabular-nums text-destructive">−{l.quantity}</td>
                     <td className="px-5 py-3.5 text-left align-top tabular-nums text-foreground">

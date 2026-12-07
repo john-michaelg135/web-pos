@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { ClipboardList, RefreshCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/module-pos/SearchInput";
-import { Bone, StockRequestCardSkeletons, StockRequestRowSkeletons } from "@/components/shared/PageSkeleton";
+import { Bone, ColGroup, STOCK_REQUEST_TABLE, StockRequestCardSkeletons, StockRequestRowSkeletons, stockRequestColumns } from "@/components/shared/PageSkeleton";
 import {
   StockRequestStatusBadge,
   describeStockRequest,
@@ -178,7 +178,9 @@ export function StockRequestsPanel({ requests, isLoading, onRefresh, onSelect, s
 
           {/* Tablets and up: a table, every column left-aligned */}
           <div className="hidden overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900 md:block">
-            <table className="w-full text-left text-sm">
+            <div className="overflow-x-auto">
+            <table className={STOCK_REQUEST_TABLE}>
+              <ColGroup widths={stockRequestColumns(showBranch)} />
               <thead>
                 <tr className="border-b border-gray-200 bg-gray-50/50 dark:border-gray-800 dark:bg-gray-800/50">
                   <th className="px-6 py-4 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Request</th>
@@ -195,13 +197,13 @@ export function StockRequestsPanel({ requests, isLoading, onRefresh, onSelect, s
                 {visible.map((r) => (
                   <tr key={r.requestId} className="align-top transition-colors hover:bg-gray-50/50 dark:hover:bg-gray-950/20">
                     <td className="px-6 py-4 font-mono text-sm font-bold text-gray-900 dark:text-white">{r.requestId}</td>
-                    <td className="max-w-[280px] px-6 py-4">
+                    <td className="px-6 py-4">
                       <p className="m-0 truncate font-semibold text-foreground">{stockRequestItemLabel(r)}</p>
                       <p className="m-0 mt-1 truncate text-xs text-muted-foreground">{describeStockRequest(r)}</p>
                     </td>
                     {showBranch && (
                       <td className="px-6 py-4">
-                        <span className="whitespace-nowrap rounded-lg border border-gray-200 bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300">
+                        <span className="inline-block max-w-full truncate align-top rounded-lg border border-gray-200 bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300">
                           {r.locationName}
                         </span>
                       </td>
@@ -231,6 +233,7 @@ export function StockRequestsPanel({ requests, isLoading, onRefresh, onSelect, s
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         </>
       )}

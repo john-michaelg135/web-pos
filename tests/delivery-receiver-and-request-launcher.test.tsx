@@ -3,7 +3,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
-vi.mock("@/components/module-pos/api", () => ({ apiClient: { instance: api } }));
+vi.mock("@/components/module-pos/api", () => ({
+  apiClient: {
+    instance: api,
+    // Receive Stock also loads the catalog and branches on mount.
+    apiPos: { productCatalogProductsList: async () => ({ data: [] }), locationsList: async () => ({ data: [] }) },
+  },
+}));
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { TransferReceiveDialog, receiverLabel, type DeliveryReceivers, type PendingTransfer } from "@/components/module-pos/TransferReceiveDialog";
@@ -14,6 +20,7 @@ import StockAdjustmentFormDialog from "@/components/module-pos/StockAdjustmentFo
 import { StockRequestsPanel } from "@/components/module-pos/StockRequestsPanel";
 import { StockLossTable } from "@/components/module-pos/StockLossTable";
 import { StockManagementSkeleton } from "@/components/shared/PageSkeleton";
+import { StockReceivingForm } from "@/components/module-pos/StockReceivingForm";
 import { useState } from "react";
 
 afterEach(() => {
@@ -55,7 +62,19 @@ function serveRosters() {
   });
 }
 
-const receivedBy = () => screen.getByLabelText(/Received by/) as HTMLSelectElement;
+const receivedBy = () => screen.getByLabelText(/Received by/) as HTMLButtonElement;
+/** The themed dropdown's options, read from its open menu. */
+function menuOptions(trigger: HTMLElement) {
+  fireEvent.click(trigger);
+  const names = Array.from(document.querySelectorAll("[data-custom-select-menu] button")).map((b) => b.textContent ?? "");
+  fireEvent.click(trigger);
+  return names;
+}
+/** Opens the Received by dropdown and picks the option whose text matches. */
+function chooseReceiver(name: RegExp) {
+  fireEvent.click(receivedBy());
+  fireEvent.pointerDown(Array.from(document.querySelectorAll("[data-custom-select-menu] button")).find((b) => name.test(b.textContent ?? ""))!);
+}
 
 describe("Received by", () => {
   beforeEach(serveRosters);
@@ -66,15 +85,16 @@ describe("Received by", () => {
 
   it("defaults to the signed-in manager and loads each delivery's own branch roster", async () => {
     const { rerender } = render(<TransferReceiveDialog transfer={delivery("trans_a", 8, "Branch A")} onClose={() => {}} onReceived={() => {}} />);
-    await waitFor(() => expect(receivedBy().value).toBe("portal-ana"));
-    expect(within(receivedBy()).getAllByRole("option").map((o) => o.textContent)).toContain("Ben Cruz (ben.cruz2) · Cashier");
-    fireEvent.change(receivedBy(), { target: { value: "portal-ben" } });
+    await waitFor(() => expect(receivedBy().textContent).toBe("Ana Lim (ana) · Manager"));
+    expect(menuOptions(receivedBy())).toContain("Ben Cruz (ben.cruz2) · Cashier");
+    chooseReceiver(/ben\.cruz\)/);
+    expect(receivedBy().textContent).toBe("Ben Cruz (ben.cruz) · Cashier");
 
     // Another branch's delivery: its own roster, nothing carried over, no default for an outsider.
     rerender(<TransferReceiveDialog transfer={delivery("trans_b", 9, "Branch B")} onClose={() => {}} onReceived={() => {}} />);
-    await waitFor(() => expect(within(receivedBy()).queryByText(/Jo Santos/)).not.toBeNull());
-    expect(receivedBy().value).toBe("");
-    expect(within(receivedBy()).queryByText(/Ben Cruz/)).toBeNull();
+    await waitFor(() => expect(receivedBy().disabled).toBe(false));
+    expect(receivedBy().textContent).toBe("Choose who took the delivery");
+    expect(menuOptions(receivedBy())).toEqual(["Jo Santos (jo) · Manager"]);
     expect(screen.getByText(/choose the employee who took the delivery/)).toBeTruthy();
     expect((screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement).disabled).toBe(true);
     expect(api.get).toHaveBeenCalledWith("/api-pos/transfers/trans_b/receivers");
@@ -83,8 +103,9 @@ describe("Received by", () => {
   it("sends the chosen receiver with the counts", async () => {
     api.post.mockResolvedValue({ data: { message: "Received 10 units into stock." } });
     render(<TransferReceiveDialog transfer={delivery("trans_a", 8, "Branch A")} onClose={() => {}} onReceived={() => {}} />);
-    await waitFor(() => expect(receivedBy().value).toBe("portal-ana"));
-    fireEvent.change(receivedBy(), { target: { value: "portal-ben2" } });
+    await waitFor(() => expect(receivedBy().textContent).toBe("Ana Lim (ana) · Manager"));
+    chooseReceiver(/ben\.cruz2/);
+    expect(screen.getByRole("dialog")).toBeTruthy(); // picking from the menu isn't a click outside
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(screen.getByText("Ben Cruz (ben.cruz2)")).toBeTruthy();
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Confirm receipt" })));
@@ -98,17 +119,17 @@ describe("Received by", () => {
   it("keeps the counts and reloads the roster when the receiver is no longer eligible", async () => {
     api.post.mockRejectedValue({ response: { data: { code: "receiver_ineligible", message: "Choose someone from the updated list." } } });
     render(<TransferReceiveDialog transfer={delivery("trans_a", 8, "Branch A")} onClose={() => {}} onReceived={() => {}} />);
-    await waitFor(() => expect(receivedBy().value).toBe("portal-ana"));
+    await waitFor(() => expect(receivedBy().textContent).toBe("Ana Lim (ana) · Manager"));
     fireEvent.change(screen.getByDisplayValue("10"), { target: { value: "8" } });
     fireEvent.change(screen.getByPlaceholderText(/Reason/), { target: { value: "2 missing" } });
-    fireEvent.change(receivedBy(), { target: { value: "portal-ben" } });
+    chooseReceiver(/ben\.cruz\)/);
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Confirm receipt" })));
 
     await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
     expect((screen.getByDisplayValue("8") as HTMLInputElement).value).toBe("8");
     expect(screen.getByDisplayValue("2 missing")).toBeTruthy();
-    await waitFor(() => expect(receivedBy().value).toBe("portal-ana")); // the default again, not Ben
+    await waitFor(() => expect(receivedBy().textContent).toBe("Ana Lim (ana) · Manager")); // the default again, not Ben
   });
 
   it("explains a roster that didn't load and retries it", async () => {
@@ -116,7 +137,7 @@ describe("Received by", () => {
     render(<TransferReceiveDialog transfer={delivery("trans_a", 8, "Branch A")} onClose={() => {}} onReceived={() => {}} />);
     await waitFor(() => expect(screen.getByText(/Your counts are kept/)).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(receivedBy().value).toBe("portal-ana"));
+    await waitFor(() => expect(receivedBy().textContent).toBe("Ana Lim (ana) · Manager"));
   });
 });
 
@@ -387,5 +408,31 @@ describe("Stock Management skeletons", () => {
     const row = document.querySelector("tbody tr")!;
     expect(row.querySelectorAll("td")).toHaveLength(8);
     expect(screen.queryByText(/No stock losses recorded/)).toBeNull();
+  });
+});
+
+describe("skeleton columns line up with the live tables", () => {
+  const widths = (root: ParentNode) => Array.from(root.querySelectorAll("table col")).map((c) => (c as HTMLElement).style.width);
+  const fixed = (root: ParentNode) => root.querySelector("table")!.className.includes("table-fixed");
+
+  it("uses the same fixed column widths while loading and once loaded", async () => {
+    const loss = { lossId: 1, recordedAt: "2026-12-07T06:15:00Z", productName: "Ube Halaya", variationName: "UBE-250|Pouch|250g", locationName: "Branch A", lossReason: "Expired", quantity: 2, lossValue: 300, unitPrice: 150, recordedByName: "Ana Lim" } as never;
+    const pairs: [ParentNode, ParentNode][] = [
+      [render(<StockManagementSkeleton tab="losses" showBranch />).container, render(<StockLossTable losses={[loss]} isLoading={false} onRefresh={() => {}} showBranch />).container],
+      [render(<StockManagementSkeleton tab="requests" />).container, render(<StockRequestsPanel requests={[]} isLoading onRefresh={() => {}} onSelect={() => {}} showBranch={false} />).container],
+      [render(<StockManagementSkeleton tab="history" />).container, render(<StockMovementTable movements={[]} />).container],
+    ];
+    for (const [skeleton, live] of pairs) {
+      expect(widths(skeleton).length).toBeGreaterThan(0);
+      expect(widths(live)).toEqual(widths(skeleton));
+      expect(fixed(skeleton) && fixed(live)).toBe(true);
+    }
+
+    api.get.mockResolvedValue({ data: [] });
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ scope: "all", locations: [] }));
+    const receive = render(<StockReceivingForm onSuccess={() => {}} onReceived={() => {}} />).container;
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api-pos/transfers/pending"));
+    expect(widths(receive)).toEqual(widths(render(<StockManagementSkeleton tab="receive" />).container));
+    expect(fixed(receive)).toBe(true);
   });
 });

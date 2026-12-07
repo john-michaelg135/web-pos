@@ -22,7 +22,7 @@ import { ProbeSkeleton } from "@/pages/pos/ViewProbe";
 
 /** One pulsing placeholder block, in the owner dashboard's skeleton style. */
 export function Bone({ className, style }: { className?: string; style?: CSSProperties }) {
-  return <div aria-hidden className={cn("animate-pulse rounded-2xl bg-primary/[0.07] dark:bg-primary/15", className)} style={style} />;
+  return <div aria-hidden className={cn("max-w-full animate-pulse rounded-2xl bg-primary/[0.07] dark:bg-primary/15", className)} style={style} />;
 }
 
 /** What a column holds, so its placeholder has the right shape. */
@@ -314,6 +314,37 @@ export function StockManagementSkeleton({ tab = "levels", showBranch = false }: 
   );
 }
 
+// ── Stock table columns ──
+// The live tables and their skeletons share these widths (with table-fixed), so a column sits in
+// the same place while loading and once the rows arrive.
+
+/** Column widths for a fixed-layout table. */
+export function ColGroup({ widths }: { widths: readonly string[] }) {
+  return (
+    <colgroup>
+      {widths.map((width, i) => <col key={i} style={{ width }} />)}
+    </colgroup>
+  );
+}
+
+/** Reference, Items, Units, Destination, Status, Action. */
+export const PENDING_DELIVERY_COLUMNS = ["15%", "27%", "8%", "15%", "20%", "15%"] as const;
+export const PENDING_DELIVERY_TABLE = "w-full min-w-[900px] table-fixed text-left border-collapse";
+
+/** Request, Item, (Branch), Qty, Status, Requested, Action. */
+export const stockRequestColumns = (showBranch: boolean) =>
+  showBranch ? ["13%", "22%", "12%", "9%", "15%", "13%", "16%"] : ["14%", "30%", "9%", "16%", "14%", "17%"];
+export const STOCK_REQUEST_TABLE = "w-full min-w-[960px] table-fixed text-left text-sm";
+
+/** Date, Product, Qty, Type, Reference, Notes. */
+export const STOCK_HISTORY_COLUMNS = ["20%", "26%", "8%", "12%", "14%", "20%"] as const;
+export const STOCK_HISTORY_TABLE = "w-full min-w-[900px] table-fixed text-left border-collapse";
+
+/** Recorded, Item, (Branch), Reason, Units, Value lost, Recorded by, Actions. */
+export const stockLossColumns = (showBranch: boolean) =>
+  showBranch ? ["19%", "17%", "11%", "14%", "7%", "11%", "11%", "10%"] : ["20%", "21%", "15%", "8%", "12%", "13%", "11%"];
+export const STOCK_LOSS_TABLE = "w-full min-w-[1000px] table-fixed text-left text-sm";
+
 /** An outline button as it looks while its list loads (disabled). */
 function GhostButton({ children, className }: { children: ReactNode; className?: string }) {
   return (
@@ -405,7 +436,9 @@ export function ReceiveStockSkeleton() {
         <PendingDeliveryCardSkeletons />
       </ul>
       <div className="hidden md:block border border-gray-200 dark:border-gray-800 rounded-2xl overflow-hidden bg-white dark:bg-gray-900 shadow-sm">
-        <table className="w-full text-left border-collapse">
+        <div className="overflow-x-auto">
+        <table className={PENDING_DELIVERY_TABLE}>
+        <ColGroup widths={PENDING_DELIVERY_COLUMNS} />
           <thead>
             <tr className="border-b border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/50">
               {["Reference", "Items", "Units", "Destination", "Status", "Action"].map((label) => (
@@ -417,6 +450,7 @@ export function ReceiveStockSkeleton() {
             <PendingDeliveryRowSkeletons />
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   );
@@ -511,7 +545,9 @@ export function StockRequestsSkeleton({ showBranch = false }: { showBranch?: boo
         <StockRequestCardSkeletons />
       </ul>
       <div className="hidden overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900 md:block">
-        <table className="w-full text-left text-sm">
+        <div className="overflow-x-auto">
+        <table className={STOCK_REQUEST_TABLE}>
+        <ColGroup widths={stockRequestColumns(showBranch)} />
           <thead>
             <tr className="border-b border-gray-200 bg-gray-50/50 dark:border-gray-800 dark:bg-gray-800/50">
               {["Request", "Item", ...(showBranch ? ["Branch"] : []), "Qty", "Status", "Requested", "Action"].map((label) => (
@@ -523,6 +559,7 @@ export function StockRequestsSkeleton({ showBranch = false }: { showBranch?: boo
             <StockRequestRowSkeletons showBranch={showBranch} />
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   );
@@ -599,7 +636,8 @@ export function StockHistorySkeleton() {
           <StockMovementCardSkeletons />
         </ul>
         <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className={STOCK_HISTORY_TABLE}>
+          <ColGroup widths={STOCK_HISTORY_COLUMNS} />
             <thead>
               <tr className="border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50">
                 <th className={HISTORY_TH}>Date</th>
@@ -673,7 +711,8 @@ export function StockLossesSkeleton({ showBranch = false }: { showBranch?: boole
       </div>
       <div className="overflow-hidden rounded-2xl border border-border bg-card">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[900px] text-left text-sm">
+          <table className={STOCK_LOSS_TABLE}>
+          <ColGroup widths={stockLossColumns(showBranch)} />
             <thead>
               <tr className="border-b border-border bg-muted/40 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 {["Recorded", "Item", ...(showBranch ? ["Branch"] : []), "Reason", "Units", "Value lost", "Recorded by", "Actions"].map((label) => (
