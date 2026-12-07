@@ -222,6 +222,14 @@ export const ALERT_FILTERS: { value: AnomalyFilter; label: string }[] = [
   { value: "All", label: "All alerts" },
 ];
 
+/**
+ * The alert a link opens, from `/probe?alert=ALT-…` (Copilot links to the alert it explains, issue #55). Anything that
+ * isn't an alert ID is ignored; api-pos still checks the branch.
+ */
+export function linkedAlertId(value: string | null | undefined): string | null {
+  return value && /^ALT-[0-9A-Za-z]{1,16}$/.test(value) ? value : null;
+}
+
 /** The api-pos query for one page of alerts: no locationId means "All branches" (or a Manager's own branch). */
 export function anomalyQuery(locationId: number | null, page: number, filter: AnomalyFilter, pageSize = ALERT_PAGE_SIZE) {
   const params = new URLSearchParams({ page: String(Math.max(1, page)), pageSize: String(pageSize), status: filter });

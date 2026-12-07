@@ -12,13 +12,18 @@ import { guard } from "@/lib/portal/guard";
 import { rolesForPath } from "@/lib/portal/modules";
 import { mayOpenProbe } from "@/lib/portal/roles";
 import {
-  alertTime, anomalyQuery, cardsForTab, confusionCounts, modelStillReplaying, percentText, reportDate, trainingWindow, type ProbeModelReport, emptyAlertsMessage, evidenceLines, latestRequest, minOrdersOf, recordDate, scanNote, statusActions, statusBody, statusTone,
+  alertTime, anomalyQuery, cardsForTab, linkedAlertId, confusionCounts, modelStillReplaying, percentText, reportDate, trainingWindow, type ProbeModelReport, emptyAlertsMessage, evidenceLines, latestRequest, minOrdersOf, recordDate, scanNote, statusActions, statusBody, statusTone,
   notEnoughMessage, scopeQuery, statValue, updatedLabel, type ProbeAnomalyAlert, type ProbeAnomalyDetail, type ProbeAnomalyPage, type ProbeInsight,
 } from "@/lib/probe";
 import { toast } from "@/lib/toast";
 import { FAKE_PORTAL_URL, FAKE_SECRET, FAKE_SYSTEM, FakePortal, portalFetch } from "./fake-portal";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/probe", useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }) }));
+const nav = vi.hoisted(() => ({ params: new URLSearchParams(), replace: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/probe",
+  useSearchParams: () => nav.params,
+  useRouter: () => ({ push: vi.fn(), replace: nav.replace, prefetch: vi.fn() }),
+}));
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 // Copilot has its own tests (probe-copilot.test.tsx) and its own requests; the page tests leave it out.
 vi.mock("@/components/module-pos/ProbeCopilot", () => ({ ProbeCopilot: () => null }));
@@ -227,6 +232,13 @@ const detailOf = (alert: ProbeAnomalyAlert, over: Partial<ProbeAnomalyDetail> = 
 });
 
 describe("Anomaly alert helpers", () => {
+  it("reads only an alert ID from a link", () => {
+    expect(linkedAlertId("ALT-1d11e1f68c4b")).toBe("ALT-1d11e1f68c4b");
+    expect(linkedAlertId(null)).toBeNull();
+    expect(linkedAlertId("ALT-../x")).toBeNull();
+    expect(linkedAlertId("ORD-20261205-0004")).toBeNull();
+  });
+
   it("asks api-pos for one page of a status, with the branch only when one is picked", () => {
     expect(anomalyQuery(null, 1, "New")).toBe("page=1&pageSize=5&status=New");
     expect(anomalyQuery(4, 3, "All")).toBe("page=3&pageSize=5&status=All&locationId=4");
@@ -466,6 +478,33 @@ describe("Anomaly alerts panel", () => {
     const second = await screen.findByRole("dialog");
     await within(second).findByText("Why Probe flagged it");
     expect(within(second).queryByRole("link")).toBeNull();
+  });
+
+  it("opens the alert a Copilot link names, and forgets the link when it closes (issue #55)", async () => {
+    nav.params = new URLSearchParams("alert=ALT-1d11e1f68c4b");
+    nav.replace.mockClear();
+    try {
+      openPage();
+      const drawer = await screen.findByRole("dialog");
+      expect(await within(drawer).findByText("Why Probe flagged it")).toBeTruthy();
+      expect(calls.some((c) => c.url.pathname === "/api-pos/probe/anomaly-alerts/ALT-1d11e1f68c4b")).toBe(true);
+      fireEvent.keyDown(drawer, { key: "Escape" });
+      await waitFor(() => expect(nav.replace).toHaveBeenCalledWith("/probe", { scroll: false }));
+    } finally {
+      nav.params = new URLSearchParams();
+    }
+  });
+
+  it("says so when a linked alert isn't in the branch's alerts", async () => {
+    nav.params = new URLSearchParams("alert=ALT-000000000000");
+    detailHandler = () => fail(404, "Alert not found.");
+    try {
+      openPage();
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith("That alert isn't in this branch's anomaly alerts."));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    } finally {
+      nav.params = new URLSearchParams();
+    }
   });
 
   it("says when an alert's evidence couldn't load", async () => {
