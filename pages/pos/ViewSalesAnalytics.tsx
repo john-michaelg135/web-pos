@@ -1,6 +1,6 @@
 "use client";
 
-import { setUrlTab, useUrlTab } from "@/lib/useUrlTab";
+import { setUrlParam, setUrlTab, useUrlParam, useUrlTab } from "@/lib/useUrlTab";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Download, Info, Printer, Send, X } from "lucide-react";
@@ -18,8 +18,25 @@ import {
   formatPeriod,
   salesReportXlsx,
   SALES_REPORT_NOTES,
+  hasSummaryFilters,
   type SalesReportData,
+  type SalesSummaryFilters,
 } from "@/components/module-pos/SalesReport";
+import {
+  DailySalesReport,
+  EmployeePerformanceReport,
+  ExceptionsReport,
+  InventoryReport,
+  ProductPerformanceReport,
+  REPORTS,
+  RetailOverviewReport,
+  reportsForRole,
+  specializedReportXlsx,
+  useReportOptions,
+  type DrillDown,
+  type ReportKey,
+  type SpecializedReportData,
+} from "@/components/module-pos/SpecializedReports";
 import { MONEY_AUDIT_NOTES, MoneyAuditPrint, moneyAuditXlsx } from "@/components/module-pos/MoneyAuditReport";
 import { PrintSignDialog } from "@/components/module-pos/PrintSignDialog";
 import { useSalesReportSubmission } from "@/components/module-pos/salesReportSubmission";
@@ -77,6 +94,23 @@ export function ViewSalesAnalytics() {
   const isManagerUser = isManager(authUser?.role);
   const { tabs, canMoneyAudit, canOnlineSales, canSubmitReport } = useSalesReportTabs();
   const activeTab = useUrlTab(tabs.map(tab => tab.value), "analytics");
+
+  // Report selector (issue #57): the Sales Summary is the original report; the server decides the
+  // menu and enforces it, and the role's own rule fills in until it answers.
+  const reportOptions = useReportOptions(undefined);
+  const roleReports = reportsForRole(authUser?.role);
+  const availableReports = reportOptions ? roleReports.filter((r) => reportOptions.reports.includes(r)) : roleReports;
+  const activeReport = useUrlParam<ReportKey>("report", availableReports, "sales-summary");
+  const [dailyDate, setDailyDate] = useState(() => new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10)); // today in Manila
+  const [summaryFilters, setSummaryFilters] = useState<SalesSummaryFilters>({});
+  const [specialData, setSpecialData] = useState<SpecializedReportData | null>(null);
+  const isSummary = activeReport === "sales-summary";
+  const openReport = (target: DrillDown) => {
+    setSpecialData(null);
+    if (target.businessDate) setDailyDate(target.businessDate);
+    if (target.locationId != null) setFilterLocation(target.locationId);
+    setUrlParam("report", target.report);
+  };
 
   const submission = useSalesReportSubmission({
     open: isSubmitting,
@@ -183,11 +217,19 @@ export function ViewSalesAnalytics() {
     : filterLocation
       ? locations.find((l) => l.id === filterLocation)?.name || "Unknown"
       : null;
+  // Daily Sales closes one branch: the selected one, else the first the viewer may see.
+  const isDaily = activeTab === "analytics" && activeReport === "daily-sales";
+  const dailyLocation = filterLocation ?? (locScope === "assigned" ? myLocations[0]?.locationId : locations[0]?.id);
+  const dailyBranchName = isLocked
+    ? branchName
+    : locations.find((l) => l.id === dailyLocation)?.name ?? myLocations.find((l) => l.locationId === dailyLocation)?.locationName ?? null;
   const locationLabel = activeTab === "money-audit" && auditLocation
     ? `Store - ${auditLocation.locationName || "Unknown"}`
-    : branchName
-      ? `Store - ${branchName}`
-      : "All Locations";
+    : isDaily
+      ? `Store - ${dailyBranchName ?? "Unknown"}`
+      : branchName
+        ? `Store - ${branchName}`
+        : "All Locations";
 
   // "All dates" has no bounds; CREOMS needs both, so it reads from the first day with sales to today.
   const onlineFrom = dateFrom || MIN_REPORT_DATE;
@@ -220,16 +262,25 @@ export function ViewSalesAnalytics() {
   };
 
   const reportFileStem = (kind = activeTab === "money-audit" ? "money-audit" : "sales-report") => {
-    const branchLabel = kind === "money-audit" ? auditMeta.branchLabel : branchName ?? "all-branches";
+    const branchLabel = kind === "money-audit" ? auditMeta.branchLabel : kind === "daily-sales" ? dailyBranchName ?? "branch" : branchName ?? "all-branches";
     const branch = branchLabel.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
-    const period = dateFrom || dateTo ? `${dateFrom || "start"}_to_${dateTo || "today"}` : "all-dates";
+    const period = kind === "daily-sales" ? dailyDate : dateFrom || dateTo ? `${dateFrom || "start"}_to_${dateTo || "today"}` : "all-dates";
     return `${kind}_${branch}_${period}`;
   };
 
   const handleDownloadReportXlsx = () => {
+    if (!isSummary) {
+      if (!specialData) return;
+      downloadFile(specializedReportXlsx(specialData, reportMeta.preparedBy), `${reportFileStem(activeReport)}.xlsx`);
+      return;
+    }
     if (!reportData) return;
     downloadFile(salesReportXlsx(reportData, reportMeta), `${reportFileStem()}.xlsx`);
   };
+  const keep = <K extends SpecializedReportData["key"]>(key: K) =>
+    (data: Extract<SpecializedReportData, { key: K }>["data"] | null) =>
+      setSpecialData(data ? ({ key, data } as SpecializedReportData) : null);
+  const summaryFiltered = hasSummaryFilters(summaryFilters);
 
   const openSubmit = () => {
     if (!reportData) return;
@@ -302,7 +353,7 @@ export function ViewSalesAnalytics() {
           <div className="flex items-center gap-2 mt-1 flex-wrap min-w-0">
             <p className="text-sm text-muted-foreground">
               {activeTab === "analytics"
-                ? "Company sales for a period, compared with the period before."
+                ? REPORTS.find((r) => r.key === activeReport)?.description
                 : activeTab === "online"
                   ? "Online storefront sales from CREOMS, by product and size."
                   : "Starting cash, sales and the end-of-shift count for each shift."}
@@ -313,11 +364,11 @@ export function ViewSalesAnalytics() {
             {showLocationSelector && activeTab !== "online" && !(activeTab === "money-audit" && isManagerUser) && (
               <div className="w-48 ml-1 shrink-0">
                 <CustomSelect
-                  value={filterLocation ? String(filterLocation) : "All"}
+                  value={isDaily ? String(dailyLocation ?? "") : filterLocation ? String(filterLocation) : "All"}
                   onChange={(val) => setFilterLocation(val === "All" ? undefined : Number(val))}
                   options={[
-                    // Only super users get the "All Locations" aggregate option.
-                    ...(canPickAll ? [{ value: "All", label: "All Locations" }] : []),
+                    // Only super users get the "All Locations" aggregate option; Daily Sales is one branch.
+                    ...(canPickAll && !isDaily ? [{ value: "All", label: "All Locations" }] : []),
                     ...locations.map((l) => ({ value: String(l.id), label: `Store - ${l.name}` })),
                   ]}
                 />
@@ -329,22 +380,55 @@ export function ViewSalesAnalytics() {
         {/* Toolbar on its own row so the period controls never squeeze the title and location badge. */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Period</span>
-            {/* CustomSelect has a 180px minimum width; a narrower box lets it overlap the next control. */}
-            <div className="w-[180px] shrink-0">
-              <CustomSelect
-                value={preset}
-                onChange={(val) => handlePresetChange(val as PeriodPreset)}
-                options={PERIOD_OPTIONS}
-              />
-            </div>
-            {(preset === "custom" || activeTab === "money-audit") && dateInputs}
+            {activeTab === "analytics" && (
+              <>
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Report</span>
+                <div className="w-[230px] shrink-0">
+                  <CustomSelect
+                    aria-label="Report"
+                    value={activeReport}
+                    onChange={(val) => {
+                      setSpecialData(null);
+                      setUrlParam("report", val);
+                    }}
+                    options={REPORTS.filter((r) => availableReports.includes(r.key)).map((r) => ({ value: r.key, label: r.label }))}
+                  />
+                </div>
+              </>
+            )}
+            {isDaily ? (
+              <>
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Business day</span>
+                <Input
+                  type="date"
+                  aria-label="Business day"
+                  min={MIN_REPORT_DATE}
+                  value={dailyDate}
+                  onChange={(e) => e.target.value && e.target.value >= MIN_REPORT_DATE && setDailyDate(e.target.value)}
+                  onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}
+                  className="w-[160px] cursor-pointer"
+                />
+              </>
+            ) : (
+              <>
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Period</span>
+                {/* CustomSelect has a 180px minimum width; a narrower box lets it overlap the next control. */}
+                <div className="w-[180px] shrink-0">
+                  <CustomSelect
+                    value={preset}
+                    onChange={(val) => handlePresetChange(val as PeriodPreset)}
+                    options={PERIOD_OPTIONS}
+                  />
+                </div>
+                {(preset === "custom" || activeTab === "money-audit") && dateInputs}
+              </>
+            )}
           </div>
           {/* Same two exports on both tabs, each in its report template. */}
           <div className={cn("flex items-center gap-3", activeTab === "online" && "hidden")}>
             {(() => {
               const isAudit = activeTab === "money-audit";
-              const ready = isAudit ? true : !!reportData;
+              const ready = isAudit ? true : isSummary ? !!reportData : !!specialData;
               return (
                 <>
                   <Button
@@ -356,12 +440,12 @@ export function ViewSalesAnalytics() {
                     <Download className="h-4 w-4" />
                     Excel
                   </Button>
-                  {!isAudit && canSubmitReport && (
+                  {!isAudit && isSummary && canSubmitReport && (
                     <Button
                       variant="outline"
                       className="gap-2"
-                      disabled={!reportData || submitNeedsDates}
-                      title={submitNeedsDates ? "Pick a period with a start and end date to submit it" : "Sign and email this report to the owner"}
+                      disabled={!reportData || submitNeedsDates || summaryFiltered}
+                      title={summaryFiltered ? "Clear the filters to submit the whole report" : submitNeedsDates ? "Pick a period with a start and end date to submit it" : "Sign and email this report to the owner"}
                       onClick={openSubmit}
                     >
                       <Send className="h-4 w-4" />
@@ -371,7 +455,11 @@ export function ViewSalesAnalytics() {
                   <Button
                     className="gap-2"
                     disabled={!ready}
-                    onClick={() => setIsSigning(true)}
+                    onClick={() =>
+                      !isAudit && !isSummary
+                        ? printPage(`${reportFileStem(activeReport)} | ${REPORTS.find((r) => r.key === activeReport)?.label}`)
+                        : setIsSigning(true)
+                    }
                   >
                     <Printer className="h-4 w-4" />
                     Print / PDF
@@ -382,6 +470,46 @@ export function ViewSalesAnalytics() {
           </div>
         </div>
       </div>
+
+      {activeTab === "analytics" && isSummary && (
+        <div className="flex flex-wrap items-center gap-3 print:hidden" aria-label="Sales Summary filters">
+          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Filters</span>
+          <div className="w-[200px] shrink-0">
+            <CustomSelect
+              aria-label="Category"
+              value={summaryFilters.category ?? ""}
+              onChange={(val) => setSummaryFilters((f) => ({ ...f, category: val || undefined }))}
+              options={[{ value: "", label: "All categories" }, ...(reportOptions?.categories ?? []).map((c) => ({ value: c, label: c }))]}
+            />
+          </div>
+          <div className="w-[200px] shrink-0">
+            <CustomSelect
+              aria-label="Payment method"
+              value={summaryFilters.paymentMethod ?? ""}
+              onChange={(val) => setSummaryFilters((f) => ({ ...f, paymentMethod: val || undefined }))}
+              options={[{ value: "", label: "All payment methods" }, ...(reportOptions?.paymentMethods ?? []).map((m) => ({ value: m, label: m }))]}
+            />
+          </div>
+          {reportOptions?.cashiers && (
+            <div className="w-[200px] shrink-0">
+              <CustomSelect
+                aria-label="Cashier"
+                value={summaryFilters.cashierId ? String(summaryFilters.cashierId) : ""}
+                onChange={(val) => setSummaryFilters((f) => ({ ...f, cashierId: val ? Number(val) : undefined }))}
+                options={[{ value: "", label: "All cashiers" }, ...reportOptions.cashiers.map((c) => ({ value: String(c.staffId), label: c.name }))]}
+              />
+            </div>
+          )}
+          {summaryFiltered && (
+            <>
+              <Button variant="ghost" size="sm" onClick={() => setSummaryFilters({})}>Clear filters</Button>
+              <p className="basis-full text-xs text-muted-foreground m-0">
+                Filtered figures count only matching order lines; a transaction counts once if any of its lines match. An order belongs to the one payment method recorded on it. Pending refunds aren&apos;t filtered. Clear the filters to submit the report.
+              </p>
+            </>
+          )}
+        </div>
+      )}
 
       {reportChanged && activeTab === "analytics" && (
         <div role="status" className="flex items-start gap-3 rounded-xl border border-border bg-primary/5 p-4 text-sm print:hidden">
@@ -411,6 +539,29 @@ export function ViewSalesAnalytics() {
         </TabsList>
 
         <TabsContent value="analytics" className="subtab-content mt-0">
+          {activeTab === "analytics" && activeReport === "daily-sales" && (
+            dailyLocation ? (
+              <DailySalesReport date={dailyDate} locationId={dailyLocation} preparedBy={reportMeta.preparedBy} onData={keep("daily-sales")} />
+            ) : (
+              <p className="rounded-2xl border border-border bg-card p-10 text-center text-sm text-muted-foreground m-0">Pick a branch to see its business day.</p>
+            )
+          )}
+          {activeTab === "analytics" && activeReport === "product-performance" && (
+            <ProductPerformanceReport dateFrom={getStartOfDay(dateFrom)} dateTo={getEndOfDay(dateTo)} locationId={filterLocation} preparedBy={reportMeta.preparedBy} onData={keep("product-performance")} />
+          )}
+          {activeTab === "analytics" && activeReport === "inventory" && (
+            <InventoryReport dateFrom={getStartOfDay(dateFrom)} dateTo={getEndOfDay(dateTo)} locationId={filterLocation} preparedBy={reportMeta.preparedBy} onData={keep("inventory")} />
+          )}
+          {activeTab === "analytics" && activeReport === "employee-performance" && (
+            <EmployeePerformanceReport dateFrom={getStartOfDay(dateFrom)} dateTo={getEndOfDay(dateTo)} locationId={filterLocation} preparedBy={reportMeta.preparedBy} onData={keep("employee-performance")} />
+          )}
+          {activeTab === "analytics" && activeReport === "exceptions" && (
+            <ExceptionsReport dateFrom={getStartOfDay(dateFrom)} dateTo={getEndOfDay(dateTo)} locationId={filterLocation} preparedBy={reportMeta.preparedBy} onData={keep("exceptions")} />
+          )}
+          {activeTab === "analytics" && activeReport === "overview" && (
+            <RetailOverviewReport dateFrom={getStartOfDay(dateFrom)} dateTo={getEndOfDay(dateTo)} locationId={filterLocation} preparedBy={reportMeta.preparedBy} onData={keep("overview")} onOpen={openReport} />
+          )}
+          {isSummary && (
           <SalesReport
             dateFrom={getStartOfDay(dateFrom)}
             dateTo={getEndOfDay(dateTo)}
@@ -418,8 +569,9 @@ export function ViewSalesAnalytics() {
             onData={setReportData}
             signature={signature}
             reloadKey={reportReload}
+            filters={summaryFilters}
             afterKeyFigures={
-              canOnlineSales && activeTab === "analytics" ? (
+              canOnlineSales && activeTab === "analytics" && !summaryFiltered ? (
                 <OnlineSalesSummary
                   from={onlineFrom}
                   to={onlineTo}
@@ -430,6 +582,7 @@ export function ViewSalesAnalytics() {
             }
             {...reportMeta}
           />
+          )}
         </TabsContent>
 
         {canOnlineSales && (
