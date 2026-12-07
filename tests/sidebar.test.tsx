@@ -127,7 +127,7 @@ describe("system switcher", () => {
 
   it("defaults to the production addresses", () => {
     expect(Object.fromEntries(systems.map((s) => [s.portalName ?? s.fullName, s.url]))).toEqual({
-      "Enterprise Portal": "https://br-auth-three.vercel.app",
+      "Enterprise Portal": "https://portal.buildwrite.me/",
       CRMS: "https://creoms.buildwrite.me",
       HRMS: "https://hrms.buildwrite.me",
       POS: undefined,

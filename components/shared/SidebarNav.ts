@@ -88,7 +88,7 @@ export const systems: SystemItem[] = [
     fullName: "Enterprise Portal",
     desc: "All systems hub & app launcher",
     icon: LayoutGrid,
-    url: process.env.NEXT_PUBLIC_PORTAL_URL || "https://br-auth-three.vercel.app",
+    url: process.env.NEXT_PUBLIC_PORTAL_URL || "https://portal.buildwrite.me/",
     active: false,
   },
   {
