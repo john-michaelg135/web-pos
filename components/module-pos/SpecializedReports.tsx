@@ -678,6 +678,16 @@ function StaffSection({ staff }: { staff: StaffActivity }) {
   );
 }
 
+/**
+ * The line under a product's name: SKU, packaging and size. Variation names are stored as
+ * "SKU|Packaging|Size", so the SKU is shown once, not again from the variation name.
+ */
+export function variantLine(sku: string | null | undefined, variationName: string | null | undefined, ...extra: (string | null | undefined)[]) {
+  const parts = (variationName ?? "").split("|").map((p) => p.trim()).filter(Boolean);
+  const code = sku?.trim();
+  return [code, ...parts.filter((p) => p !== code), ...extra].filter(Boolean).join(" · ");
+}
+
 const avgOrUnavailable = (t: SalesTotals) => (t.transactions > 0 ? peso(t.averageTransaction) : UNAVAILABLE);
 
 // ── Daily Sales ──
@@ -733,7 +743,7 @@ export function DailySalesReport({ date, locationId, preparedBy, onData, viewer 
                   <tr key={`${p.sku}|${p.productName}|${p.variationName}`} className={TR}>
                     <td className={TD}>
                       <span className="block font-medium text-foreground">{p.productName}</span>
-                      <span className="block text-xs text-muted-foreground">{[p.sku, p.variationName].filter(Boolean).join(" · ")}</span>
+                      <span className="block text-xs text-muted-foreground">{variantLine(p.sku, p.variationName)}</span>
                     </td>
                     <td className={cn(TD, NUM)}>{count(p.unitsSold)}</td>
                     <td className={cn(TD, NUM, "font-semibold text-foreground")}>{peso(p.netSales)}</td>
@@ -766,7 +776,7 @@ export function DailySalesReport({ date, locationId, preparedBy, onData, viewer 
 function ProductTable({ rows, empty }: { rows: ProductRow[]; empty: string }) {
   if (rows.length === 0) return <Empty>{empty}</Empty>;
   return (
-    <TableFrame minWidth={1100}>
+    <TableFrame minWidth={820}>
       <thead>
         <tr className="border-b border-border bg-muted/30">
           <th className={TH}>Product</th>
@@ -774,9 +784,6 @@ function ProductTable({ rows, empty }: { rows: ProductRow[]; empty: string }) {
           <th className={cn(TH, "!text-right")}>Sold</th>
           <th className={cn(TH, "!text-right")}>Returned</th>
           <th className={cn(TH, "!text-right")}>Net sales</th>
-          <th className={cn(TH, "!text-right")}>COGS</th>
-          <th className={cn(TH, "!text-right")}>Gross profit</th>
-          <th className={cn(TH, "!text-right")}>Gross margin</th>
           <th className={cn(TH, "!text-right")}>On hand</th>
         </tr>
       </thead>
@@ -786,7 +793,7 @@ function ProductTable({ rows, empty }: { rows: ProductRow[]; empty: string }) {
             <td className={TD}>
               <span className="block font-medium text-foreground">{r.productName}</span>
               <span className="block text-xs text-muted-foreground">
-                {[r.sku, r.variationName].filter(Boolean).join(" · ")}
+                {variantLine(r.sku, r.variationName)}
                 {r.stockedNoSales && <span className="ml-1.5 rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">No sales</span>}
               </span>
             </td>
@@ -794,9 +801,6 @@ function ProductTable({ rows, empty }: { rows: ProductRow[]; empty: string }) {
             <td className={cn(TD, NUM)}>{count(r.unitsSold)}</td>
             <td className={cn(TD, NUM)}>{count(r.unitsReturned)}</td>
             <td className={cn(TD, NUM, "font-semibold text-foreground")}>{peso(r.netSales)}</td>
-            <td className={cn(TD, NUM)}>{r.cogs == null ? <Unavailable title={r.marginNote ?? undefined} /> : peso(r.cogs)}</td>
-            <td className={cn(TD, NUM)}>{r.grossProfit == null ? <Unavailable title={r.marginNote ?? undefined} /> : peso(r.grossProfit)}</td>
-            <td className={cn(TD, NUM)}>{r.grossMarginPercent == null ? <Unavailable title={r.marginNote ?? undefined} /> : pct(r.grossMarginPercent)}</td>
             <td className={cn(TD, NUM, "text-muted-foreground")}>{r.onHand == null ? "—" : count(r.onHand)}</td>
           </tr>
         ))}
@@ -820,25 +824,14 @@ export function ProductPerformanceReport({ dateFrom, dateTo, locationId, prepare
         <FigureRow>
           <ReportFigure label="Net sales" value={peso(t.netSales)} />
           <ReportFigure label="Units sold" value={count(t.unitsSold)} />
-          <ReportFigure label="Gross margin" value={t.grossMarginPercent == null ? UNAVAILABLE : pct(t.grossMarginPercent)}>
-            <p className="text-xs text-muted-foreground m-0">Cost known for {pct(t.costCoveragePercent)} of net sales</p>
-          </ReportFigure>
+          <ReportFigure label="Units returned" value={count(t.unitsReturned)} />
           <ReportFigure label="Stocked, no sales" value={count(t.stockedNoSales)} />
         </FigureRow>
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 print:grid-cols-1">
-          <Section number={next()} title="Top sellers" subtitle="By units sold">
-            <ProductTable rows={d.topSellers} empty="Nothing sold in this period." />
-          </Section>
-          <Section number={next()} title="Slow movers" subtitle="Stocked products with the fewest units sold">
-            <ProductTable rows={d.slowMovers} empty="No stocked products in this scope." />
-          </Section>
-        </div>
-        <Section number={next()} title="Margin ranking" subtitle="Products whose gross margin is available">
-          {d.highMargin.length === 0 ? (
-            <Empty>No product has an available margin yet ({count(t.productsMissingCost)} sold products have no historical cost), so none are ranked.</Empty>
-          ) : (
-            <ProductTable rows={d.highMargin} empty="" />
-          )}
+        <Section number={next()} title="Top sellers" subtitle="By units sold">
+          <ProductTable rows={d.topSellers} empty="Nothing sold in this period." />
+        </Section>
+        <Section number={next()} title="Slow movers" subtitle="Stocked products with the fewest units sold">
+          <ProductTable rows={d.slowMovers} empty="No stocked products in this scope." />
         </Section>
         <Section number={next()} title="All products" subtitle="Best net sales first; stocked products with no sales included">
           <ProductTable rows={d.rows} empty="No products sold or stocked in this scope." />
@@ -947,7 +940,7 @@ export function InventoryReport({ dateFrom, dateTo, locationId, preparedBy, onDa
                     <td className={cn(TD, "text-muted-foreground")}>{r.branch}</td>
                     <td className={TD}>
                       <span className="block font-medium text-foreground">{r.productName}</span>
-                      <span className="block text-xs text-muted-foreground">{[r.sku, r.variationName, r.category].filter(Boolean).join(" · ")}</span>
+                      <span className="block text-xs text-muted-foreground">{variantLine(r.sku, r.variationName, r.category)}</span>
                     </td>
                     <td className={cn(TD, NUM, "font-semibold text-foreground")}>{count(r.onHand)}</td>
                     <td className={TD}>
@@ -1336,12 +1329,12 @@ export function specializedReportXlsx(report: SpecializedReportData, preparedBy:
     }
     case "product-performance": {
       const d = report.data;
-      section("Products", 11);
-      rows.push(header("SKU", "Product", "Variation", "Category", "Units sold", "Units returned", "Net sales", "COGS", "Gross profit", "Gross margin %", "On hand"));
+      section("Products", 8);
+      rows.push(header("SKU", "Product", "Variation", "Category", "Units sold", "Units returned", "Net sales", "On hand"));
       d.rows.forEach((r) =>
-        rows.push([r.sku, r.productName, r.variationName, r.category, r.unitsSold, r.unitsReturned, money(r.netSales), money(r.cogs), money(r.grossProfit), r.grossMarginPercent == null ? UNAVAILABLE : { v: r.grossMarginPercent, s: "percent" }, r.onHand ?? "—"]),
+        rows.push([r.sku, r.productName, variantLine(null, r.variationName), r.category, r.unitsSold, r.unitsReturned, money(r.netSales), r.onHand ?? "—"]),
       );
-      rows.push([{ v: "Total", s: "totalLabel" }, "", "", "", { v: d.totals.unitsSold, s: "totalCount" }, { v: d.totals.unitsReturned, s: "totalCount" }, { v: d.totals.netSales, s: "totalMoney" }, money(d.totals.cogs), money(d.totals.grossProfit)]);
+      rows.push([{ v: "Total", s: "totalLabel" }, "", "", "", { v: d.totals.unitsSold, s: "totalCount" }, { v: d.totals.unitsReturned, s: "totalCount" }, { v: d.totals.netSales, s: "totalMoney" }, ""]);
       break;
     }
     case "inventory": {

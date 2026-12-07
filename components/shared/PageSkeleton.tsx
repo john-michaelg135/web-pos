@@ -1295,7 +1295,7 @@ function TilesSkeleton({ labels }: { labels: string[] }) {
 }
 
 const EMPLOYEE_HEADERS = ["Rank", "Employee", "Branch", "Sales", "Returns", "Net sales", "Transactions", "Avg transaction", "Hours worked", "Upsells"];
-const PRODUCT_HEADERS = ["Product", "Category", "Sold", "Returned", "Net sales", "COGS", "Gross profit", "Gross margin", "On hand"];
+const PRODUCT_HEADERS = ["Product", "Category", "Sold", "Returned", "Net sales", "On hand"];
 const DRAWER_HEADERS = ["Shift", "Opening cash", "Cash tendered", "Change given", "Cash refunds", "Expected cash", "Counted cash", "Variance", "Non-cash receipts"];
 
 function EmployeesSkeleton({ rows }: { rows: number }) {
@@ -1365,20 +1365,15 @@ export function SpecializedReportSkeleton({ report, employees = false, drawer = 
       return (
         <div aria-hidden className="space-y-6">
           <LetterheadSkeleton title="Product Performance" period="For the period" details={details} />
-          <FiguresSkeleton labels={["Net sales", "Units sold", "Gross margin", "Stocked, no sales"]} notes={["Gross margin"]} />
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-            <ReportSectionSkeleton number={next()} title="Top sellers" subtitle="By units sold">
-              <ReportTableSkeleton headers={PRODUCT_HEADERS} rows={5} minWidth={1100} firstWidth={160} text={[1]} total={false} />
-            </ReportSectionSkeleton>
-            <ReportSectionSkeleton number={next()} title="Slow movers" subtitle="Stocked products with the fewest units sold">
-              <ReportTableSkeleton headers={PRODUCT_HEADERS} rows={5} minWidth={1100} firstWidth={160} text={[1]} total={false} />
-            </ReportSectionSkeleton>
-          </div>
-          <ReportSectionSkeleton number={next()} title="Margin ranking" subtitle="Products whose gross margin is available">
-            <ReportTableSkeleton headers={PRODUCT_HEADERS} rows={3} minWidth={1100} firstWidth={160} text={[1]} total={false} />
+          <FiguresSkeleton labels={["Net sales", "Units sold", "Units returned", "Stocked, no sales"]} />
+          <ReportSectionSkeleton number={next()} title="Top sellers" subtitle="By units sold">
+            <ReportTableSkeleton headers={PRODUCT_HEADERS} rows={5} minWidth={820} firstWidth={180} text={[1]} total={false} />
+          </ReportSectionSkeleton>
+          <ReportSectionSkeleton number={next()} title="Slow movers" subtitle="Stocked products with the fewest units sold">
+            <ReportTableSkeleton headers={PRODUCT_HEADERS} rows={5} minWidth={820} firstWidth={180} text={[1]} total={false} />
           </ReportSectionSkeleton>
           <ReportSectionSkeleton number={next()} title="All products" subtitle="Best net sales first; stocked products with no sales included">
-            <ReportTableSkeleton headers={PRODUCT_HEADERS} rows={8} minWidth={1100} firstWidth={160} text={[1]} total={false} />
+            <ReportTableSkeleton headers={PRODUCT_HEADERS} rows={8} minWidth={820} firstWidth={180} text={[1]} total={false} />
           </ReportSectionSkeleton>
           <AboutFiguresSkeleton />
         </div>

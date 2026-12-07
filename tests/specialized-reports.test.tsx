@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const get = vi.fn();
 vi.mock("@/components/module-pos/api", () => ({ apiClient: { instance: { get: (...a: unknown[]) => get(...a) } } }));
 
-const { DailySalesReport, InventoryReport, ProductPerformanceReport, RETAIL_OVERVIEW_ENABLED, reportEnabled, reportsForRole, varianceText } =
+const { DailySalesReport, InventoryReport, ProductPerformanceReport, RETAIL_OVERVIEW_ENABLED, reportEnabled, reportsForRole, variantLine, varianceText } =
   await import("@/components/module-pos/SpecializedReports");
 
 afterEach(() => {
@@ -95,9 +95,9 @@ describe("Daily Sales drawer", () => {
 });
 
 describe("Product Performance", () => {
-  it("shows an unavailable margin instead of a zero", async () => {
+  it("shows no cost, profit or margin columns, since the POS records no product cost", async () => {
     const row = {
-      variationId: 13, sku: "PV-1", productName: "Polvoron", variationName: "Pack", category: "Sweets",
+      variationId: 13, sku: "PV-1", productName: "Polvoron", variationName: "PV-1|Pack|10 pcs", category: "Sweets",
       unitsSold: 0, unitsReturned: 0, grossSales: 0, discounts: 0, returns: 0, netSales: 0,
       cogs: null, grossProfit: null, grossMarginPercent: null, marginNote: "Unavailable: no net sales", onHand: 10, stockedNoSales: true,
     };
@@ -110,7 +110,8 @@ describe("Product Performance", () => {
     });
     render(<ProductPerformanceReport dateFrom="a" dateTo="b" locationId={8} preparedBy="Mira" />);
     await waitFor(() => expect(screen.getAllByText("No sales").length).toBeGreaterThan(0));
-    expect(screen.getAllByText("Unavailable").length).toBeGreaterThan(0);
+    for (const gone of ["COGS", "Gross profit", "Gross margin", "Margin ranking", "Unavailable"]) expect(screen.queryByText(gone)).toBeNull();
+    expect(screen.getAllByText("PV-1 · Pack · 10 pcs").length).toBeGreaterThan(0);
   });
 });
 
@@ -147,5 +148,13 @@ describe("Retail Overview", () => {
     expect(RETAIL_OVERVIEW_ENABLED).toBe(false);
     expect(reportEnabled("overview")).toBe(false);
     expect(reportEnabled("inventory")).toBe(true);
+  });
+});
+
+describe("product line", () => {
+  it("writes the SKU once when the variation name repeats it", () => {
+    expect(variantLine("UBH-SMH-CON-200G", "UBH-SMH-CON-200G|Container|200 G")).toBe("UBH-SMH-CON-200G · Container · 200 G");
+    expect(variantLine("", "UHT-SM-199|Pouch|99g")).toBe("UHT-SM-199 · Pouch · 99g");
+    expect(variantLine("PV-1", "Pack", "Sweets")).toBe("PV-1 · Pack · Sweets");
   });
 });
