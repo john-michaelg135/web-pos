@@ -3,6 +3,7 @@
 import { OrderStatusBadge } from "./OrderStatusBadge";
 import { Button } from "@/components/ui/button";
 import { useMemo, useState, useEffect } from "react";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { createPortal } from "react-dom";
 import { CheckCircleIcon } from "@/icons/index";
 import { DeliveryConfirmationInput, SubmitOutcome, Order, STATUS_LABELS, OrderStatus, formatRefundDeadline, refundMethodOf, isVoidableToday, requestAttemptsLeft } from "@/components/module-pos/types";
@@ -23,8 +24,16 @@ import type { GcashEvidence, GcashRefusal } from "./gcashReference";
 const XENDIT_ENABLED = false;
 
 /** Sent with the remaining-payment confirmation (issue #28). */
-export type CompletePaymentEvidence = GcashEvidence & { attemptId: string };
-export type CompletePaymentOutcome = { ok: true } | { ok: false; refusal: GcashRefusal };
+export type CompletePaymentEvidence = GcashEvidence & {
+  attemptId: string;
+  /** Only look up what this attempt did (after a lost answer); record nothing (api-pos issue #66). */
+  checkOnly?: boolean;
+};
+export type CompletePaymentOutcome =
+  | { ok: true }
+  | { ok: false; refusal: GcashRefusal }
+  /** The answer was lost and the payment's fate isn't known yet: offer Check again, not another payment. */
+  | { ok: false; pending: string };
 
 interface ViewOrderModalProps {
   order: Order;
@@ -66,9 +75,14 @@ onRejectVoid,
   onRejectRefund,
 }: ViewOrderModalProps) {
   const { can } = useAuth();
-  const handleStatusChange = async (status: OrderStatus) => {
-    if (onStatusUpdate) {
-      await onStatusUpdate(status);
+  // Cancel Order: one request, and the confirmation stays open (disabled) until it settles (api-pos issue #66).
+  const statusChange = useSingleFlight();
+  const cancelOrder = async () => {
+    if (!statusChange.begin()) return;
+    try {
+      if (await onStatusUpdate?.("cancelled") !== false) setCancelToConfirm(false);
+    } finally {
+      statusChange.end();
     }
   };
 
@@ -77,10 +91,13 @@ onRejectVoid,
   const [shipmentReference, setShipmentReference] = useState("");
   const shipmentLink = shipmentReference.trim();
   const validShipmentLink = /^https?:\/\/[^\s]+$/i.test(shipmentLink) && URL.canParse(shipmentLink);
-  const [savingShipment, setSavingShipment] = useState(false);
+  const shipmentSave = useSingleFlight();
+  const savingShipment = shipmentSave.pending;
   const [cancelToConfirm, setCancelToConfirm] = useState(false);
   const [completePaymentToConfirm, setCompletePaymentToConfirm] = useState(false);
-  const [isCompletingPayment, setIsCompletingPayment] = useState(false);
+  const payment = useSingleFlight();
+  const isCompletingPayment = payment.pending;
+  const [paymentPending, setPaymentPending] = useState<string | null>(null);
   // One id per settlement attempt: its receipt is only good for it, and a retry after a lost
   // response returns the recorded result instead of settling twice.
   const [settleAttemptId, setSettleAttemptId] = useState<string | null>(null);
@@ -92,18 +109,38 @@ onRejectVoid,
   });
   const openCompletePayment = () => {
     setSettleAttemptId(crypto.randomUUID());
+    setPaymentPending(null);
     setCompletePaymentToConfirm(true);
+  };
+  const applyPaymentOutcome = (outcome: CompletePaymentOutcome) => {
+    if (outcome.ok) {
+      setPaymentPending(null);
+      setCompletePaymentToConfirm(false);
+    } else if ("pending" in outcome) {
+      setPaymentPending(outcome.pending);
+    } else {
+      setPaymentPending(null);
+      balanceCheck.applyRefusal(outcome.refusal);
+    }
   };
   const confirmRemainingPayment = async () => {
     const evidence = balanceCheck.evidence();
-    if (!onCompletePayment || !evidence || !settleAttemptId || isCompletingPayment) return;
-    setIsCompletingPayment(true);
+    if (!onCompletePayment || !evidence || !settleAttemptId || isCompletingPayment || paymentPending) return;
+    if (!payment.begin()) return;
     try {
-      const outcome = await onCompletePayment({ ...evidence, attemptId: settleAttemptId });
-      if (outcome.ok) setCompletePaymentToConfirm(false);
-      else balanceCheck.applyRefusal(outcome.refusal);
+      applyPaymentOutcome(await onCompletePayment({ ...evidence, attemptId: settleAttemptId }));
     } finally {
-      setIsCompletingPayment(false);
+      payment.end();
+    }
+  };
+  // After a lost answer: ask what this same attempt did before another payment is offered.
+  const checkRemainingPayment = async () => {
+    if (!onCompletePayment || !settleAttemptId || isCompletingPayment) return;
+    if (!payment.begin()) return;
+    try {
+      applyPaymentOutcome(await onCompletePayment({ gcashReference: "", gcashReceiptReference: "", attemptId: settleAttemptId, checkOnly: true }));
+    } finally {
+      payment.end();
     }
   };
   const [showConfirmDelivery, setShowConfirmDelivery] = useState(false);
@@ -1095,17 +1132,18 @@ onRejectVoid,
                 className="disabled:opacity-50"
                 disabled={savingShipment || !onStatusUpdate || !validShipmentLink}
                 onClick={async () => {
-                  setSavingShipment(true);
+                  if (!shipmentSave.begin()) return;
                   try {
                     if (await onStatusUpdate?.("shipped", shipmentLink) !== false)
                       setShowShipment(false);
                   } finally {
-                    setSavingShipment(false);
+                    shipmentSave.end();
                   }
                 }}
-                style={{ padding: "8px 16px", borderRadius: 8, border: "none", background: primary, color: "white", fontSize: 14, fontWeight: 600, cursor: "pointer" }}
+                aria-busy={savingShipment}
+                style={{ padding: "8px 16px", borderRadius: 8, border: "none", background: primary, color: "white", fontSize: 14, fontWeight: 600, cursor: savingShipment ? "wait" : "pointer" }}
               >
-                Confirm
+                {savingShipment ? "Saving…" : "Confirm"}
               </button>
             </div>
           </div>
@@ -1156,6 +1194,11 @@ onRejectVoid,
                 Check the company GCash wallet for Order {order.orderNumber ?? `#${order.id}`}: confirm only after this amount has arrived.
                 The order will be marked fully paid and moved to Paid (ready for shipment).
               </p>
+              {paymentPending && (
+                <div role="status" style={{ margin: "16px 0 0", padding: "10px 12px", borderRadius: 8, background: "rgba(245, 158, 11, 0.12)", color: text, fontSize: 13 }}>
+                  <strong>Confirmation pending.</strong> {paymentPending}
+                </div>
+              )}
             </div>
             <div
               style={{
@@ -1174,17 +1217,30 @@ onRejectVoid,
               >
                 Cancel
               </button>
-              <button
-                disabled={!balanceCheck.ready || isCompletingPayment}
-                onClick={confirmRemainingPayment}
-                style={{
-                  padding: "8px 16px", borderRadius: 8, border: "none", background: primary, color: "white", fontSize: 14, fontWeight: 600,
-                  cursor: isCompletingPayment ? "wait" : !balanceCheck.ready ? "not-allowed" : "pointer",
-                  opacity: isCompletingPayment || !balanceCheck.ready ? 0.6 : 1,
-                }}
-              >
-                {isCompletingPayment ? "Confirming..." : "Confirm payment"}
-              </button>
+              {paymentPending ? (
+                <button
+                  disabled={isCompletingPayment}
+                  onClick={checkRemainingPayment}
+                  style={{
+                    padding: "8px 16px", borderRadius: 8, border: "none", background: primary, color: "white", fontSize: 14, fontWeight: 600,
+                    cursor: isCompletingPayment ? "wait" : "pointer", opacity: isCompletingPayment ? 0.6 : 1,
+                  }}
+                >
+                  {isCompletingPayment ? "Checking..." : "Check again"}
+                </button>
+              ) : (
+                <button
+                  disabled={!balanceCheck.ready || isCompletingPayment}
+                  onClick={confirmRemainingPayment}
+                  style={{
+                    padding: "8px 16px", borderRadius: 8, border: "none", background: primary, color: "white", fontSize: 14, fontWeight: 600,
+                    cursor: isCompletingPayment ? "wait" : !balanceCheck.ready ? "not-allowed" : "pointer",
+                    opacity: isCompletingPayment || !balanceCheck.ready ? 0.6 : 1,
+                  }}
+                >
+                  {isCompletingPayment ? "Confirming..." : "Confirm payment"}
+                </button>
+              )}
             </div>
           </div>
         </>
@@ -1194,7 +1250,7 @@ onRejectVoid,
       {cancelToConfirm && (
         <>
           <div
-            onClick={() => setCancelToConfirm(false)}
+            onClick={() => { if (!statusChange.pending) setCancelToConfirm(false); }}
             style={{ position: "fixed", inset: 0, zIndex: 100001, backgroundColor: "rgba(0, 0, 0, 0.6)", backdropFilter: "blur(4px)" }}
           />
           <div
@@ -1239,19 +1295,22 @@ onRejectVoid,
               }}
             >
               <button
+                disabled={statusChange.pending}
                 onClick={() => setCancelToConfirm(false)}
                 style={{ padding: "8px 16px", borderRadius: 8, border: `1px solid ${border}`, background: cardBg, color: text, fontSize: 14, fontWeight: 600, cursor: "pointer" }}
               >
                 Keep Order
               </button>
               <button
-                onClick={() => {
-                  handleStatusChange("cancelled");
-                  setCancelToConfirm(false);
+                disabled={statusChange.pending}
+                aria-busy={statusChange.pending}
+                onClick={cancelOrder}
+                style={{
+                  padding: "8px 16px", borderRadius: 8, border: "none", background: "#dc2626", color: "white", fontSize: 14, fontWeight: 600,
+                  cursor: statusChange.pending ? "wait" : "pointer", opacity: statusChange.pending ? 0.6 : 1,
                 }}
-                style={{ padding: "8px 16px", borderRadius: 8, border: "none", background: "#dc2626", color: "white", fontSize: 14, fontWeight: 600, cursor: "pointer" }}
               >
-                Yes, Cancel
+                {statusChange.pending ? "Cancelling…" : "Yes, Cancel"}
               </button>
             </div>
           </div>

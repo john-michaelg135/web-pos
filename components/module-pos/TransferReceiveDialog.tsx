@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { toast } from "@/lib/toast";
 import { apiClient } from "@/components/module-pos/api";
 import { Button } from "@/components/ui/button";
@@ -93,7 +94,8 @@ export function TransferReceiveDialog({
   const [counts, setCounts] = useState<Record<number, LineCount>>({});
   const [notes, setNotes] = useState("");
   const [confirming, setConfirming] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const submission = useSingleFlight();
+  const submitting = submission.pending;
   // Who physically took the delivery; one person for the whole delivery.
   const [receiverId, setReceiverId] = useState("");
   const [roster, setRoster] = useState<Roster | null>(null);
@@ -159,7 +161,7 @@ export function TransferReceiveDialog({
 
   const submit = async () => {
     if (!transfer || !receiver) return;
-    setSubmitting(true);
+    if (!submission.begin()) return;
     try {
       const { data } = await apiClient.instance.post(`/api-pos/transfers/${encodeURIComponent(transfer.transferId)}/receive`, {
         notes: notes.trim() || null,
@@ -187,7 +189,7 @@ export function TransferReceiveDialog({
       toast.error(message ?? "Couldn't receive this delivery. Your counts are kept; try again.");
       setConfirming(false);
     } finally {
-      setSubmitting(false);
+      submission.end();
     }
   };
 

@@ -126,6 +126,27 @@ describe("useSalesReportSubmission", () => {
     expect(hook.result.current.phase).toMatchObject({ kind: "failed" });
   });
 
+  it("waits out the signer's cooldown, then sends the same confirmation", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+    try {
+      post.mockRejectedValueOnce(httpError(429, { code: "cooldown", message: "You sent a report moments ago. Wait 20 seconds before sending another.", retryAfterSeconds: 20 }))
+        .mockResolvedValueOnce({ data: record("Sent") });
+      const { hook } = setup();
+
+      await act(() => hook.result.current.submit(SIGNED));
+      expect(hook.result.current.phase).toMatchObject({ kind: "cooldown", message: expect.stringContaining("Wait 20 seconds") });
+
+      await act(async () => { vi.advanceTimersByTime(20_000); });
+      expect(hook.result.current.phase).toEqual({ kind: "idle" });
+
+      await act(() => hook.result.current.submit(null));
+      expect(hook.result.current.phase).toMatchObject({ kind: "sent" });
+      expect(post.mock.calls[1][1].confirmationKey).toBe(post.mock.calls[0][1].confirmationKey);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("only resends an uncertain delivery when asked to", async () => {
     post.mockResolvedValueOnce({ data: record("Uncertain", { error: "Gmail did not answer in time." }) })
       .mockResolvedValueOnce({ data: record("Sent", { attempts: 2 }) });

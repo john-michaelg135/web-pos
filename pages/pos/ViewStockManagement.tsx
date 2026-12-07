@@ -2,6 +2,7 @@
 
 import { setUrlTab } from "@/lib/useUrlTab";
 import { useState, useEffect } from "react";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useRouter, useSearchParams } from "next/navigation";
 import { LayoutGrid, List } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -101,7 +102,8 @@ export function ViewStockManagement() {
   const [adjustmentReason, setAdjustmentReason] = useState("");
   const [stockRequests, setStockRequests] = useState<StockRequestRecord[]>([]);
   const [isRequestsLoading, setIsRequestsLoading] = useState(false);
-  const [isSubmittingRequest, setIsSubmittingRequest] = useState(false);
+  const stockRequest = useSingleFlight();
+  const isSubmittingRequest = stockRequest.pending;
   // One key per request form: a double submit returns the same request instead of making a second.
   const [clientRequestId, setClientRequestId] = useState(() => newClientRequestId());
   // Requests tab, detail panel, cancel confirmation, and the open-request chips on Stock Levels.
@@ -439,7 +441,7 @@ export function ViewStockManagement() {
     if (notes.length > 500) { toast.error("Notes must not exceed 500 characters."); return false; }
     if (/[<>]/.test(notes)) { toast.error("Notes cannot contain < or >."); return false; }
 
-    setIsSubmittingRequest(true);
+    if (!stockRequest.begin()) return false;
     try {
       const { data } = await apiClient.instance.post<StockRequestRecord>("/api-pos/stock-requests", {
         variationId: draft.variationId,
@@ -466,7 +468,7 @@ export function ViewStockManagement() {
       refreshRequestViews();
       return false;
     } finally {
-      setIsSubmittingRequest(false);
+      stockRequest.end();
     }
   };
 

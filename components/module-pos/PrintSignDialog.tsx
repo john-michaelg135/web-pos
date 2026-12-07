@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
-import { AlertTriangle, CheckCircle2, Eraser, ImageUp, Loader2, Printer, RotateCcw, Send } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Eraser, ImageUp, Loader2, Printer, RotateCcw, Send } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -57,7 +57,8 @@ export function PrintSignDialog({
   const phase = submission?.phase.kind ?? "idle";
   const busy = phase === "submitting" || phase === "checking";
   // Once a send has started, this confirmation's signature is fixed; cancel and reopen to sign again.
-  const locked = !!submission && phase !== "idle" && phase !== "error";
+  const locked = !!submission && phase !== "idle" && phase !== "error" && phase !== "cooldown";
+  const coolingDown = phase === "cooldown";
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
   const [hasInk, setHasInk] = useState(false);
@@ -325,7 +326,7 @@ export function PrintSignDialog({
                 </Button>
               </>
             ) : (
-              <Button type="button" className="gap-2" onClick={confirm} disabled={!canSubmit || busy}>
+              <Button type="button" className="gap-2" onClick={confirm} disabled={!canSubmit || busy || coolingDown}>
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                 {phase === "checking" ? "Checking…" : busy ? "Submitting…" : "Submit report"}
               </Button>
@@ -390,6 +391,15 @@ function SubmissionStatus({ phase }: { phase: SubmissionPhase }) {
           <span>
             <strong>Delivery not confirmed.</strong> {phase.message} The owner may already have it: check the status
             {phase.record ? ` (reference ${phase.record.reference})` : ""} first. Sending again won&apos;t give the owner a second copy of an email that already went out.
+          </span>
+        </div>
+      );
+    case "cooldown":
+      return (
+        <div role="status" className={`${box} bg-amber-500/10 text-foreground`}>
+          <Clock className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
+          <span>
+            <strong>Not sent yet.</strong> {phase.message} Submit is available again when the wait is over.
           </span>
         </div>
       );

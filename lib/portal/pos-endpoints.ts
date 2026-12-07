@@ -9,6 +9,8 @@ const ORDER_ACTION =
 const COURIER_CAPABILITY = "order-management/courier-tracking/capability";
 const COURIER_ACTION = /^order-management\/orders\/\d+\/courier-booking\/(preview|refresh)$/;
 const COURIER_CURRENT = /^order-management\/orders\/\d+\/courier-booking$/;
+// api-pos issue #66: what became of one Complete Payment attempt whose answer was lost.
+const PAYMENT_ATTEMPT = /^order-management\/orders\/\d+\/complete-payment\/[A-Za-z0-9-]{1,100}$/;
 // A stock loss's signature image (Stock Losses → View). api-pos checks manager role and branch.
 const STOCK_LOSS_SIGNATURE = /^inventory\/adjustments\/losses\/\d{1,10}\/signature$/;
 // Proof photo uploads: request a signed upload address, then confirm it. Photo bytes never pass here.
@@ -29,7 +31,8 @@ export function isAllowedPosEndpoint(method: PosProxyMethod, endpoint: string): 
         || endpoint === "user-pin/status"
         || endpoint === COURIER_CAPABILITY
         // The saved courier status (no Lalamove call), polled while an order is open.
-        || COURIER_CURRENT.test(endpoint);
+        || COURIER_CURRENT.test(endpoint)
+        || PAYMENT_ATTEMPT.test(endpoint);
     case "PUT":
       return ORDER_ACTION.test(endpoint);
     case "POST":

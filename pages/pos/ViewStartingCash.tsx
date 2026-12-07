@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
@@ -92,7 +93,8 @@ export function ViewStartingCash({
   // "Add starting cash" modal state for managers
   const [showAddModal, setShowAddModal] = useState(false);
   const [modalAmount, setModalAmount] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submission = useSingleFlight();
+  const isSubmitting = submission.pending;
   const [branchLocations, setBranchLocations] = useState<{ locationId: number; locationName: string }[]>([]);
   const [selectedBranchId, setSelectedBranchId] = useState<number | null>(null);
 
@@ -188,7 +190,7 @@ export function ViewStartingCash({
       toast.error("Please select a branch.");
       return;
     }
-    setIsSubmitting(true);
+    if (!submission.begin()) return;
     try {
       const managerName = authUser?.username || "Manager";
       await apiClient.instance.post(
@@ -209,7 +211,7 @@ export function ViewStartingCash({
       const msg = typeof data === "string" && data ? data : data?.message || "Failed to record starting cash.";
       toast.error(msg);
     } finally {
-      setIsSubmitting(false);
+      submission.end();
     }
   };
 

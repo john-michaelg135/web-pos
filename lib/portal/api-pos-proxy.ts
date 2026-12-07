@@ -25,6 +25,9 @@ export async function proxyApiPos(
   if (method === "POST" || method === "PUT") {
     headers.set("content-type", request.headers.get("content-type") ?? "application/json");
     body = await request.text();
+    // api-pos issue #66: the terminal's operation key, so a retry gets the recorded decision.
+    const operationKey = request.headers.get("idempotency-key");
+    if (operationKey && /^[A-Za-z0-9-]{1,100}$/.test(operationKey)) headers.set("idempotency-key", operationKey);
   }
 
   try {
@@ -40,6 +43,11 @@ export async function proxyApiPos(
     });
     const contentType = response.headers.get("content-type");
     if (contentType) responseHeaders.set("content-type", contentType);
+    // How long a throttled request should wait, and whether an answer is a recorded replay.
+    for (const name of ["retry-after", "idempotent-replayed"]) {
+      const value = response.headers.get(name);
+      if (value) responseHeaders.set(name, value);
+    }
 
     return new NextResponse(response.body, {
       status: response.status,

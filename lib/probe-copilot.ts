@@ -15,6 +15,28 @@ export const STARTERS: readonly string[] = [RESTOCK_PICK, "Best seller right now
 export const UNAVAILABLE = "Copilot couldn't answer just now. Try again.";
 export const OFFLINE = "Couldn't reach POS. Check your connection and try again.";
 export const CUT_OFF = "The answer was cut off. Try again.";
+export const BUSY = "Copilot is busy answering other questions. Try again in a few seconds; this didn't use one of today's questions.";
+
+/** Why an ask was refused before any answer, as the drawer shows it (api-pos issue #66). */
+export interface AskRefusal {
+  reason: string;
+  /** Offer Retry (after `waitSeconds`, when set). */
+  retry: boolean;
+  /** Seconds to wait before Retry: Copilot was at capacity. */
+  waitSeconds?: number;
+  /** Today's questions are used up (not the same as busy: nothing was used by a busy answer). */
+  dailyCap: boolean;
+}
+
+export function askRefusal(status: number, body: { reason?: unknown; message?: unknown; limit?: unknown; retryAfterSeconds?: unknown } | null): AskRefusal {
+  const text = typeof body?.reason === "string" ? body.reason : typeof body?.message === "string" ? body.message : null;
+  if (body?.limit === "busy") {
+    const wait = typeof body.retryAfterSeconds === "number" && body.retryAfterSeconds > 0 ? Math.ceil(body.retryAfterSeconds) : 15;
+    return { reason: text ?? BUSY, retry: true, waitSeconds: wait, dailyCap: false };
+  }
+  const dailyCap = status === 429;
+  return { reason: text ?? UNAVAILABLE, retry: !dailyCap && status !== 403, dailyCap };
+}
 
 export interface RestockItem {
   locationId: number;

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { createPortal } from "react-dom";
 import { Loader2, PackagePlus } from "lucide-react";
 import { apiClient } from "@/components/module-pos/api";
@@ -74,7 +75,8 @@ export function RequestStockLauncher({
   const [quantity, setQuantity] = useState("");
   const [notes, setNotes] = useState("");
   const [clientRequestId, setClientRequestId] = useState(() => newClientRequestId());
-  const [submitting, setSubmitting] = useState(false);
+  const submission = useSingleFlight();
+  const submitting = submission.pending;
   const [variants, setVariants] = useState<Variants | null>(null);
   const [attempt, setAttempt] = useState(0);
 
@@ -127,12 +129,12 @@ export function RequestStockLauncher({
 
   const submit = async () => {
     if (!canSubmit || !variant) return;
-    setSubmitting(true);
+    if (!submission.begin()) return;
     try {
       const sent = await onSubmit({ variationId: variant.variationId, locationId: Number(locationId), quantity, notes, clientRequestId });
       if (sent) setOpen(false);
     } finally {
-      setSubmitting(false);
+      submission.end();
     }
   };
 

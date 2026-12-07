@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { createPortal } from "react-dom";
 import { variationLabel } from "@/components/module-pos/utils";
 import { Order, REFUND_METHOD_HINT, SubmitOutcome, refundMethodOf, refundableQuantity } from "@/components/module-pos/types";
@@ -63,7 +64,8 @@ export default function RefundFormDialog({
 
   const [selectedOption, setSelectedOption] = useState<string>("");
   const [mounted, setMounted] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submission = useSingleFlight();
+  const isSubmitting = submission.pending;
   const proof = useProofPhoto(order?.id, "refund", isOpen);
 
   useEffect(() => {
@@ -108,12 +110,12 @@ export default function RefundFormDialog({
           .map((item, idx) => ({ variationId: item.variationId as number, quantity: chosen[idx] }))
           .filter((item) => item.quantity > 0)
       : undefined;
-    setIsSubmitting(true);
+    if (!submission.begin()) return;
     try {
       const outcome = await onSubmit(requiresPhoto ? proof.payload() : {}, items);
       if (!outcome.ok && isProofReferenceRefusal(outcome.message)) proof.invalidate(outcome.message!);
     } finally {
-      setIsSubmitting(false);
+      submission.end();
     }
   };
 
@@ -353,6 +355,7 @@ export default function RefundFormDialog({
         <div className="flex justify-start sm:justify-end gap-3 px-5 py-4 border-t border-gray-200 dark:border-gray-700 sticky bottom-0 bg-white dark:bg-gray-900 sm:rounded-b-2xl">
           <button
             onClick={onClose}
+            disabled={isSubmitting}
             className="flex-1 sm:flex-none px-6 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-sm font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
           >
             Cancel

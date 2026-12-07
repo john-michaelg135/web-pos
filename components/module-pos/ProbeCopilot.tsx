@@ -8,14 +8,14 @@ import remarkGfm from "remark-gfm";
 import { RefreshCw, RotateCcw, SendHorizontal, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
-  COPILOT_ENDPOINT, COPILOT_HEADER, CUT_OFF, DAILY_CAP, OFFLINE, RESTOCK_PICK, STARTERS, UNAVAILABLE, askBody, copilotDescription, createEventReader, pageLabel,
+  COPILOT_ENDPOINT, COPILOT_HEADER, CUT_OFF, DAILY_CAP, OFFLINE, RESTOCK_PICK, STARTERS, UNAVAILABLE, askBody, askRefusal, copilotDescription, createEventReader, pageLabel,
   restockFootnote, restockHref, restockLine, safeHref, tidyAnswer, type RestockList, type Turn,
 } from "@/lib/probe-copilot";
 import { cn } from "@/lib/utils";
 
 const DRAFT_KEY = "pos:probe-copilot-draft";
 
-type Status = { kind: "idle" } | { kind: "thinking" } | { kind: "streaming" } | { kind: "failed"; reason: string; retry: boolean };
+type Status = { kind: "idle" } | { kind: "thinking" } | { kind: "streaming" } | { kind: "failed"; reason: string; retry: boolean; waitSeconds?: number };
 
 function readDraft(): string {
   try { return sessionStorage.getItem(DRAFT_KEY) ?? ""; } catch { return ""; }
@@ -172,10 +172,19 @@ export function ProbeCopilot({ locationId, scopeName, permittedPages }: { locati
   const [draft, setDraft] = useState(() => (typeof window === "undefined" ? "" : readDraft()));
   const [left, setLeft] = useState<number | null>(null);
   const abort = useRef<AbortController | null>(null);
+  // A question is on its way: a second tap is ignored, so it can't abort the first after that used a question (api-pos issue #66).
+  const asking = useRef(false);
   const bottom = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => { bottom.current?.scrollIntoView?.({ block: "end" }); }, [turns, status]);
   useEffect(() => () => abort.current?.abort(), []);
+  // Busy: count the wait down, then Retry is offered.
+  const waiting = status.kind === "failed" ? status.waitSeconds : undefined;
+  useEffect(() => {
+    if (!waiting) return;
+    const tick = setTimeout(() => setStatus((s) => (s.kind === "failed" && s.waitSeconds ? { ...s, waitSeconds: s.waitSeconds - 1 || undefined } : s)), 1000);
+    return () => clearTimeout(tick);
+  }, [waiting]);
 
   // A new branch on the page starts a new chat: answers about one branch don't carry to another.
   const [chatFor, setChatFor] = useState(locationId);
@@ -207,6 +216,7 @@ export function ProbeCopilot({ locationId, scopeName, permittedPages }: { locati
     abort.current?.abort();
     const controller = new AbortController();
     abort.current = controller;
+    asking.current = true;
     setTurns(conversation);
     setStatus({ kind: "thinking" });
     const answer: Turn = { role: "assistant", text: "", restockPick: restock };
@@ -218,9 +228,11 @@ export function ProbeCopilot({ locationId, scopeName, permittedPages }: { locati
         body: JSON.stringify(askBody(conversation, locationId, restock)),
       });
       if (!res.ok || !res.body) {
-        const body = (await res.json().catch(() => null)) as { reason?: string; message?: string } | null;
-        if (res.status === 429) setLeft(0);
-        setStatus({ kind: "failed", reason: body?.reason ?? body?.message ?? UNAVAILABLE, retry: res.status !== 429 && res.status !== 403 });
+        const body = (await res.json().catch(() => null)) as Parameters<typeof askRefusal>[1];
+        // Busy (at capacity) used no question; only the daily cap empties the counter.
+        const refusal = askRefusal(res.status, body);
+        if (refusal.dailyCap) setLeft(0);
+        setStatus({ kind: "failed", reason: refusal.reason, retry: refusal.retry, waitSeconds: refusal.waitSeconds });
         return;
       }
       const reader = res.body.getReader();
@@ -257,24 +269,28 @@ export function ProbeCopilot({ locationId, scopeName, permittedPages }: { locati
     } catch {
       if (controller.signal.aborted) return;
       setStatus({ kind: "failed", reason: OFFLINE, retry: true });
+    } finally {
+      if (abort.current === controller) asking.current = false;
     }
   }
 
   function ask(text: string) {
     const question = text.trim();
-    if (!question || busy || capped) return;
+    if (!question || busy || capped || asking.current) return;
     setDraft("");
     saveDraft("");
     void send([...turns.filter((t) => t.text || t.restock), { role: "user", text: question }], question === RESTOCK_PICK);
   }
 
   function retry() {
+    if (asking.current) return;
     const lastUser = turns.findLastIndex((t) => t.role === "user");
     if (lastUser >= 0) void send(turns.slice(0, lastUser + 1), turns[lastUser].text === RESTOCK_PICK);
   }
 
   function newChat() {
     abort.current?.abort();
+    asking.current = false;
     setTurns([]);
     setStatus({ kind: "idle" });
   }
@@ -318,7 +334,7 @@ export function ProbeCopilot({ locationId, scopeName, permittedPages }: { locati
                   <p className="m-0 text-xs text-[#71717a]">Ask about sales, stock, refunds or what to restock. Try one of these:</p>
                   <div className="flex flex-wrap gap-2">
                     {STARTERS.map((s) => (
-                      <button key={s} type="button" disabled={capped} onClick={() => ask(s)}
+                      <button key={s} type="button" disabled={capped || busy} onClick={() => ask(s)}
                         className={cn("rounded-full px-3 py-1 text-xs font-medium disabled:opacity-50",
                           s === RESTOCK_PICK
                             ? "inline-flex items-center gap-1 border border-[#5b2a86] bg-[#5b2a86] text-white hover:bg-[#4a2270]"
@@ -348,7 +364,7 @@ export function ProbeCopilot({ locationId, scopeName, permittedPages }: { locati
                 </Fragment>
               ))}
               {lastTurn?.role === "assistant" && lastTurn.restockPick && status.kind === "idle" && !capped && (
-                <button type="button" onClick={() => ask(RESTOCK_PICK)}
+                <button type="button" disabled={busy} onClick={() => ask(RESTOCK_PICK)}
                   className="inline-flex w-fit items-center gap-1 rounded-full border border-[#e6dcf0] bg-[#faf8fc] px-3 py-1 text-xs font-medium text-[#5b2a86] hover:bg-[#f5f0fa]">
                   <RefreshCw className="h-3 w-3" aria-hidden />Refresh restock list
                 </button>
@@ -362,7 +378,9 @@ export function ProbeCopilot({ locationId, scopeName, permittedPages }: { locati
                 <div role="alert" className="flex flex-col items-start gap-2 rounded-xl border border-[#fde2e2] bg-[#fff7f7] px-3 py-2 text-xs text-[#b91c1c]">
                   <span>{status.reason}</span>
                   {status.retry && (
-                    <Button type="button" variant="outline" size="sm" onClick={retry} className="gap-1"><RotateCcw className="size-3" aria-hidden /> Retry</Button>
+                    <Button type="button" variant="outline" size="sm" onClick={retry} disabled={!!status.waitSeconds} className="gap-1">
+                      <RotateCcw className="size-3" aria-hidden /> {status.waitSeconds ? `Retry in ${status.waitSeconds}s` : "Retry"}
+                    </Button>
                   )}
                 </div>
               )}

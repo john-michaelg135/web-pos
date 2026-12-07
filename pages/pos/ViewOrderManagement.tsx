@@ -27,6 +27,7 @@ import { Badge } from "@/components/ui/badge";
 import { orderTablePageSize } from "@/lib/orderTablePageSize";
 import { cn } from "@/lib/utils";
 import type { CompletePaymentEvidence, CompletePaymentOutcome } from "@/components/module-pos/ViewOrderModal";
+import { paymentAttemptOutcome, posRequestError, type PaymentAttemptStatus, type PosRequestError } from "@/components/module-pos/posRequestError";
 import { CourierTrackingContext, MANUAL_CAPABILITY, fetchCourierCapability, readCourierTracking, type CourierCapability } from "@/components/module-pos/courierTracking";
 import type { CourierTracking } from "@/components/module-pos/types";
 
@@ -292,37 +293,65 @@ export default function ViewOrderManagement() {
     }
   }, [assignedLocation?.locationId, canSwitchLocation, headers]);
 
-  const requestManagerEndpoint = async (path: string, body?: unknown) => {
-    const response = await fetch(`/api/pos/${path}`, {
-      method: body === undefined ? "GET" : "PUT",
-      headers: body === undefined ? undefined : { "content-type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      cache: "no-store",
-      credentials: "same-origin",
-      signal: AbortSignal.timeout(25_000),
-    });
-    const responseBody = await response.text();
-    let data: { message?: string; field?: string } | null = null;
+  const requestManagerEndpoint = async (path: string, body?: unknown, operationKey?: string) => {
+    let response: Response;
     try {
-      data = JSON.parse(responseBody) as { message?: string; field?: string };
+      response = await fetch(`/api/pos/${path}`, {
+        method: body === undefined ? "GET" : "PUT",
+        headers: body === undefined ? undefined : {
+          "content-type": "application/json",
+          ...(operationKey ? { "idempotency-key": operationKey } : {}),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        cache: "no-store",
+        credentials: "same-origin",
+        signal: AbortSignal.timeout(25_000),
+      });
+    } catch {
+      // No answer at all: the server may or may not have recorded it.
+      throw posRequestError("The POS API didn't answer. Check the order before trying again.", 0, null, null);
+    }
+    const responseBody = await response.text();
+    let data: Record<string, unknown> | null = null;
+    try {
+      data = JSON.parse(responseBody) as Record<string, unknown>;
     } catch {
       data = null;
     }
     if (!response.ok) {
-      const error = new Error(
-        typeof data?.message === "string"
-          ? data.message
-          : responseBody.trim() || `Request failed (${response.status}).`,
-      ) as Error & { field?: string };
-      // GCash refusals name the input to fix ("reference", "receipt" or "payment").
-      if (typeof data?.field === "string") error.field = data.field;
-      throw error;
+      const message = typeof data?.message === "string"
+        ? data.message
+        : responseBody.trim() || `Request failed (${response.status}).`;
+      throw posRequestError(message, response.status, data, response.headers.get("retry-after"));
     }
     if (!responseBody) return null;
     try {
       return JSON.parse(responseBody) as unknown;
     } catch {
       throw new Error("The POS API returned an invalid response.");
+    }
+  };
+
+  // api-pos issue #66: one operation key per decision on an order, kept while its outcome is unknown
+  // (no answer, a gateway timeout, a cooldown) so a retry gets the recorded decision instead of a second
+  // one. Any definite answer ends it; the next attempt is a new operation.
+  const operationKeys = useRef(new Map<string, string>());
+  const decide = async (path: string, body: unknown) => {
+    let key = operationKeys.current.get(path);
+    if (!key) {
+      key = crypto.randomUUID();
+      operationKeys.current.set(path, key);
+    }
+    try {
+      const result = await requestManagerEndpoint(path, body, key);
+      operationKeys.current.delete(path);
+      return result;
+    } catch (err) {
+      const failure = err as PosRequestError;
+      if (!failure.outcomeUnknown) operationKeys.current.delete(path);
+      // Another terminal decided first: show what was decided.
+      if (failure.conflict) void fetchOrders();
+      throw err;
     }
   };
 
@@ -446,7 +475,7 @@ export default function ViewOrderManagement() {
     if (!orderToApproveVoid) return;
     try {
       const managerId = Number(authUser?.id) || 1;
-      await requestManagerEndpoint(`order-management/orders/${orderToApproveVoid.id}/approve-void`, { approvedBy: managerId, pinCode: pin });
+      await decide(`order-management/orders/${orderToApproveVoid.id}/approve-void`, { approvedBy: managerId, pinCode: pin });
       toast.success({
         title: "Void approved",
         meta: `${orderLabel(orderToApproveVoid)} · −${peso(orderToApproveVoid.total)}`,
@@ -470,7 +499,7 @@ export default function ViewOrderManagement() {
     if (!orderToRejectVoid) return;
     try {
       const managerId = Number(authUser?.id) || 1;
-      await requestManagerEndpoint(`order-management/orders/${orderToRejectVoid.id}/reject-void`, { rejectedBy: managerId, rejectionRemarks: reason, pinCode: pin });
+      await decide(`order-management/orders/${orderToRejectVoid.id}/reject-void`, { rejectedBy: managerId, rejectionRemarks: reason, pinCode: pin });
       toast.success({
         title: "Void request rejected",
         meta: `${orderLabel(orderToRejectVoid)} · sale stands`,
@@ -487,7 +516,7 @@ export default function ViewOrderManagement() {
   const handleRequestVoidSubmit = async () => {
     if (!selectedOrder || !voidReason.trim()) return;
     try {
-      await requestManagerEndpoint(`order-management/orders/${selectedOrder.id}/request-void`, { reason: voidReason });
+      await decide(`order-management/orders/${selectedOrder.id}/request-void`, { reason: voidReason });
       toast.success({
         title: "Void requested",
         meta: `${orderLabel(selectedOrder)} · ${peso(selectedOrder.total)}`,
@@ -507,7 +536,7 @@ export default function ViewOrderManagement() {
     if (!orderToApprove) return;
     try {
       const managerId = Number(authUser?.id) || 1;
-      await requestManagerEndpoint(`order-management/orders/${orderToApprove.id}/approve-refund`, { approvedBy: managerId, pinCode: pin });
+      await decide(`order-management/orders/${orderToApprove.id}/approve-refund`, { approvedBy: managerId, pinCode: pin });
       // Mirrors the backend: "(Unsellable)" reasons are refunded without restocking.
       const reasonText = orderToApprove.remarks?.toLowerCase() ?? "";
       const isUnsellable = reasonText.includes("(unsellable)") || reasonText.startsWith("damaged/expired");
@@ -547,7 +576,7 @@ export default function ViewOrderManagement() {
     if (/[<>]/.test(reason)) { toast.error("Reason cannot contain HTML characters (<, >)."); return; }
     try {
       const managerId = Number(authUser?.id) || 1;
-      await requestManagerEndpoint(`order-management/orders/${orderToReject.id}/reject-refund`, { rejectedBy: managerId, rejectionRemarks: reason.trim(), pinCode: pin });
+      await decide(`order-management/orders/${orderToReject.id}/reject-refund`, { rejectedBy: managerId, rejectionRemarks: reason.trim(), pinCode: pin });
       toast.success({
         title: "Refund request rejected",
         meta: `${orderLabel(orderToReject)} · sale stands`,
@@ -568,7 +597,7 @@ export default function ViewOrderManagement() {
     if (items && items.length === 0) { toast.error("Choose at least one item to refund."); return { ok: false }; }
     try {
       // proof is { proofReference } (file storage), { proofImage } (legacy rollback) or nothing.
-      const saved = await requestManagerEndpoint(`order-management/orders/${selectedOrder.id}/request-refund`, { reason: refundReason, ...proof, items }) as { refundProofPending?: boolean } | null;
+      const saved = await decide(`order-management/orders/${selectedOrder.id}/request-refund`, { reason: refundReason, ...proof, items }) as { refundProofPending?: boolean } | null;
       const requested = items
         ? items.map((line) => {
             const item = selectedOrder.items.find((i) => i.variationId === line.variationId);
@@ -599,7 +628,7 @@ export default function ViewOrderManagement() {
     try {
       const statusMap: Record<string, string> = { pending: "Pending", awaiting_stock: "Awaiting Stock", processing: "Processing", paid: "Paid", ready_for_delivery: "Processing", shipped: "Shipped", delivered: "Delivered", completed: "Completed", rejected: "Cancelled", cancelled: "Cancelled", refund_requested: "Refund Requested", refunded: "Refunded" };
       const backendStatus = statusMap[newStatus] || newStatus;
-      await requestManagerEndpoint(`order-management/orders/${orderId}/status`, { status: backendStatus, updatedBy: 1, shipmentCourierReference });
+      await decide(`order-management/orders/${orderId}/status`, { status: backendStatus, updatedBy: 1, shipmentCourierReference });
       const order = orders.find(o => o.id === orderId);
       if ((newStatus === "cancelled" || backendStatus === "Cancelled" || newStatus === "refunded" || backendStatus === "Refunded") && order) {
         toast.success(
@@ -618,23 +647,61 @@ export default function ViewOrderManagement() {
     } catch (err) { console.error("Failed to update order status:", err); toast.error(err instanceof Error && err.message ? err.message : "Failed to update order status."); return false; }
   };
 
+  const paymentCompleted = (orderId: string) => {
+    const paidOrder = orders.find((o) => o.id === orderId);
+    toast.success({
+      title: "Payment completed",
+      meta: paidOrder ? `${orderLabel(paidOrder)} · ${peso(paidOrder.total)} paid` : "Fully paid",
+      note: "The order is ready for shipment.",
+    });
+    fetchOrders();
+  };
+
+  // api-pos issue #66: what one Complete Payment attempt did, for a terminal that lost the answer.
+  // `asked`: the cashier pressed Check again, so a still-open balance means the attempt never landed.
+  const checkPaymentAttempt = async (orderId: string, attemptId: string, asked: boolean): Promise<CompletePaymentOutcome> => {
+    let status: PaymentAttemptStatus;
+    try {
+      status = await requestManagerEndpoint(`order-management/orders/${orderId}/complete-payment/${encodeURIComponent(attemptId)}`) as PaymentAttemptStatus;
+    } catch {
+      return { ok: false, pending: "POS couldn't confirm whether this payment was recorded. Check again before taking the payment a second time." };
+    }
+    const outcome = paymentAttemptOutcome(status);
+    if (outcome.kind === "recorded") {
+      paymentCompleted(orderId);
+      return { ok: true };
+    }
+    if (outcome.kind === "paid-elsewhere") {
+      toast.warning({ title: "Already paid", note: "This order's balance was settled from another terminal. Nothing more was recorded." });
+      fetchOrders();
+      return { ok: true };
+    }
+    if (!asked) {
+      // The first request may still be finishing on the server.
+      return { ok: false, pending: "The payment isn't recorded yet. Wait a moment, then check again before taking it a second time." };
+    }
+    return { ok: false, refusal: { message: "This payment wasn't recorded. Check the details and confirm again." } };
+  };
+
   // Institutional GCash downpayment: the remaining balance has reflected in the company wallet.
   // Issue #28: settled only with a new reference and its own receipt. A refusal keeps the dialog open.
   const completePayment = async (orderId: string, evidence: CompletePaymentEvidence): Promise<CompletePaymentOutcome> => {
+    if (evidence.checkOnly) return checkPaymentAttempt(orderId, evidence.attemptId, true);
     try {
-      await requestManagerEndpoint(`order-management/orders/${orderId}/complete-payment`, evidence);
-      const paidOrder = orders.find((o) => o.id === orderId);
-      toast.success({
-        title: "Payment completed",
-        meta: paidOrder ? `${orderLabel(paidOrder)} · ${peso(paidOrder.total)} paid` : "Fully paid",
-        note: "The order is ready for shipment.",
-      });
-      fetchOrders();
+      // The attempt id is also the operation key, so a retry of it is never held back by the cooldown.
+      await requestManagerEndpoint(`order-management/orders/${orderId}/complete-payment`,
+        { gcashReference: evidence.gcashReference, gcashReceiptReference: evidence.gcashReceiptReference, attemptId: evidence.attemptId },
+        evidence.attemptId);
+      paymentCompleted(orderId);
       return { ok: true };
     } catch (err) {
       console.error("Failed to complete payment:", err);
+      const failure = err as Partial<PosRequestError>;
+      // No definite answer (lost, timed out, or held by the cooldown): look the attempt up before anything else.
+      if (failure.outcomeUnknown) return checkPaymentAttempt(orderId, evidence.attemptId, false);
+      if (failure.conflict) fetchOrders();
       const message = err instanceof Error && err.message ? err.message : "Failed to complete payment.";
-      const field = (err as { field?: string } | null)?.field;
+      const field = failure.field;
       if (!field) toast.error(message);
       return { ok: false, refusal: { message, field } };
     }
@@ -644,7 +711,7 @@ export default function ViewOrderManagement() {
   const confirmDelivery = async (orderId: string, details: DeliveryConfirmationInput): Promise<SubmitOutcome> => {
     try {
       const managerId = Number(authUser?.id) || 1;
-      const saved = await requestManagerEndpoint(`order-management/orders/${orderId}/confirm-institutional-delivery`, { ...details, confirmedBy: managerId }) as
+      const saved = await decide(`order-management/orders/${orderId}/confirm-institutional-delivery`, { ...details, confirmedBy: managerId }) as
         { deliveryConfirmation?: { proofPending?: boolean } | null } | null;
       const deliveredOrder = orders.find((o) => o.id === orderId);
       toast.success({

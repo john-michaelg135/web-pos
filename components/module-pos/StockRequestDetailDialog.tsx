@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { Ban, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -28,7 +29,8 @@ interface StockRequestDetailDialogProps {
 export function StockRequestDetailDialog({ request, loadingRequestId, onClose, onConfirmCancel, onOpenDelivery }: StockRequestDetailDialogProps) {
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [reason, setReason] = useState("");
-  const [isCancelling, setIsCancelling] = useState(false);
+  const cancellation = useSingleFlight();
+  const isCancelling = cancellation.pending;
 
   // Each request opens on its details with an empty reason (reset while rendering, not in an effect).
   const [appliedId, setAppliedId] = useState<string | null>(null);
@@ -45,14 +47,14 @@ export function StockRequestDetailDialog({ request, loadingRequestId, onClose, o
 
   const confirmCancel = async () => {
     if (!request || !onConfirmCancel || reasonInvalid || isCancelling) return;
-    setIsCancelling(true);
+    if (!cancellation.begin()) return;
     try {
       if (await onConfirmCancel(request, reason.trim())) {
         setConfirmingCancel(false);
         setReason("");
       }
     } finally {
-      setIsCancelling(false);
+      cancellation.end();
     }
   };
 
