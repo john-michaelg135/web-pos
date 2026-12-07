@@ -235,7 +235,7 @@ describe("saves", () => {
 });
 
 describe("every transition drives the bar", () => {
-  const roots = ["app", "components", "hooks", "lib", "context", "providers", "pages"];
+  const roots = ["app", "components", "hooks", "lib", "context", "providers"];
   const files = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
     return statSync(path).isDirectory() ? files(path) : /\.tsx?$/.test(name) ? [path] : [];

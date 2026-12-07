@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { ViewStockManagement } from "@/pages/pos/ViewStockManagement";
+import { ViewStockManagement } from "@/components/views/ViewStockManagement";
 import { StockManagementSkeleton } from "@/components/shared/PageSkeleton";
 
 export const metadata = {

@@ -1,4 +1,4 @@
-import ViewSalesProcessing from "@/pages/pos/ViewSalesProcessing";
+import ViewSalesProcessing from "@/components/views/ViewSalesProcessing";
 
 export const metadata = {
   title: "Sales Processing | R3B2P POS",

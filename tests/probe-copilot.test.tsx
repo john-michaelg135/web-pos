@@ -147,7 +147,7 @@ describe("Stock Management request link", () => {
 
 describe("Legacy Open Probe", () => {
   it("is gone from every view, with its handoff", () => {
-    const sales = readFileSync(path.join(root, "pages/pos/ViewSalesProcessing.tsx"), "utf8");
+    const sales = readFileSync(path.join(root, "components/views/ViewSalesProcessing.tsx"), "utf8");
     expect(sales).not.toContain("/api/probe/open");
     expect(sales).not.toContain("Open Probe");
     expect(existsSync(path.join(root, "app/api/probe/open/route.ts"))).toBe(false);
@@ -157,7 +157,7 @@ describe("Legacy Open Probe", () => {
   it("puts Copilot on the Probe page only", () => {
     const layout = readFileSync(path.join(root, "app/(root)/layout.tsx"), "utf8");
     expect(layout).not.toContain("ProbeCopilot");
-    expect(readFileSync(path.join(root, "pages/pos/ViewProbe.tsx"), "utf8")).toContain("<ProbeCopilot");
+    expect(readFileSync(path.join(root, "components/views/ViewProbe.tsx"), "utf8")).toContain("<ProbeCopilot");
   });
 });
 

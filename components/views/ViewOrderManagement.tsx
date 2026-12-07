@@ -13,7 +13,7 @@ import ApproveRefundDialog from "@/components/module-pos/ApproveRefundDialog";
 import ApproveVoidDialog from "@/components/module-pos/ApproveVoidDialog";
 import ManagerPinDialog from "@/components/module-pos/ManagerPinDialog";
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
-import { OrderManagementResponseDto, RefundItemDto } from "../../components/module-pos/api/api";
+import { OrderManagementResponseDto, RefundItemDto } from "@/components/module-pos/api/api";
 import { toast, type ToastDetail } from "@/lib/toast";
 import { parseVariationName } from "@/components/module-pos/utils";
 import { apiClient } from "@/components/module-pos/api";

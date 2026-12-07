@@ -9,7 +9,7 @@ import {
   ReportPrintFrame,
 } from "@/components/module-pos/ReportPrint";
 import { buildXlsx, type Cell, type Row } from "@/components/module-pos/xlsx";
-import type { StartingCashRecord } from "@/pages/pos/ViewStartingCash";
+import type { StartingCashRecord } from "@/components/views/ViewStartingCash";
 
 export interface MoneyAuditMeta {
   periodLabel: string;

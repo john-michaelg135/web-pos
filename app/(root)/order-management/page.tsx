@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import ViewOrderManagement from "@/pages/pos/ViewOrderManagement";
+import ViewOrderManagement from "@/components/views/ViewOrderManagement";
 import { OrderManagementSkeleton } from "@/components/shared/PageSkeleton";
 
 export const metadata = {

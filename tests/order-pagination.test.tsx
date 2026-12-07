@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import ViewOrderManagement from "@/pages/pos/ViewOrderManagement";
+import ViewOrderManagement from "@/components/views/ViewOrderManagement";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({}), useSearchParams: () => null }));
 vi.mock("@/context/AuthContext", () => ({ useAuth: () => ({ user: {}, can: () => true, canRead: () => true }) }));

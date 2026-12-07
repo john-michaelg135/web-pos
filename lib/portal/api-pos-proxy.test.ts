@@ -106,4 +106,16 @@ describe("proxyApiPos", () => {
       }),
     );
   });
+
+  it("passes api-pos's Server-Timing through to the browser (issue #68)", async () => {
+    const timing = 'portal;dur=0.4;desc="cached", db;dur=12.0;desc="2 queries", app;dur=20.1';
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({}, { headers: { "server-timing": timing } })));
+    const request = new NextRequest("https://localhost:3002/api/pos/notifications/unread-count", {
+      headers: { cookie: "pos_session=opaque-handle" },
+    });
+
+    const response = await proxyApiPos(request, "/api-pos/notifications/unread-count", "GET");
+
+    expect(response.headers.get("server-timing")).toBe(timing);
+  });
 });
