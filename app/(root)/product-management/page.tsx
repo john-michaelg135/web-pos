@@ -1,4 +1,4 @@
-import ViewProductManagement from "@/pages/pos/ViewProductManagement";
+import ViewProductManagement from "@/components/views/ViewProductManagement";
 
 export const metadata = {
   title: "Product Management | R3B2P POS",

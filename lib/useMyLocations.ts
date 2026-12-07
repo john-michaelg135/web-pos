@@ -27,34 +27,86 @@ type Scope = { scope: "all" | "assigned"; locations: MyLocation[] };
 const REUSE_MS = 60_000;
 let shared: { at: number; scope: Scope } | null = null;
 let inFlight: Promise<Scope> | null = null;
+/** The server's early answer is taken once per page load (see primeScope). */
+let primed = false;
+let hydrating = false;
+
+/** Called once the app frame has hydrated: from now on a recent answer is shown straight away again. */
+export function endScopeHydration(): void {
+  hydrating = false;
+}
+
+/** The /locations/mine answer as api-pos sends it, before it is read. */
+export type MyLocationsBody = { scope?: unknown; locations?: unknown };
+
+function toScope(body: MyLocationsBody): Scope {
+  return {
+    scope: body.scope === "all" ? "all" : "assigned",
+    locations: Array.isArray(body.locations) ? (body.locations as MyLocation[]) : [],
+  };
+}
+
+function track(request: Promise<Scope>): Promise<Scope> {
+  const tracked = request.finally(() => {
+    if (inFlight === tracked) inFlight = null;
+  });
+  inFlight = tracked;
+  return tracked;
+}
+
+async function fetchScope(): Promise<Scope> {
+  try {
+    const res = await fetch("/api/my-locations", { cache: "no-store" });
+    if (!res.ok) throw new Error(`Request failed (${res.status})`);
+    const scope = toScope(await res.json());
+    shared = { at: Date.now(), scope };
+    return scope;
+  } catch (err) {
+    console.error("Failed to load location scope:", err);
+    return { scope: "assigned", locations: [] };
+  }
+}
 
 function loadScope(): Promise<Scope> {
-  if (inFlight) return inFlight;
-  inFlight = (async (): Promise<Scope> => {
-    try {
-      const res = await fetch("/api/my-locations", { cache: "no-store" });
-      if (!res.ok) throw new Error(`Request failed (${res.status})`);
-      const body = await res.json();
-      const scope: Scope = {
-        scope: body.scope === "all" ? "all" : "assigned",
-        locations: Array.isArray(body.locations) ? body.locations : [],
-      };
-      shared = { at: Date.now(), scope };
-      return scope;
-    } catch (err) {
-      console.error("Failed to load location scope:", err);
-      return { scope: "assigned", locations: [] };
-    } finally {
-      inFlight = null;
-    }
-  })();
-  return inFlight;
+  // An answer that is already in (the early one included) is used even while the frame hydrates.
+  const ready = recent();
+  if (ready) return Promise.resolve(ready);
+  return inFlight ?? track(fetchScope());
+}
+
+/**
+ * Issue #68: the (root) layout starts the /locations/mine request while the page is still rendering on the
+ * server and hands the promise over here, so the location gate no longer waits for the page's JavaScript to
+ * load before it even asks. A missing answer (no session, timeout, error) falls back to the usual browser
+ * request. Only the first call counts; a fresh answer or one already on its way is kept.
+ */
+export function primeScope(early: Promise<MyLocationsBody | null>): void {
+  // On the server this module is shared by every request, so nothing may be kept there.
+  if (typeof window === "undefined" || primed) return;
+  primed = true;
+  if (recent() || inFlight) return;
+  // Until the first render has hydrated, components start from "loading" as the server HTML did,
+  // even if the early answer has already arrived; their effects then pick it up.
+  hydrating = true;
+  track(
+    early.then(
+      (body) => {
+        if (!body) return fetchScope();
+        const scope = toScope(body);
+        shared = { at: Date.now(), scope };
+        return scope;
+      },
+      () => fetchScope(),
+    ),
+  );
 }
 
 // One shared empty list, so effects that depend on `locations` don't re-run on every render while loading.
 const NO_LOCATIONS: MyLocation[] = [];
 
-const fresh = () => (shared && Date.now() - shared.at < REUSE_MS ? shared.scope : null);
+const recent = () => (shared && Date.now() - shared.at < REUSE_MS ? shared.scope : null);
+/** What a component may start from: a recent answer, except during hydration (the server HTML showed loading). */
+const fresh = () => (hydrating ? null : recent());
 
 /**
  * Runtime location scope for the current user. Views use this to constrain

@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { ProbeSkeleton, ViewProbe } from "@/pages/pos/ViewProbe";
+import { ProbeSkeleton, ViewProbe } from "@/components/views/ViewProbe";
 
 export const metadata = {
   title: "Bren Raphael's | Point of Sale System",

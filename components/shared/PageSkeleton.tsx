@@ -13,7 +13,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { compactSubtabClass, subtabClass, subtabListClass } from "@/components/ui/subtab-styles";
 import { cn } from "@/lib/utils";
 import { useSalesReportTabs } from "@/components/module-pos/salesReportTabs";
-import { ProbeSkeleton } from "@/pages/pos/ViewProbe";
+import { ProbeSkeleton } from "@/components/views/ViewProbe";
 
 /*
  * Loading skeletons that mirror each page: real titles, tab labels and table headers,

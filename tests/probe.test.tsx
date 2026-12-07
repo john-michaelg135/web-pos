@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ViewProbe } from "@/pages/pos/ViewProbe";
+import { ViewProbe } from "@/components/views/ViewProbe";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { Sidebar } from "@/components/shared/Sidebar";
 import { sidebarItemsFor } from "@/components/shared/SidebarNav";
