@@ -24,6 +24,8 @@ import {
 } from "@/components/module-pos/StockRequestHistory";
 import { StockRequestsPanel } from "@/components/module-pos/StockRequestsPanel";
 import { StockRequestDetailDialog } from "@/components/module-pos/StockRequestDetailDialog";
+import { RequestStockLauncher, type StockRequestDraft } from "@/components/module-pos/RequestStockLauncher";
+import { TransferReceiptDialog } from "@/components/module-pos/TransferReceiptDialog";
 import { CancelStockRequestDialog } from "@/components/module-pos/CancelStockRequestDialog";
 import { StockLossTable, type StockLossRecord } from "@/components/module-pos/StockLossTable";
 import { StockLossDetailDialog } from "@/components/module-pos/StockLossDetailDialog";
@@ -129,6 +131,7 @@ export function ViewStockManagement() {
   const [losses, setLosses] = useState<StockLossRecord[]>([]);
   const [isLossesLoading, setIsLossesLoading] = useState(false);
   const [viewingLoss, setViewingLoss] = useState<StockLossRecord | null>(null);
+  const [viewingReceipt, setViewingReceipt] = useState<string | null>(null);
 
   // Managers (and the owner) record stock losses; the API enforces the same rule.
   const canRecordLoss = !!authUser && (authUser.isSuperUser || isManagerRole(authUser.role));
@@ -195,6 +198,7 @@ export function ViewStockManagement() {
         date: item.receivedAt || new Date().toISOString(),
         reference: item.transferId || "-",
         notes: item.notes || "",
+        transferId: item.transferId || undefined,
       }));
       setMovements(mappedMovements);
     } catch (err) {
@@ -418,10 +422,11 @@ export function ViewStockManagement() {
   };
 
   // Request Stock: sent straight to IMS, which approves or rejects it (no approval in POS).
-  const handleAdjustmentSubmit = async (): Promise<boolean> => {
-    if (!selectedStock || isSubmittingRequest) return false;
-    const qty = Number(adjustmentQuantity);
-    const notes = adjustmentReason.trim();
+  // Both entry points (View Stock and the Stock Levels launcher) send through here.
+  const sendStockRequest = async (draft: StockRequestDraft): Promise<boolean> => {
+    if (isSubmittingRequest) return false;
+    const qty = Number(draft.quantity);
+    const notes = draft.notes.trim();
     if (!Number.isInteger(qty) || qty < 1 || qty > MAX_STOCK_REQUEST_QUANTITY) {
       toast.error(`Quantity must be a whole number from 1 to ${MAX_STOCK_REQUEST_QUANTITY}.`);
       return false;
@@ -433,11 +438,11 @@ export function ViewStockManagement() {
     setIsSubmittingRequest(true);
     try {
       const { data } = await apiClient.instance.post<StockRequestRecord>("/api-pos/stock-requests", {
-        variationId: Number(selectedStock.variationId),
-        locationId: Number(selectedStock.locationId),
+        variationId: draft.variationId,
+        locationId: draft.locationId,
         quantity: qty,
         notes,
-        clientRequestId,
+        clientRequestId: draft.clientRequestId,
       });
       if (data?.status === "Rejected") {
         toast.error(data.remarks ? `IMS refused the request: ${data.remarks}` : "IMS refused the request.");
@@ -446,9 +451,6 @@ export function ViewStockManagement() {
       } else {
         toast.success(data?.requestId ? `Request ${data.requestId} sent to IMS.` : "Request sent to IMS.");
       }
-      setAdjustmentQuantity("");
-      setAdjustmentReason("");
-      setClientRequestId(newClientRequestId());
       refreshRequestViews();
       return true;
     } catch (err) {
@@ -457,12 +459,36 @@ export function ViewStockManagement() {
         ? body
         : (body as { message?: string } | undefined)?.message;
       toast.error(message || "Failed to send the stock request.");
-      fetchStockRequests(selectedStock);
+      refreshRequestViews();
       return false;
     } finally {
       setIsSubmittingRequest(false);
     }
   };
+
+  // View Stock → Request stock: the opened item at its own branch.
+  const handleAdjustmentSubmit = async (): Promise<boolean> => {
+    if (!selectedStock) return false;
+    const sent = await sendStockRequest({
+      variationId: Number(selectedStock.variationId),
+      locationId: Number(selectedStock.locationId),
+      quantity: adjustmentQuantity,
+      notes: adjustmentReason,
+      clientRequestId,
+    });
+    if (sent) {
+      setAdjustmentQuantity("");
+      setAdjustmentReason("");
+      setClientRequestId(newClientRequestId());
+    }
+    return sent;
+  };
+
+  // Branches a request can be for: active stores and bazaars on the picker (assigned staff see only theirs).
+  const requestBranches = locations
+    .filter((l) => l.locationType !== "Commissary" && !inactiveLocationIds.includes(Number(l.locationId)))
+    .map((l) => ({ locationId: Number(l.locationId), locationName: String(l.locationName) }));
+  const canRequestStock = !!authUser && (authUser.isSuperUser || isManagerRole(authUser.role));
 
   const handleRecordArrival = async (data: { variationId: string; productName: string; variationName: string; locationId: number; quantity: number; reference: string; notes: string; transferId: number }) => {
     setPendingArrivalData(data);
@@ -595,6 +621,13 @@ export function ViewStockManagement() {
           <StockLevelGrid key={refreshKey} searchQuery={stockSearch} selectedLocation={selectedLocation} viewMode={viewMode} onAdjustStock={handleAdjustStock} canSwitchLocation={canSwitchLocation} hiddenLocationIds={inactiveLocationIds} focusVariationId={focusVariationId} openRequestCounts={openRequestCounts} onViewRequests={handleViewItemRequests}
             openOnLoad={copilotPending && copilotLink && !myLocationsLoading ? { locationId: copilotLink.locationId, variationId: copilotLink.variationId } : null}
             onOpenOnLoad={handleCopilotItem} />
+          {canRequestStock && !showAdjustmentDialog && (
+            <RequestStockLauncher
+              branches={requestBranches}
+              fixedLocationId={selectedLocation !== "All" ? Number(selectedLocationId()) || null : null}
+              onSubmit={sendStockRequest}
+            />
+          )}
         </TabsContent>
 
         {/* Receive Stock */}
@@ -625,7 +658,8 @@ export function ViewStockManagement() {
 
         {/* Stock History Log */}
         <TabsContent value="history" className="subtab-content space-y-4">
-          <StockMovementTable movements={movements} />
+          <StockMovementTable movements={movements} onOpenReceipt={setViewingReceipt} />
+          <TransferReceiptDialog transferId={viewingReceipt} onClose={() => setViewingReceipt(null)} />
         </TabsContent>
 
         {/* Stock Losses */}
