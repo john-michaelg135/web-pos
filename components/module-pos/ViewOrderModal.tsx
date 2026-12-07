@@ -23,8 +23,16 @@ import type { GcashEvidence, GcashRefusal } from "./gcashReference";
 const XENDIT_ENABLED = false;
 
 /** Sent with the remaining-payment confirmation (issue #28). */
-export type CompletePaymentEvidence = GcashEvidence & { attemptId: string };
-export type CompletePaymentOutcome = { ok: true } | { ok: false; refusal: GcashRefusal };
+export type CompletePaymentEvidence = GcashEvidence & {
+  attemptId: string;
+  /** Only look up what this attempt did (after a lost answer); record nothing (api-pos issue #66). */
+  checkOnly?: boolean;
+};
+export type CompletePaymentOutcome =
+  | { ok: true }
+  | { ok: false; refusal: GcashRefusal }
+  /** The answer was lost and the payment's fate isn't known yet: offer Check again, not another payment. */
+  | { ok: false; pending: string };
 
 interface ViewOrderModalProps {
   order: Order;
@@ -81,6 +89,7 @@ onRejectVoid,
   const [cancelToConfirm, setCancelToConfirm] = useState(false);
   const [completePaymentToConfirm, setCompletePaymentToConfirm] = useState(false);
   const [isCompletingPayment, setIsCompletingPayment] = useState(false);
+  const [paymentPending, setPaymentPending] = useState<string | null>(null);
   // One id per settlement attempt: its receipt is only good for it, and a retry after a lost
   // response returns the recorded result instead of settling twice.
   const [settleAttemptId, setSettleAttemptId] = useState<string | null>(null);
@@ -92,16 +101,36 @@ onRejectVoid,
   });
   const openCompletePayment = () => {
     setSettleAttemptId(crypto.randomUUID());
+    setPaymentPending(null);
     setCompletePaymentToConfirm(true);
+  };
+  const applyPaymentOutcome = (outcome: CompletePaymentOutcome) => {
+    if (outcome.ok) {
+      setPaymentPending(null);
+      setCompletePaymentToConfirm(false);
+    } else if ("pending" in outcome) {
+      setPaymentPending(outcome.pending);
+    } else {
+      setPaymentPending(null);
+      balanceCheck.applyRefusal(outcome.refusal);
+    }
   };
   const confirmRemainingPayment = async () => {
     const evidence = balanceCheck.evidence();
-    if (!onCompletePayment || !evidence || !settleAttemptId || isCompletingPayment) return;
+    if (!onCompletePayment || !evidence || !settleAttemptId || isCompletingPayment || paymentPending) return;
     setIsCompletingPayment(true);
     try {
-      const outcome = await onCompletePayment({ ...evidence, attemptId: settleAttemptId });
-      if (outcome.ok) setCompletePaymentToConfirm(false);
-      else balanceCheck.applyRefusal(outcome.refusal);
+      applyPaymentOutcome(await onCompletePayment({ ...evidence, attemptId: settleAttemptId }));
+    } finally {
+      setIsCompletingPayment(false);
+    }
+  };
+  // After a lost answer: ask what this same attempt did before another payment is offered.
+  const checkRemainingPayment = async () => {
+    if (!onCompletePayment || !settleAttemptId || isCompletingPayment) return;
+    setIsCompletingPayment(true);
+    try {
+      applyPaymentOutcome(await onCompletePayment({ gcashReference: "", gcashReceiptReference: "", attemptId: settleAttemptId, checkOnly: true }));
     } finally {
       setIsCompletingPayment(false);
     }
@@ -1156,6 +1185,11 @@ onRejectVoid,
                 Check the company GCash wallet for Order {order.orderNumber ?? `#${order.id}`}: confirm only after this amount has arrived.
                 The order will be marked fully paid and moved to Paid (ready for shipment).
               </p>
+              {paymentPending && (
+                <div role="status" style={{ margin: "16px 0 0", padding: "10px 12px", borderRadius: 8, background: "rgba(245, 158, 11, 0.12)", color: text, fontSize: 13 }}>
+                  <strong>Confirmation pending.</strong> {paymentPending}
+                </div>
+              )}
             </div>
             <div
               style={{
@@ -1174,17 +1208,30 @@ onRejectVoid,
               >
                 Cancel
               </button>
-              <button
-                disabled={!balanceCheck.ready || isCompletingPayment}
-                onClick={confirmRemainingPayment}
-                style={{
-                  padding: "8px 16px", borderRadius: 8, border: "none", background: primary, color: "white", fontSize: 14, fontWeight: 600,
-                  cursor: isCompletingPayment ? "wait" : !balanceCheck.ready ? "not-allowed" : "pointer",
-                  opacity: isCompletingPayment || !balanceCheck.ready ? 0.6 : 1,
-                }}
-              >
-                {isCompletingPayment ? "Confirming..." : "Confirm payment"}
-              </button>
+              {paymentPending ? (
+                <button
+                  disabled={isCompletingPayment}
+                  onClick={checkRemainingPayment}
+                  style={{
+                    padding: "8px 16px", borderRadius: 8, border: "none", background: primary, color: "white", fontSize: 14, fontWeight: 600,
+                    cursor: isCompletingPayment ? "wait" : "pointer", opacity: isCompletingPayment ? 0.6 : 1,
+                  }}
+                >
+                  {isCompletingPayment ? "Checking..." : "Check again"}
+                </button>
+              ) : (
+                <button
+                  disabled={!balanceCheck.ready || isCompletingPayment}
+                  onClick={confirmRemainingPayment}
+                  style={{
+                    padding: "8px 16px", borderRadius: 8, border: "none", background: primary, color: "white", fontSize: 14, fontWeight: 600,
+                    cursor: isCompletingPayment ? "wait" : !balanceCheck.ready ? "not-allowed" : "pointer",
+                    opacity: isCompletingPayment || !balanceCheck.ready ? 0.6 : 1,
+                  }}
+                >
+                  {isCompletingPayment ? "Confirming..." : "Confirm payment"}
+                </button>
+              )}
             </div>
           </div>
         </>

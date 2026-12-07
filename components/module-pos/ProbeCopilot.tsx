@@ -8,14 +8,14 @@ import remarkGfm from "remark-gfm";
 import { RefreshCw, RotateCcw, SendHorizontal, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
-  COPILOT_ENDPOINT, COPILOT_HEADER, CUT_OFF, DAILY_CAP, OFFLINE, RESTOCK_PICK, STARTERS, UNAVAILABLE, askBody, copilotDescription, createEventReader, pageLabel,
+  COPILOT_ENDPOINT, COPILOT_HEADER, CUT_OFF, DAILY_CAP, OFFLINE, RESTOCK_PICK, STARTERS, UNAVAILABLE, askBody, askRefusal, copilotDescription, createEventReader, pageLabel,
   restockFootnote, restockHref, restockLine, safeHref, tidyAnswer, type RestockList, type Turn,
 } from "@/lib/probe-copilot";
 import { cn } from "@/lib/utils";
 
 const DRAFT_KEY = "pos:probe-copilot-draft";
 
-type Status = { kind: "idle" } | { kind: "thinking" } | { kind: "streaming" } | { kind: "failed"; reason: string; retry: boolean };
+type Status = { kind: "idle" } | { kind: "thinking" } | { kind: "streaming" } | { kind: "failed"; reason: string; retry: boolean; waitSeconds?: number };
 
 function readDraft(): string {
   try { return sessionStorage.getItem(DRAFT_KEY) ?? ""; } catch { return ""; }
@@ -176,6 +176,13 @@ export function ProbeCopilot({ locationId, scopeName, permittedPages }: { locati
 
   useEffect(() => { bottom.current?.scrollIntoView?.({ block: "end" }); }, [turns, status]);
   useEffect(() => () => abort.current?.abort(), []);
+  // Busy: count the wait down, then Retry is offered.
+  const waiting = status.kind === "failed" ? status.waitSeconds : undefined;
+  useEffect(() => {
+    if (!waiting) return;
+    const tick = setTimeout(() => setStatus((s) => (s.kind === "failed" && s.waitSeconds ? { ...s, waitSeconds: s.waitSeconds - 1 || undefined } : s)), 1000);
+    return () => clearTimeout(tick);
+  }, [waiting]);
 
   // A new branch on the page starts a new chat: answers about one branch don't carry to another.
   const [chatFor, setChatFor] = useState(locationId);
@@ -218,9 +225,11 @@ export function ProbeCopilot({ locationId, scopeName, permittedPages }: { locati
         body: JSON.stringify(askBody(conversation, locationId, restock)),
       });
       if (!res.ok || !res.body) {
-        const body = (await res.json().catch(() => null)) as { reason?: string; message?: string } | null;
-        if (res.status === 429) setLeft(0);
-        setStatus({ kind: "failed", reason: body?.reason ?? body?.message ?? UNAVAILABLE, retry: res.status !== 429 && res.status !== 403 });
+        const body = (await res.json().catch(() => null)) as Parameters<typeof askRefusal>[1];
+        // Busy (at capacity) used no question; only the daily cap empties the counter.
+        const refusal = askRefusal(res.status, body);
+        if (refusal.dailyCap) setLeft(0);
+        setStatus({ kind: "failed", reason: refusal.reason, retry: refusal.retry, waitSeconds: refusal.waitSeconds });
         return;
       }
       const reader = res.body.getReader();
@@ -362,7 +371,9 @@ export function ProbeCopilot({ locationId, scopeName, permittedPages }: { locati
                 <div role="alert" className="flex flex-col items-start gap-2 rounded-xl border border-[#fde2e2] bg-[#fff7f7] px-3 py-2 text-xs text-[#b91c1c]">
                   <span>{status.reason}</span>
                   {status.retry && (
-                    <Button type="button" variant="outline" size="sm" onClick={retry} className="gap-1"><RotateCcw className="size-3" aria-hidden /> Retry</Button>
+                    <Button type="button" variant="outline" size="sm" onClick={retry} disabled={!!status.waitSeconds} className="gap-1">
+                      <RotateCcw className="size-3" aria-hidden /> {status.waitSeconds ? `Retry in ${status.waitSeconds}s` : "Retry"}
+                    </Button>
                   )}
                 </div>
               )}

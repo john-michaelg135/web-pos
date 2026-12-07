@@ -44,6 +44,8 @@ export type SubmissionPhase =
   | { kind: "sent"; record: SubmissionRecord }
   | { kind: "failed"; message: string; record?: SubmissionRecord }
   | { kind: "uncertain"; message: string; record?: SubmissionRecord }
+  /** api-pos #66: a new send came too soon after this signer's last one. Submit waits until `until` (ms). */
+  | { kind: "cooldown"; message: string; until: number }
   | { kind: "error"; message: string };
 
 export interface SubmissionTarget {
@@ -89,6 +91,18 @@ const messageOf = (data: unknown, fallback: string) =>
 const codeOf = (data: unknown) =>
   data && typeof data === "object" && "code" in data && typeof data.code === "string" ? data.code : undefined;
 
+/** Seconds to wait from a 429: the body's retryAfterSeconds, else the Retry-After header. */
+export function retryAfterSecondsOf(data: unknown, headers?: unknown): number {
+  const fromBody =
+    data && typeof data === "object" && "retryAfterSeconds" in data && typeof data.retryAfterSeconds === "number"
+      ? data.retryAfterSeconds
+      : NaN;
+  const header =
+    headers && typeof headers === "object" && "retry-after" in headers ? Number((headers as Record<string, unknown>)["retry-after"]) : NaN;
+  const seconds = Number.isFinite(fromBody) ? fromBody : header;
+  return Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds) : 5;
+}
+
 const newKey = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
@@ -117,6 +131,11 @@ export function useSalesReportSubmission({
   const openRef = useRef(open);
   // Bumped by begin(); a settings answer for an earlier opening is ignored.
   const openingRef = useRef(0);
+  const cooldownTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (cooldownTimer.current) clearTimeout(cooldownTimer.current);
+  }, []);
 
   useEffect(() => {
     openRef.current = open;
@@ -231,6 +250,21 @@ export function useSalesReportSubmission({
         const code = codeOf(response.data);
         if (response.status === 409 && code === "report_changed") {
           onReportChanged();
+          return;
+        }
+        if (response.status === 429) {
+          // This confirmation was not recorded (a repeat of it would have been answered, not throttled):
+          // wait out the signer's cooldown, then Submit sends this same confirmation.
+          const seconds = retryAfterSecondsOf(response.data, response.headers);
+          setPhase({
+            kind: "cooldown",
+            until: Date.now() + seconds * 1000,
+            message: messageOf(response.data, `You sent a report moments ago. Wait ${seconds} seconds before sending another.`),
+          });
+          if (cooldownTimer.current) clearTimeout(cooldownTimer.current);
+          cooldownTimer.current = setTimeout(() => {
+            if (key === keyRef.current) setPhase((current) => (current.kind === "cooldown" ? { kind: "idle" } : current));
+          }, seconds * 1000);
           return;
         }
         setPhase({ kind: "error", message: messageOf(response.data, "The report could not be submitted.") });
