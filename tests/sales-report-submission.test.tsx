@@ -62,6 +62,27 @@ describe("useSalesReportSubmission", () => {
     expect(hook.result.current.phase).toMatchObject({ kind: "sent" });
   });
 
+  it("names the report and its filters when another report is submitted", async () => {
+    post.mockResolvedValue({ data: record("Sent") });
+    const daily = { report: "exceptions", eventType: "Void", dateFrom: "2026-12-01T00:00:00+08:00", dateTo: "2026-12-07T23:59:59+08:00", locationId: 8, fingerprint: "abc" };
+    const hook = renderHook(({ open }) => useSalesReportSubmission({ open, target: daily, onReportChanged: vi.fn() }), { initialProps: { open: false } });
+    act(() => hook.result.current.begin());
+    hook.rerender({ open: true });
+    await waitFor(() => expect(hook.result.current.settings).toBeTruthy());
+
+    await act(() => hook.result.current.submit(SIGNED));
+
+    expect(post.mock.calls[0][1]).toMatchObject({ report: "exceptions", eventType: "Void", eventStatus: null, locationId: 8, fingerprint: "abc" });
+  });
+
+  it("submits the Sales Summary when no report is named", async () => {
+    post.mockResolvedValue({ data: record("Sent") });
+    const { hook } = setup();
+    await waitFor(() => expect(hook.result.current.settings).toBeTruthy());
+    await act(() => hook.result.current.submit(SIGNED));
+    expect(post.mock.calls[0][1].report).toBe("sales-summary");
+  });
+
   it("retries a definite failure with the same confirmation and signature", async () => {
     post.mockResolvedValueOnce({ data: record("Failed", { errorCode: "rate_limited", error: "Gmail's sending limit has been reached." }) })
       .mockResolvedValueOnce({ data: record("Sent", { attempts: 2 }) });

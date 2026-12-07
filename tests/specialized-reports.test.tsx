@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const get = vi.fn();
 vi.mock("@/components/module-pos/api", () => ({ apiClient: { instance: { get: (...a: unknown[]) => get(...a) } } }));
 
-const { DailySalesReport, ProductPerformanceReport, reportsForRole, varianceText } = await import("@/components/module-pos/SpecializedReports");
+const { DailySalesReport, InventoryReport, ProductPerformanceReport, RETAIL_OVERVIEW_ENABLED, reportEnabled, reportsForRole, varianceText } =
+  await import("@/components/module-pos/SpecializedReports");
 
 afterEach(() => {
   cleanup();
@@ -110,5 +111,41 @@ describe("Product Performance", () => {
     render(<ProductPerformanceReport dateFrom="a" dateTo="b" locationId={8} preparedBy="Mira" />);
     await waitFor(() => expect(screen.getAllByText("No sales").length).toBeGreaterThan(0));
     expect(screen.getAllByText("Unavailable").length).toBeGreaterThan(0);
+  });
+});
+
+describe("loading skeletons", () => {
+  it("shows the Daily Sales layout, with the drawer and employee table a General Manager sees", () => {
+    get.mockReturnValue(new Promise(() => {}));
+    render(<DailySalesReport date="2026-12-07" locationId={8} preparedBy="Mira" viewer={{ employees: true, drawer: true }} />);
+    const loading = screen.getByRole("status", { name: "Loading Daily Sales" });
+    for (const text of ["Daily Sales", "Net sales", "Sales by category", "Tender", "Top five products", "Cash drawer", "Staff activity", "Hours worked", "About these figures"]) {
+      expect(loading.textContent).toContain(text);
+    }
+  });
+
+  it("leaves out the drawer and employee table for a viewer who doesn't see them", () => {
+    get.mockReturnValue(new Promise(() => {}));
+    render(<DailySalesReport date="2026-12-07" locationId={8} preparedBy="Mira" />);
+    const loading = screen.getByRole("status", { name: "Loading Daily Sales" });
+    expect(loading.textContent).not.toContain("Cash drawer");
+    expect(loading.textContent).toContain("Staff who rang up sales");
+  });
+
+  it("shows the Inventory sections and stock columns", () => {
+    get.mockReturnValue(new Promise(() => {}));
+    render(<InventoryReport dateFrom="a" dateTo="b" locationId={8} preparedBy="Mira" />);
+    const loading = screen.getByRole("status", { name: "Loading Inventory" });
+    for (const text of ["Stock as of", "Recorded shrinkage by reason", "Stock by branch and SKU", "Returns to stock", "Loss value"]) {
+      expect(loading.textContent).toContain(text);
+    }
+  });
+});
+
+describe("Retail Overview", () => {
+  it("is turned off, so it can't be opened", () => {
+    expect(RETAIL_OVERVIEW_ENABLED).toBe(false);
+    expect(reportEnabled("overview")).toBe(false);
+    expect(reportEnabled("inventory")).toBe(true);
   });
 });

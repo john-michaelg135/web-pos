@@ -28,6 +28,7 @@ import {
   type SalesTotals,
 } from "@/components/module-pos/SalesReport";
 import { buildXlsx, type Cell, type Row } from "@/components/module-pos/xlsx";
+import { SpecializedReportSkeleton, type SpecializedReportSkeletonKey } from "@/components/shared/PageSkeleton";
 import { isGeneralManager, isManager, isSuperUser } from "@/lib/portal/roles";
 
 // ── Which reports exist and who opens them (the API enforces the same rules) ──
@@ -50,6 +51,15 @@ export const REPORTS: { key: ReportKey; label: string; description: string }[] =
   { key: "exceptions", label: "Discounts, Voids & Refunds", description: "Every discount, void, cancellation and refund, with who asked and who approved." },
   { key: "overview", label: "Retail Overview", description: "The main findings from every report, with the actions they call for." },
 ];
+
+/**
+ * The Retail Overview is turned off for now: it is slow to build. It stays in the menu as unavailable,
+ * is never requested, and the API refuses it too (Reports:RetailOverviewEnabled). Set both to turn it back on.
+ */
+export const RETAIL_OVERVIEW_ENABLED = false;
+
+/** Whether a report can be opened at all right now. */
+export const reportEnabled = (key: ReportKey) => key !== "overview" || RETAIL_OVERVIEW_ENABLED;
 
 export const reportLabel = (key: ReportKey) => REPORTS.find((r) => r.key === key)?.label ?? key;
 
@@ -85,6 +95,13 @@ export interface ReportScope {
   units: string;
   dateBasis?: string | null;
   limitations: string[];
+  /** Identifies these figures; a signed submission quotes it. */
+  fingerprint?: string;
+}
+
+/** The notes that print with a report and appear in its sign dialog. */
+export function scopeNotes(scope: ReportScope): string[] {
+  return [scope.units, ...(scope.dateBasis ? [scope.dateBasis] : []), ...scope.limitations];
 }
 
 export interface DrawerShift {
@@ -280,6 +297,9 @@ export interface ExceptionsData {
   summary: ExceptionSummary[];
   events: ExceptionEvent[];
   approvedReturns: number;
+  /** The filters the figures were read with (null for all). */
+  eventType?: string | null;
+  status?: string | null;
 }
 
 export interface OverviewAction {
@@ -404,16 +424,22 @@ function Unavailable({ title }: { title?: string }) {
   );
 }
 
-function ReportLoading({ label }: { label: string }) {
+/** What the viewer's role adds to a report: the employee table and the cash drawer section. */
+export interface ReportViewer {
+  employees: boolean;
+  drawer: boolean;
+}
+
+export function viewerFor(role: string | undefined): ReportViewer {
+  const employees = isSuperUser(role) || isGeneralManager(role);
+  return { employees, drawer: employees || isManager(role) };
+}
+
+/** The report's own layout while it loads (see SpecializedReportSkeleton). */
+function ReportLoading({ label, report, viewer }: { label: string; report: SpecializedReportSkeletonKey; viewer?: ReportViewer }) {
   return (
-    <div role="status" aria-label={`Loading ${label}`} className="space-y-4">
-      <div className="h-24 rounded-2xl border border-border bg-muted/40 animate-pulse" />
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="h-20 rounded-xl border border-border bg-muted/40 animate-pulse" />
-        ))}
-      </div>
-      <div className="h-64 rounded-2xl border border-border bg-muted/40 animate-pulse" />
+    <div role="status" aria-label={`Loading ${label}`}>
+      <SpecializedReportSkeleton report={report} employees={viewer?.employees} drawer={viewer?.drawer} />
     </div>
   );
 }
@@ -656,9 +682,9 @@ const avgOrUnavailable = (t: SalesTotals) => (t.transactions > 0 ? peso(t.averag
 
 // ── Daily Sales ──
 
-export function DailySalesReport({ date, locationId, preparedBy, onData }: { date: string; locationId?: number; preparedBy: string; onData?: (d: DailySalesData | null) => void }) {
+export function DailySalesReport({ date, locationId, preparedBy, onData, viewer }: { date: string; locationId?: number; preparedBy: string; onData?: (d: DailySalesData | null) => void; viewer?: ReportViewer }) {
   const load = useReport<DailySalesData>("/api-pos/analytics/reports/daily-sales", { date: date || undefined, locationId }, onData);
-  if (load.state === "loading") return <ReportLoading label="Daily Sales" />;
+  if (load.state === "loading") return <ReportLoading label="Daily Sales" report="daily-sales" viewer={viewer} />;
   if (load.state === "failed") return <ReportFailed label="Daily Sales" message={load.message} />;
   const d = load.data;
   const t = d.totals;
@@ -781,7 +807,7 @@ function ProductTable({ rows, empty }: { rows: ProductRow[]; empty: string }) {
 
 export function ProductPerformanceReport({ dateFrom, dateTo, locationId, preparedBy, onData }: PeriodProps & { onData?: (d: ProductPerformanceData | null) => void }) {
   const load = useReport<ProductPerformanceData>("/api-pos/analytics/reports/product-performance", { dateFrom, dateTo, locationId }, onData);
-  if (load.state === "loading") return <ReportLoading label="Product Performance" />;
+  if (load.state === "loading") return <ReportLoading label="Product Performance" report="product-performance" />;
   if (load.state === "failed") return <ReportFailed label="Product Performance" message={load.message} />;
   const d = load.data;
   const t = d.totals;
@@ -863,7 +889,7 @@ function LossTable({ lines }: { lines: SalesLossLine[] }) {
 export function InventoryReport({ dateFrom, dateTo, locationId, preparedBy, onData }: PeriodProps & { onData?: (d: InventoryData | null) => void }) {
   const load = useReport<InventoryData>("/api-pos/analytics/reports/inventory", { dateFrom, dateTo, locationId }, onData);
   const [status, setStatus] = useState("All");
-  if (load.state === "loading") return <ReportLoading label="Inventory" />;
+  if (load.state === "loading") return <ReportLoading label="Inventory" report="inventory" />;
   if (load.state === "failed") return <ReportFailed label="Inventory" message={load.message} />;
   const d = load.data;
   const t = d.totals;
@@ -957,7 +983,7 @@ export function InventoryReport({ dateFrom, dateTo, locationId, preparedBy, onDa
 
 export function EmployeePerformanceReport({ dateFrom, dateTo, locationId, preparedBy, onData }: PeriodProps & { onData?: (d: EmployeePerformanceData | null) => void }) {
   const load = useReport<EmployeePerformanceData>("/api-pos/analytics/reports/employee-performance", { dateFrom, dateTo, locationId }, onData);
-  if (load.state === "loading") return <ReportLoading label="Employee Performance" />;
+  if (load.state === "loading") return <ReportLoading label="Employee Performance" report="employee-performance" />;
   if (load.state === "failed") return <ReportFailed label="Employee Performance" message={load.message} />;
   const d = load.data;
   const top = d.rows[0];
@@ -1030,7 +1056,7 @@ export function ExceptionsReport({ dateFrom, dateTo, locationId, preparedBy, onD
       </div>
     </div>
   );
-  if (load.state === "loading") return <div className="space-y-4">{filters}<ReportLoading label="Discounts, Voids & Refunds" /></div>;
+  if (load.state === "loading") return <div className="space-y-4">{filters}<ReportLoading label="Discounts, Voids & Refunds" report="exceptions" /></div>;
   if (load.state === "failed") return <div className="space-y-4">{filters}<ReportFailed label="Discounts, Voids & Refunds" message={load.message} /></div>;
   const d = load.data;
   return (
@@ -1118,9 +1144,9 @@ export interface DrillDown {
   locationId?: number | null;
 }
 
-export function RetailOverviewReport({ dateFrom, dateTo, locationId, preparedBy, onData, onOpen }: PeriodProps & { onData?: (d: OverviewData | null) => void; onOpen?: (target: DrillDown) => void }) {
+export function RetailOverviewReport({ dateFrom, dateTo, locationId, preparedBy, onData, onOpen, viewer }: PeriodProps & { onData?: (d: OverviewData | null) => void; onOpen?: (target: DrillDown) => void; viewer?: ReportViewer }) {
   const load = useReport<OverviewData>("/api-pos/analytics/reports/overview", { dateFrom, dateTo, locationId }, onData);
-  if (load.state === "loading") return <ReportLoading label="Retail Overview" />;
+  if (load.state === "loading") return <ReportLoading label="Retail Overview" report="overview" viewer={viewer} />;
   if (load.state === "failed") return <ReportFailed label="Retail Overview" message={load.message} />;
   const d = load.data;
   const cur = d.current;

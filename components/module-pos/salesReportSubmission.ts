@@ -27,6 +27,7 @@ export interface SubmissionRecord {
   recipient: string;
   periodLabel: string;
   scopeLabel: string;
+  reportType?: string;
   signerName: string;
   signedAt: string;
   sentAt: string | null;
@@ -46,6 +47,11 @@ export type SubmissionPhase =
   | { kind: "error"; message: string };
 
 export interface SubmissionTarget {
+  /** Which report was signed (sales-summary when left out). */
+  report?: string;
+  /** Discounts, Voids & Refunds only: the filters the signer reviewed. */
+  eventType?: string;
+  eventStatus?: string;
   dateFrom?: string;
   dateTo?: string;
   locationId?: number;
@@ -198,6 +204,9 @@ export function useSalesReportSubmission({
           `${BASE}/submissions`,
           {
             confirmationKey: key,
+            report: target.report ?? "sales-summary",
+            eventType: target.eventType || null,
+            eventStatus: target.eventStatus || null,
             dateFrom: target.dateFrom,
             dateTo: target.dateTo,
             locationId: target.locationId ?? null,
@@ -227,7 +236,7 @@ export function useSalesReportSubmission({
         setPhase({ kind: "error", message: messageOf(response.data, "The report could not be submitted.") });
       }
     },
-    [target.dateFrom, target.dateTo, target.locationId, target.fingerprint, lookUp, onReportChanged],
+    [target.report, target.eventType, target.eventStatus, target.dateFrom, target.dateTo, target.locationId, target.fingerprint, lookUp, onReportChanged],
   );
 
   return { settings, settingsError, phase, begin, submit, lookUp };
