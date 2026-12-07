@@ -172,6 +172,8 @@ export function ProbeCopilot({ locationId, scopeName, permittedPages }: { locati
   const [draft, setDraft] = useState(() => (typeof window === "undefined" ? "" : readDraft()));
   const [left, setLeft] = useState<number | null>(null);
   const abort = useRef<AbortController | null>(null);
+  // A question is on its way: a second tap is ignored, so it can't abort the first after that used a question (api-pos issue #66).
+  const asking = useRef(false);
   const bottom = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => { bottom.current?.scrollIntoView?.({ block: "end" }); }, [turns, status]);
@@ -214,6 +216,7 @@ export function ProbeCopilot({ locationId, scopeName, permittedPages }: { locati
     abort.current?.abort();
     const controller = new AbortController();
     abort.current = controller;
+    asking.current = true;
     setTurns(conversation);
     setStatus({ kind: "thinking" });
     const answer: Turn = { role: "assistant", text: "", restockPick: restock };
@@ -266,24 +269,28 @@ export function ProbeCopilot({ locationId, scopeName, permittedPages }: { locati
     } catch {
       if (controller.signal.aborted) return;
       setStatus({ kind: "failed", reason: OFFLINE, retry: true });
+    } finally {
+      if (abort.current === controller) asking.current = false;
     }
   }
 
   function ask(text: string) {
     const question = text.trim();
-    if (!question || busy || capped) return;
+    if (!question || busy || capped || asking.current) return;
     setDraft("");
     saveDraft("");
     void send([...turns.filter((t) => t.text || t.restock), { role: "user", text: question }], question === RESTOCK_PICK);
   }
 
   function retry() {
+    if (asking.current) return;
     const lastUser = turns.findLastIndex((t) => t.role === "user");
     if (lastUser >= 0) void send(turns.slice(0, lastUser + 1), turns[lastUser].text === RESTOCK_PICK);
   }
 
   function newChat() {
     abort.current?.abort();
+    asking.current = false;
     setTurns([]);
     setStatus({ kind: "idle" });
   }
@@ -327,7 +334,7 @@ export function ProbeCopilot({ locationId, scopeName, permittedPages }: { locati
                   <p className="m-0 text-xs text-[#71717a]">Ask about sales, stock, refunds or what to restock. Try one of these:</p>
                   <div className="flex flex-wrap gap-2">
                     {STARTERS.map((s) => (
-                      <button key={s} type="button" disabled={capped} onClick={() => ask(s)}
+                      <button key={s} type="button" disabled={capped || busy} onClick={() => ask(s)}
                         className={cn("rounded-full px-3 py-1 text-xs font-medium disabled:opacity-50",
                           s === RESTOCK_PICK
                             ? "inline-flex items-center gap-1 border border-[#5b2a86] bg-[#5b2a86] text-white hover:bg-[#4a2270]"
@@ -357,7 +364,7 @@ export function ProbeCopilot({ locationId, scopeName, permittedPages }: { locati
                 </Fragment>
               ))}
               {lastTurn?.role === "assistant" && lastTurn.restockPick && status.kind === "idle" && !capped && (
-                <button type="button" onClick={() => ask(RESTOCK_PICK)}
+                <button type="button" disabled={busy} onClick={() => ask(RESTOCK_PICK)}
                   className="inline-flex w-fit items-center gap-1 rounded-full border border-[#e6dcf0] bg-[#faf8fc] px-3 py-1 text-xs font-medium text-[#5b2a86] hover:bg-[#f5f0fa]">
                   <RefreshCw className="h-3 w-3" aria-hidden />Refresh restock list
                 </button>

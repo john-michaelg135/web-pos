@@ -132,6 +132,7 @@ export function useSalesReportSubmission({
   // Bumped by begin(); a settings answer for an earlier opening is ignored.
   const openingRef = useRef(0);
   const cooldownTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sendingRef = useRef(false);
 
   useEffect(() => () => {
     if (cooldownTimer.current) clearTimeout(cooldownTimer.current);
@@ -206,68 +207,75 @@ export function useSalesReportSubmission({
    */
   const submit = useCallback(
     async (signature: string | null, options: { resendUncertain?: boolean } = {}) => {
-      const key = keyRef.current;
-      setPhase({ kind: "submitting" });
+      // One send per click: a second click in the same tick is ignored (api-pos issue #66).
+      if (sendingRef.current) return;
+      sendingRef.current = true;
       try {
-        if (signature) signatureRef.current = await signatureAsPng(signature);
-      } catch (err) {
-        setPhase({ kind: "error", message: err instanceof Error ? err.message : "The signature could not be read." });
-        return;
-      }
-      if (!signatureRef.current) {
-        setPhase({ kind: "error", message: "Sign the report first." });
-        return;
-      }
-      try {
-        const { data } = await apiClient.instance.post<SubmissionRecord>(
-          `${BASE}/submissions`,
-          {
-            confirmationKey: key,
-            report: target.report ?? "sales-summary",
-            eventType: target.eventType || null,
-            eventStatus: target.eventStatus || null,
-            dateFrom: target.dateFrom,
-            dateTo: target.dateTo,
-            locationId: target.locationId ?? null,
-            fingerprint: target.fingerprint,
-            signature: signatureRef.current,
-            resendUncertain: !!options.resendUncertain,
-          },
-          { timeout: SUBMIT_TIMEOUT_MS },
-        );
-        if (key !== keyRef.current) return;
-        const next = phaseFor(data);
-        if (next.kind === "checking") await lookUp();
-        else setPhase(next);
-      } catch (err) {
-        if (key !== keyRef.current) return;
-        const response = axios.isAxiosError(err) ? err.response : undefined;
-        // No answer, or the proxy gave up waiting: the server may still have sent it.
-        if (!response || response.status === 502 || response.status === 504) {
-          await lookUp();
+        const key = keyRef.current;
+        setPhase({ kind: "submitting" });
+        try {
+          if (signature) signatureRef.current = await signatureAsPng(signature);
+        } catch (err) {
+          setPhase({ kind: "error", message: err instanceof Error ? err.message : "The signature could not be read." });
           return;
         }
-        const code = codeOf(response.data);
-        if (response.status === 409 && code === "report_changed") {
-          onReportChanged();
+        if (!signatureRef.current) {
+          setPhase({ kind: "error", message: "Sign the report first." });
           return;
         }
-        if (response.status === 429) {
-          // This confirmation was not recorded (a repeat of it would have been answered, not throttled):
-          // wait out the signer's cooldown, then Submit sends this same confirmation.
-          const seconds = retryAfterSecondsOf(response.data, response.headers);
-          setPhase({
-            kind: "cooldown",
-            until: Date.now() + seconds * 1000,
-            message: messageOf(response.data, `You sent a report moments ago. Wait ${seconds} seconds before sending another.`),
-          });
-          if (cooldownTimer.current) clearTimeout(cooldownTimer.current);
-          cooldownTimer.current = setTimeout(() => {
-            if (key === keyRef.current) setPhase((current) => (current.kind === "cooldown" ? { kind: "idle" } : current));
-          }, seconds * 1000);
-          return;
+        try {
+          const { data } = await apiClient.instance.post<SubmissionRecord>(
+            `${BASE}/submissions`,
+            {
+              confirmationKey: key,
+              report: target.report ?? "sales-summary",
+              eventType: target.eventType || null,
+              eventStatus: target.eventStatus || null,
+              dateFrom: target.dateFrom,
+              dateTo: target.dateTo,
+              locationId: target.locationId ?? null,
+              fingerprint: target.fingerprint,
+              signature: signatureRef.current,
+              resendUncertain: !!options.resendUncertain,
+            },
+            { timeout: SUBMIT_TIMEOUT_MS },
+          );
+          if (key !== keyRef.current) return;
+          const next = phaseFor(data);
+          if (next.kind === "checking") await lookUp();
+          else setPhase(next);
+        } catch (err) {
+          if (key !== keyRef.current) return;
+          const response = axios.isAxiosError(err) ? err.response : undefined;
+          // No answer, or the proxy gave up waiting: the server may still have sent it.
+          if (!response || response.status === 502 || response.status === 504) {
+            await lookUp();
+            return;
+          }
+          const code = codeOf(response.data);
+          if (response.status === 409 && code === "report_changed") {
+            onReportChanged();
+            return;
+          }
+          if (response.status === 429) {
+            // This confirmation was not recorded (a repeat of it would have been answered, not throttled):
+            // wait out the signer's cooldown, then Submit sends this same confirmation.
+            const seconds = retryAfterSecondsOf(response.data, response.headers);
+            setPhase({
+              kind: "cooldown",
+              until: Date.now() + seconds * 1000,
+              message: messageOf(response.data, `You sent a report moments ago. Wait ${seconds} seconds before sending another.`),
+            });
+            if (cooldownTimer.current) clearTimeout(cooldownTimer.current);
+            cooldownTimer.current = setTimeout(() => {
+              if (key === keyRef.current) setPhase((current) => (current.kind === "cooldown" ? { kind: "idle" } : current));
+            }, seconds * 1000);
+            return;
+          }
+          setPhase({ kind: "error", message: messageOf(response.data, "The report could not be submitted.") });
         }
-        setPhase({ kind: "error", message: messageOf(response.data, "The report could not be submitted.") });
+      } finally {
+        sendingRef.current = false;
       }
     },
     [target.report, target.eventType, target.eventStatus, target.dateFrom, target.dateTo, target.locationId, target.fingerprint, lookUp, onReportChanged],

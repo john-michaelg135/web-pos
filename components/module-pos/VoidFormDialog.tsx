@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { Order } from "@/components/module-pos/types";
 
 interface VoidFormDialogProps {
@@ -10,7 +11,8 @@ interface VoidFormDialogProps {
   order: Order | null;
   reason: string;
   setReason: (reason: string) => void;
-  onSubmit: () => void;
+  /** May return a promise: the buttons stay disabled until it settles (api-pos issue #66). */
+  onSubmit: () => unknown;
   primary: string;
   muted: string;
   border: string;
@@ -44,6 +46,9 @@ export default function VoidFormDialog({
   
   const [selectedOption, setSelectedOption] = useState<string>("");
   const [mounted, setMounted] = useState(false);
+  // One request per click: disabled from the first click until the request settles.
+  const submission = useSingleFlight();
+  const close = () => { if (!submission.pending) onClose(); };
 
   useEffect(() => {
     setMounted(true);
@@ -181,21 +186,23 @@ export default function VoidFormDialog({
         {/* Footer */}
         <div className="flex justify-start sm:justify-end gap-3 px-5 py-4 border-t border-gray-200 dark:border-gray-700 sticky bottom-0 bg-white dark:bg-gray-900 sm:rounded-b-2xl">
           <button
-            onClick={onClose}
+            onClick={close}
+            disabled={submission.pending}
             className="flex-1 sm:flex-none px-6 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-sm font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
           >
             Cancel
           </button>
           <button
-            onClick={onSubmit}
-            disabled={!reason.trim() || !selectedOption}
+            onClick={() => void submission.run(async () => { await onSubmit(); })}
+            aria-busy={submission.pending}
+            disabled={submission.pending || !reason.trim() || !selectedOption}
             className={`flex-1 sm:flex-none px-6 py-2.5 rounded-xl text-sm font-semibold text-white transition-colors shadow-sm ${
-              reason.trim() && selectedOption
+              !submission.pending && reason.trim() && selectedOption
                 ? "bg-red-500 hover:bg-red-600 cursor-pointer"
                 : "bg-gray-300 dark:bg-gray-700 text-gray-400 dark:text-gray-500 cursor-not-allowed"
             }`}
           >
-            Submit Void Request
+            {submission.pending ? "Submitting…" : "Submit Void Request"}
           </button>
         </div>
       </div>

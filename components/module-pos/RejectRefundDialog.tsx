@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import PinInput from "@/components/module-pos/PinInput";
 import { Order } from "@/components/module-pos/types";
 
@@ -9,7 +10,8 @@ interface RejectRefundDialogProps {
   isOpen: boolean;
   onClose: () => void;
   order: Order | null;
-  onSubmit: (pin: string, reason: string) => void;
+  /** May return a promise: the buttons stay disabled until it settles (api-pos issue #66). */
+  onSubmit: (pin: string, reason: string) => unknown;
   primary: string;
   muted: string;
   border: string;
@@ -33,6 +35,9 @@ export default function RejectRefundDialog({
   isMobile,
 }: RejectRefundDialogProps) {
   const [mounted, setMounted] = useState(false);
+  // One request per click: disabled from the first click until the request settles.
+  const submission = useSingleFlight();
+  const close = () => { if (!submission.pending) onClose(); };
   const [pin, setPin] = useState("");
   const [reason, setReason] = useState("");
 
@@ -114,21 +119,23 @@ export default function RejectRefundDialog({
         {/* Footer */}
         <div className="flex justify-end gap-3 px-5 py-3 sm:px-6 sm:py-4 border-t border-gray-200 dark:border-gray-700 sticky bottom-0 bg-gray-50 dark:bg-gray-900/50 sm:rounded-b-2xl">
           <button
-            onClick={onClose}
+            onClick={close}
+            disabled={submission.pending}
             className="px-4 py-2 rounded-lg text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
           >
             Cancel
           </button>
           <button
-            onClick={() => onSubmit(pin, reason.trim())}
-            disabled={pin.length < 4 || !reason.trim()}
+            onClick={() => void submission.run(async () => { await onSubmit(pin, reason.trim()); })}
+            aria-busy={submission.pending}
+            disabled={submission.pending || pin.length < 4 || !reason.trim()}
             className={`px-5 py-2 rounded-lg text-sm font-medium text-white transition-colors shadow-sm ${
-              pin.length >= 4 && reason.trim()
+              !submission.pending && pin.length >= 4 && reason.trim()
                 ? "bg-red-600 hover:bg-red-700 cursor-pointer"
                 : "bg-gray-300 dark:bg-gray-700 text-gray-400 dark:text-gray-500 cursor-not-allowed"
             }`}
           >
-            Reject Refund
+            {submission.pending ? "Rejecting…" : "Reject Refund"}
           </button>
         </div>
       </div>

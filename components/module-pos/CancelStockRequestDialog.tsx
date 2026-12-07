@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { createPortal } from "react-dom";
 import { Ban, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -22,7 +23,8 @@ interface CancelStockRequestDialogProps {
  */
 export function CancelStockRequestDialog({ request, onClose, onConfirm }: CancelStockRequestDialogProps) {
   const [reason, setReason] = useState("");
-  const [isCancelling, setIsCancelling] = useState(false);
+  const cancellation = useSingleFlight();
+  const isCancelling = cancellation.pending;
   // A new request opens with an empty reason (reset while rendering, not in an effect).
   const [appliedId, setAppliedId] = useState<string | null>(null);
   if ((request?.requestId ?? null) !== appliedId) {
@@ -36,11 +38,11 @@ export function CancelStockRequestDialog({ request, onClose, onConfirm }: Cancel
   const close = () => { if (!isCancelling) onClose(); };
   const confirm = async () => {
     if (invalid || isCancelling) return;
-    setIsCancelling(true);
+    if (!cancellation.begin()) return;
     try {
       if (await onConfirm(request, reason.trim())) onClose();
     } finally {
-      setIsCancelling(false);
+      cancellation.end();
     }
   };
 

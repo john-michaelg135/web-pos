@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { createPortal } from "react-dom";
 import { AlertTriangle, ArrowDown, ArrowRight, ArrowUp, Boxes, Loader2, MapPin, Package, Plus } from "lucide-react";
 import { StockLevel } from "@/components/module-pos/types";
@@ -120,7 +121,8 @@ export default function StockAdjustmentFormDialog({
   const [lossReason, setLossReason] = useState<StockLossReason>("Expired");
   const [lossNotes, setLossNotes] = useState("");
   const [confirmingLoss, setConfirmingLoss] = useState(false);
-  const [isRecordingLoss, setIsRecordingLoss] = useState(false);
+  const lossSave = useSingleFlight();
+  const isRecordingLoss = lossSave.pending;
   const [signerName, setSignerName] = useState("");
   const [signature, setSignature] = useState<string | null>(null);
   const [signatureCleared, setSignatureCleared] = useState(false);
@@ -221,7 +223,7 @@ export default function StockAdjustmentFormDialog({
 
   const submitLoss = async () => {
     if (!onRecordLoss || !canSubmitLoss || !signerValid || !signature) return;
-    setIsRecordingLoss(true);
+    if (!lossSave.begin()) return;
     try {
       const result = await onRecordLoss({ quantity: lossQty, lossReason, notes: lossNotes.trim(), signerName: signerName.trim(), signature });
       if (result === true) {
@@ -235,7 +237,7 @@ export default function StockAdjustmentFormDialog({
         setConfirmingLoss(false);
       }
     } finally {
-      setIsRecordingLoss(false);
+      lossSave.end();
     }
   };
 

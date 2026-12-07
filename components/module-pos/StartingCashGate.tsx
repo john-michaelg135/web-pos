@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
@@ -82,11 +83,13 @@ export default function StartingCashGate({ locationId, onChange }: StartingCashG
   const [loading, setLoading] = useState(true);
   const [entry, setEntry] = useState<StartingCashEntry | null>(null);
   const [amount, setAmount] = useState("");
-  const [isSaving, setIsSaving] = useState(false);
+  const startingCash = useSingleFlight();
+  const isSaving = startingCash.pending;
   const [isDismissed, setIsDismissed] = useState(false);
   const [showEndShiftModal, setShowEndShiftModal] = useState(false);
   const [endShiftAmount, setEndShiftAmount] = useState("");
-  const [isEndingShift, setIsEndingShift] = useState(false);
+  const endShift = useSingleFlight();
+  const isEndingShift = endShift.pending;
   // Set when today's entry couldn't be checked; the prompt stays hidden so nobody records a second one.
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -162,7 +165,7 @@ export default function StartingCashGate({ locationId, onChange }: StartingCashG
       toast.error(`Starting cash must be at least ${peso(MIN_STARTING_CASH)} so the drawer can give change.`);
       return;
     }
-    setIsSaving(true);
+    if (!startingCash.begin()) return;
     try {
       const res = await apiClient.instance.post(
         "/api-pos/starting-cash",
@@ -190,7 +193,7 @@ export default function StartingCashGate({ locationId, onChange }: StartingCashG
       toast.error(errorMessage(err, "Failed to record starting cash."));
       fetchToday();
     } finally {
-      setIsSaving(false);
+      startingCash.end();
     }
   };
 
@@ -206,7 +209,7 @@ export default function StartingCashGate({ locationId, onChange }: StartingCashG
       return;
     }
 
-    setIsEndingShift(true);
+    if (!endShift.begin()) return;
     try {
       const res = await apiClient.instance.post(
         "/api-pos/starting-cash/end-shift",
@@ -221,7 +224,7 @@ export default function StartingCashGate({ locationId, onChange }: StartingCashG
     } catch (err: any) {
       toast.error(errorMessage(err, "Failed to record end-of-shift cash."));
     } finally {
-      setIsEndingShift(false);
+      endShift.end();
     }
   };
 

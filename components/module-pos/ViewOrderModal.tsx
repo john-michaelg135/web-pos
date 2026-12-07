@@ -3,6 +3,7 @@
 import { OrderStatusBadge } from "./OrderStatusBadge";
 import { Button } from "@/components/ui/button";
 import { useMemo, useState, useEffect } from "react";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { createPortal } from "react-dom";
 import { CheckCircleIcon } from "@/icons/index";
 import { DeliveryConfirmationInput, SubmitOutcome, Order, STATUS_LABELS, OrderStatus, formatRefundDeadline, refundMethodOf, isVoidableToday, requestAttemptsLeft } from "@/components/module-pos/types";
@@ -74,9 +75,14 @@ onRejectVoid,
   onRejectRefund,
 }: ViewOrderModalProps) {
   const { can } = useAuth();
-  const handleStatusChange = async (status: OrderStatus) => {
-    if (onStatusUpdate) {
-      await onStatusUpdate(status);
+  // Cancel Order: one request, and the confirmation stays open (disabled) until it settles (api-pos issue #66).
+  const statusChange = useSingleFlight();
+  const cancelOrder = async () => {
+    if (!statusChange.begin()) return;
+    try {
+      if (await onStatusUpdate?.("cancelled") !== false) setCancelToConfirm(false);
+    } finally {
+      statusChange.end();
     }
   };
 
@@ -85,10 +91,12 @@ onRejectVoid,
   const [shipmentReference, setShipmentReference] = useState("");
   const shipmentLink = shipmentReference.trim();
   const validShipmentLink = /^https?:\/\/[^\s]+$/i.test(shipmentLink) && URL.canParse(shipmentLink);
-  const [savingShipment, setSavingShipment] = useState(false);
+  const shipmentSave = useSingleFlight();
+  const savingShipment = shipmentSave.pending;
   const [cancelToConfirm, setCancelToConfirm] = useState(false);
   const [completePaymentToConfirm, setCompletePaymentToConfirm] = useState(false);
-  const [isCompletingPayment, setIsCompletingPayment] = useState(false);
+  const payment = useSingleFlight();
+  const isCompletingPayment = payment.pending;
   const [paymentPending, setPaymentPending] = useState<string | null>(null);
   // One id per settlement attempt: its receipt is only good for it, and a retry after a lost
   // response returns the recorded result instead of settling twice.
@@ -118,21 +126,21 @@ onRejectVoid,
   const confirmRemainingPayment = async () => {
     const evidence = balanceCheck.evidence();
     if (!onCompletePayment || !evidence || !settleAttemptId || isCompletingPayment || paymentPending) return;
-    setIsCompletingPayment(true);
+    if (!payment.begin()) return;
     try {
       applyPaymentOutcome(await onCompletePayment({ ...evidence, attemptId: settleAttemptId }));
     } finally {
-      setIsCompletingPayment(false);
+      payment.end();
     }
   };
   // After a lost answer: ask what this same attempt did before another payment is offered.
   const checkRemainingPayment = async () => {
     if (!onCompletePayment || !settleAttemptId || isCompletingPayment) return;
-    setIsCompletingPayment(true);
+    if (!payment.begin()) return;
     try {
       applyPaymentOutcome(await onCompletePayment({ gcashReference: "", gcashReceiptReference: "", attemptId: settleAttemptId, checkOnly: true }));
     } finally {
-      setIsCompletingPayment(false);
+      payment.end();
     }
   };
   const [showConfirmDelivery, setShowConfirmDelivery] = useState(false);
@@ -1124,17 +1132,18 @@ onRejectVoid,
                 className="disabled:opacity-50"
                 disabled={savingShipment || !onStatusUpdate || !validShipmentLink}
                 onClick={async () => {
-                  setSavingShipment(true);
+                  if (!shipmentSave.begin()) return;
                   try {
                     if (await onStatusUpdate?.("shipped", shipmentLink) !== false)
                       setShowShipment(false);
                   } finally {
-                    setSavingShipment(false);
+                    shipmentSave.end();
                   }
                 }}
-                style={{ padding: "8px 16px", borderRadius: 8, border: "none", background: primary, color: "white", fontSize: 14, fontWeight: 600, cursor: "pointer" }}
+                aria-busy={savingShipment}
+                style={{ padding: "8px 16px", borderRadius: 8, border: "none", background: primary, color: "white", fontSize: 14, fontWeight: 600, cursor: savingShipment ? "wait" : "pointer" }}
               >
-                Confirm
+                {savingShipment ? "Saving…" : "Confirm"}
               </button>
             </div>
           </div>
@@ -1241,7 +1250,7 @@ onRejectVoid,
       {cancelToConfirm && (
         <>
           <div
-            onClick={() => setCancelToConfirm(false)}
+            onClick={() => { if (!statusChange.pending) setCancelToConfirm(false); }}
             style={{ position: "fixed", inset: 0, zIndex: 100001, backgroundColor: "rgba(0, 0, 0, 0.6)", backdropFilter: "blur(4px)" }}
           />
           <div
@@ -1286,19 +1295,22 @@ onRejectVoid,
               }}
             >
               <button
+                disabled={statusChange.pending}
                 onClick={() => setCancelToConfirm(false)}
                 style={{ padding: "8px 16px", borderRadius: 8, border: `1px solid ${border}`, background: cardBg, color: text, fontSize: 14, fontWeight: 600, cursor: "pointer" }}
               >
                 Keep Order
               </button>
               <button
-                onClick={() => {
-                  handleStatusChange("cancelled");
-                  setCancelToConfirm(false);
+                disabled={statusChange.pending}
+                aria-busy={statusChange.pending}
+                onClick={cancelOrder}
+                style={{
+                  padding: "8px 16px", borderRadius: 8, border: "none", background: "#dc2626", color: "white", fontSize: 14, fontWeight: 600,
+                  cursor: statusChange.pending ? "wait" : "pointer", opacity: statusChange.pending ? 0.6 : 1,
                 }}
-                style={{ padding: "8px 16px", borderRadius: 8, border: "none", background: "#dc2626", color: "white", fontSize: 14, fontWeight: 600, cursor: "pointer" }}
               >
-                Yes, Cancel
+                {statusChange.pending ? "Cancelling…" : "Yes, Cancel"}
               </button>
             </div>
           </div>

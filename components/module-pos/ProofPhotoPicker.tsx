@@ -51,6 +51,8 @@ export function useProofPhoto(orderId: string | undefined, kind: ProofKind, acti
   const blobRef = useRef<Blob | null>(null);
   const resultRef = useRef<ProofPayload>({});
   const abortRef = useRef<AbortController | null>(null);
+  // An upload is running: a second tap on Retry is ignored (api-pos issue #66).
+  const uploadingRef = useRef(false);
   const expiryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previewRef = useRef<string | null>(null);
 
@@ -59,6 +61,7 @@ export function useProofPhoto(orderId: string | undefined, kind: ProofKind, acti
   const release = useCallback(() => {
     abortRef.current?.abort();
     abortRef.current = null;
+    uploadingRef.current = false;
     if (expiryRef.current) clearTimeout(expiryRef.current);
     expiryRef.current = null;
     if (previewRef.current?.startsWith("blob:")) URL.revokeObjectURL(previewRef.current);
@@ -103,6 +106,7 @@ export function useProofPhoto(orderId: string | undefined, kind: ProofKind, acti
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
+    uploadingRef.current = true;
     setStatus("uploading");
     setError("");
     setCanRetry(false);
@@ -127,6 +131,8 @@ export function useProofPhoto(orderId: string | undefined, kind: ProofKind, acti
       setError(err instanceof ProofUploadError || err instanceof Error ? err.message : "The photo didn't upload. Attach it again.");
       // Retrying starts a fresh upload of the same shrunk photo, so nothing has to be chosen again.
       setCanRetry(true);
+    } finally {
+      if (abortRef.current === controller) uploadingRef.current = false;
     }
   }, [orderId, kind, attemptId, isReceipt]);
 
@@ -163,7 +169,7 @@ export function useProofPhoto(orderId: string | undefined, kind: ProofKind, acti
   }, [clear, upload, useStorage]);
 
   const retry = useCallback(() => {
-    if (blobRef.current) void upload(blobRef.current);
+    if (blobRef.current && !uploadingRef.current) void upload(blobRef.current);
   }, [upload]);
 
   const invalidate = useCallback((message: string) => {

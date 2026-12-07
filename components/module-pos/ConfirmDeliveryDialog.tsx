@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { createPortal } from "react-dom";
 import { DeliveryConfirmation, DeliveryConfirmationInput, Order, SubmitOutcome } from "@/components/module-pos/types";
 import { ProofPhotoField, isProofReferenceRefusal, useProofPhoto } from "./ProofPhotoPicker";
@@ -27,7 +28,8 @@ export function ConfirmDeliveryDialog({ isOpen, onClose, order, onSubmit }: Conf
   const [deliveredAt, setDeliveredAt] = useState("");
   const [courierReference, setCourierReference] = useState("");
   const [notes, setNotes] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submission = useSingleFlight();
+  const isSubmitting = submission.pending;
   const proof = useProofPhoto(order.id, "delivery", isOpen);
 
   useEffect(() => {
@@ -56,7 +58,7 @@ export function ConfirmDeliveryDialog({ isOpen, onClose, order, onSubmit }: Conf
 
   const handleSubmit = async () => {
     if (!canSubmit || !deliveredDate) return;
-    setIsSubmitting(true);
+    if (!submission.begin()) return;
     try {
       const outcome = await onSubmit({
         receivedBy: receivedBy.trim(),
@@ -68,7 +70,7 @@ export function ConfirmDeliveryDialog({ isOpen, onClose, order, onSubmit }: Conf
       if (outcome.ok) onClose();
       else if (isProofReferenceRefusal(outcome.message)) proof.invalidate(outcome.message!);
     } finally {
-      setIsSubmitting(false);
+      submission.end();
     }
   };
 

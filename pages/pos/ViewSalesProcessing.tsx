@@ -53,6 +53,7 @@ import StartingCashGate from "@/components/module-pos/StartingCashGate";
 import { GcashWalletCheckFields, useGcashWalletCheck } from "@/components/module-pos/GcashWalletCheck";
 import { gcashRefusalOf, type GcashEvidence, type GcashRefusal } from "@/components/module-pos/gcashReference";
 import { cn } from "@/lib/utils";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { isManager, isSuperUser } from "@/lib/portal/roles";
 
 import { ProductCatalogSkeleton, SalesProcessingSkeleton } from "@/components/shared/PageSkeleton";
@@ -282,7 +283,9 @@ export default function ViewSalesProcessing() {
     setCheckoutAttempt(id);
   };
   // Issue #28: the GCash wallet check needs the transfer's reference and receipt, tied to this attempt.
-  const [confirmingGcash, setConfirmingGcash] = useState(false);
+  // One sale request at a time, cash or GCash (api-pos issue #66).
+  const sale = useSingleFlight();
+  const confirmingGcash = sale.pending;
   const gcashCheck = useGcashWalletCheck({
     active: showGcashConfirm && showCheckoutDialog,
     attemptId: checkoutAttempt ?? undefined,
@@ -824,15 +827,11 @@ export default function ViewSalesProcessing() {
   // GCash prompt: record the sale only with the checked reference and the uploaded receipt.
   const confirmGcashSale = async () => {
     const evidence = gcashCheck.evidence();
-    if (!evidence || confirmingGcash) return;
-    setConfirmingGcash(true);
-    try {
-      const outcome = await confirmSale(evidence);
-      if (outcome.ok || outcome.closePrompt) setShowGcashConfirm(false);
-      else if (outcome.refusal) gcashCheck.applyRefusal(outcome.refusal);
-    } finally {
-      setConfirmingGcash(false);
-    }
+    if (!evidence) return;
+    const outcome = await sale.run(() => confirmSale(evidence));
+    if (!outcome) return;
+    if (outcome.ok || outcome.closePrompt) setShowGcashConfirm(false);
+    else if (outcome.refusal) gcashCheck.applyRefusal(outcome.refusal);
   };
 
 
@@ -1308,7 +1307,7 @@ export default function ViewSalesProcessing() {
       {showCheckoutDialog && !salesLocked && typeof document !== "undefined" && createPortal(
         <>
           <div
-            onClick={() => setShowCheckoutDialog(false)}
+            onClick={() => { if (!sale.pending) setShowCheckoutDialog(false); }}
             style={{ position: "fixed", inset: 0, zIndex: 99998, backgroundColor: "rgba(0, 0, 0, 0.6)" }}
           />
           <div
@@ -1549,18 +1548,20 @@ export default function ViewSalesProcessing() {
                 flexShrink: 0,
               }}
             >
-              <Button variant="outline" onClick={() => setShowCheckoutDialog(false)}>Cancel</Button>
+              <Button variant="outline" disabled={sale.pending} onClick={() => setShowCheckoutDialog(false)}>Cancel</Button>
               <Button
+                disabled={sale.pending}
+                aria-busy={sale.pending}
                 onClick={() => {
                   // Every GCash sale is checked against the company wallet before it is recorded.
                   if (paymentMethod === "gcash") {
                     setShowGcashConfirm(true);
                     return;
                   }
-                  confirmSale();
+                  void sale.run(() => confirmSale());
                 }}
               >
-                {isPreOrder ? "Process" : "Confirm"}
+                {sale.pending && paymentMethod !== "gcash" ? "Confirming…" : isPreOrder ? "Process" : "Confirm"}
               </Button>
             </div>
           </div>
