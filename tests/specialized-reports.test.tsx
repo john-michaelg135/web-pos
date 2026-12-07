@@ -1,0 +1,114 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+// Issue #57 (api-pos): the report selector beside the Sales Summary.
+
+const get = vi.fn();
+vi.mock("@/components/module-pos/api", () => ({ apiClient: { instance: { get: (...a: unknown[]) => get(...a) } } }));
+
+const { DailySalesReport, ProductPerformanceReport, reportsForRole, varianceText } = await import("@/components/module-pos/SpecializedReports");
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+const scope = {
+  report: "daily-sales",
+  title: "Daily Sales",
+  periodFrom: "2026-12-06T16:00:00Z",
+  periodTo: "2026-12-07T15:59:59Z",
+  businessDate: "2026-12-07",
+  generatedAt: "2026-12-07T10:00:00Z",
+  locationId: 8,
+  branchLabel: "Antipolo Store Branch",
+  units: "Amounts in Philippine pesos (₱), quantities in units.",
+  limitations: ["Close notes aren't recorded with a drawer count yet, so none are shown."],
+};
+
+const totals = (over: Record<string, number> = {}) => ({
+  grossSales: 1250, discounts: 50, returns: 20, netSales: 1180, otherIncome: 0, netSalesAndOtherIncome: 1180,
+  transactions: 2, unitsSold: 3, refundCount: 1, averageTransaction: 600, systemLosses: 0, unitsLost: 0, lossCount: 0, ...over,
+});
+
+const shift = (countedCash: number | null) => ({
+  entryId: 1, locationId: 8, branch: "Antipolo Store Branch", businessDate: "2026-12-07", openedBy: "Ana Cruz", openedAt: "2026-12-07T00:00:00Z",
+  openingCash: 300, cashTendered: 600, changeGiven: 100, keptChange: 0, cashSales: 500, cashRefunds: 0, nonCashReceipts: 250,
+  expectedCash: 800, countedCash, variance: countedCash == null ? null : countedCash - 800,
+  status: countedCash == null ? "Awaiting count" : "Counted", autoClosed: false,
+});
+
+const daily = (countedCash: number | null, staff: object = { detail: "summary", staffWithSales: 1, transactions: 2 }) => ({
+  scope, totals: totals(), byCategory: [], topProducts: [], byTender: [],
+  drawer: { shifts: [shift(countedCash)], totalVariance: countedCash == null ? null : countedCash - 800, awaitingCount: countedCash == null ? 1 : 0 },
+  staff,
+});
+
+describe("report menu", () => {
+  it("gives each role only the reports it may open", () => {
+    expect(reportsForRole("Manager")).toEqual(["daily-sales", "sales-summary", "product-performance", "inventory", "exceptions", "overview"]);
+    expect(reportsForRole("General Manager")).toContain("employee-performance");
+    expect(reportsForRole("CEO")).toContain("employee-performance");
+    expect(reportsForRole("Cashier")).toEqual(["daily-sales", "sales-summary"]);
+  });
+});
+
+describe("Daily Sales drawer", () => {
+  it("shows ₱10 short when ₱790 is counted against ₱800 expected", async () => {
+    get.mockResolvedValue({ data: daily(790) });
+    render(<DailySalesReport date="2026-12-07" locationId={8} preparedBy="Mira" />);
+    expect(await screen.findByText("₱10.00 short")).toBeTruthy();
+    expect(get).toHaveBeenCalledWith("/api-pos/analytics/reports/daily-sales", { params: { date: "2026-12-07", locationId: 8 } });
+  });
+
+  it("shows Awaiting count before the drawer is counted", async () => {
+    get.mockResolvedValue({ data: daily(null) });
+    render(<DailySalesReport date="2026-12-07" locationId={8} preparedBy="Mira" />);
+    expect(await screen.findByText("Awaiting count")).toBeTruthy();
+    expect(varianceText({ variance: 0, countedCash: 800 })).toBe("Balanced");
+  });
+
+  it("keeps a Manager on the staff summary, with no employee rows", async () => {
+    get.mockResolvedValue({ data: daily(790) });
+    render(<DailySalesReport date="2026-12-07" locationId={8} preparedBy="Mira" />);
+    expect(await screen.findByText("Staff who rang up sales")).toBeTruthy();
+    expect(screen.queryByText("Rank")).toBeNull();
+  });
+
+  it("clears the previous branch's figures while the next branch loads", async () => {
+    get.mockResolvedValueOnce({ data: daily(790) });
+    const view = render(<DailySalesReport date="2026-12-07" locationId={8} preparedBy="Mira" />);
+    await screen.findByText("₱10.00 short");
+    get.mockReturnValueOnce(new Promise(() => {}));
+    view.rerender(<DailySalesReport date="2026-12-07" locationId={9} preparedBy="Mira" />);
+    expect(screen.queryByText("₱10.00 short")).toBeNull();
+    expect(screen.getByRole("status", { name: "Loading Daily Sales" })).toBeTruthy();
+  });
+
+  it("says why a report was refused", async () => {
+    get.mockRejectedValue({ response: { status: 403, data: { message: "You do not have access to this location." } } });
+    render(<DailySalesReport date="2026-12-07" locationId={9} preparedBy="Mira" />);
+    expect(await screen.findByText("You do not have access to this location.")).toBeTruthy();
+  });
+});
+
+describe("Product Performance", () => {
+  it("shows an unavailable margin instead of a zero", async () => {
+    const row = {
+      variationId: 13, sku: "PV-1", productName: "Polvoron", variationName: "Pack", category: "Sweets",
+      unitsSold: 0, unitsReturned: 0, grossSales: 0, discounts: 0, returns: 0, netSales: 0,
+      cogs: null, grossProfit: null, grossMarginPercent: null, marginNote: "Unavailable: no net sales", onHand: 10, stockedNoSales: true,
+    };
+    get.mockResolvedValue({
+      data: {
+        scope: { ...scope, report: "product-performance", title: "Product Performance", businessDate: null },
+        rows: [row], topSellers: [], slowMovers: [row], highMargin: [], lowMargin: [],
+        totals: { products: 1, unitsSold: 0, unitsReturned: 0, netSales: 0, cogs: null, grossProfit: null, grossMarginPercent: null, costCoveragePercent: 0, productsMissingCost: 0, stockedNoSales: 1 },
+      },
+    });
+    render(<ProductPerformanceReport dateFrom="a" dateTo="b" locationId={8} preparedBy="Mira" />);
+    await waitFor(() => expect(screen.getAllByText("No sales").length).toBeGreaterThan(0));
+    expect(screen.getAllByText("Unavailable").length).toBeGreaterThan(0);
+  });
+});

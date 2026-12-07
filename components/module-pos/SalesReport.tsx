@@ -37,8 +37,10 @@ export interface SalesTotals {
   transactions: number;
   unitsSold: number;
   refundCount: number;
-  /** Average sale value: gross sales less discounts, over transactions. */
+  /** Average sale value: gross sales less discounts, over transactions (unavailable when there are none). */
   averageTransaction: number;
+  /** Units sold over transactions; null (unavailable) when there were no transactions. */
+  averageUnitsPerTransaction?: number | null;
   /** Stock losses at selling price: a disclosure, never deducted from net sales. */
   systemLosses: number;
   unitsLost: number;
@@ -153,15 +155,25 @@ interface SalesReportProps extends SalesReportMeta {
   afterKeyFigures?: ReactNode;
   /** Change it to load the report again with the same filters (e.g. after its figures changed). */
   reloadKey?: number;
+  /** Sales Summary filters; the cashier filter is the General Manager's and the Owner's only. */
+  filters?: SalesSummaryFilters;
 }
+
+export interface SalesSummaryFilters {
+  category?: string;
+  paymentMethod?: string;
+  cashierId?: number;
+}
+
+export const hasSummaryFilters = (f?: SalesSummaryFilters) => !!(f?.category || f?.paymentMethod || f?.cashierId);
 
 // Table look shared with the Order Management and Location Management tables.
 // Number headers use !text-right because pos-overrides.css forces th to text-align: left !important.
-const TH = "px-5 py-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider whitespace-nowrap";
-const TR = "hover:bg-muted/10 transition-colors border-b border-border last:border-b-0";
-const TD = "px-5 py-3.5 text-sm align-middle";
-const NUM = "text-right tabular-nums whitespace-nowrap";
-const TOTAL_ROW = "border-t-2 border-border bg-muted/30 font-semibold text-foreground";
+export const TH = "px-5 py-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider whitespace-nowrap";
+export const TR = "hover:bg-muted/10 transition-colors border-b border-border last:border-b-0";
+export const TD = "px-5 py-3.5 text-sm align-middle";
+export const NUM = "text-right tabular-nums whitespace-nowrap";
+export const TOTAL_ROW = "border-t-2 border-border bg-muted/30 font-semibold text-foreground";
 
 
 const pesoFmt = new Intl.NumberFormat("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -169,15 +181,15 @@ const pesoFmt = new Intl.NumberFormat("en-PH", { minimumFractionDigits: 2, maxim
 /** Accounting style: negatives in parentheses. */
 export const peso = (n: number) => (n < 0 ? `(₱${pesoFmt.format(-n)})` : `₱${pesoFmt.format(n)}`);
 /** A deduction line (discounts, returns) shown as a negative. */
-const deduction = (n: number) => (n === 0 ? peso(0) : `(₱${pesoFmt.format(n)})`);
-const count = (n: number) => n.toLocaleString("en-PH");
+export const deduction = (n: number) => (n === 0 ? peso(0) : `(₱${pesoFmt.format(n)})`);
+export const count = (n: number) => n.toLocaleString("en-PH");
 /** Approved returns; positive lowers net sales. */
 const netReturns = (t: { returns: number }) => t.returns;
 const gross = (t: { grossSales: number }) => t.grossSales;
 const returnsCell = (t: { returns: number }) => deduction(t.returns);
-const pct = (n: number) => `${n.toFixed(1)}%`;
+export const pct = (n: number) => `${n.toFixed(1)}%`;
 
-const manilaDate = (iso: string, opts: Intl.DateTimeFormatOptions) =>
+export const manilaDate = (iso: string, opts: Intl.DateTimeFormatOptions) =>
   new Date(iso).toLocaleDateString("en-PH", { timeZone: "Asia/Manila", ...opts });
 
 export function formatPeriod(from: string | null, to: string | null) {
@@ -232,7 +244,7 @@ function PercentChange({ current, previous, goodWhen = "up" }: { current: number
   );
 }
 
-function Section({ number, title, subtitle, children, className }: {
+export function Section({ number, title, subtitle, children, className }: {
   number: number;
   title: string;
   subtitle?: string;
@@ -259,7 +271,7 @@ function Section({ number, title, subtitle, children, className }: {
   );
 }
 
-function TableFrame({ children, minWidth = 640 }: { children: ReactNode; minWidth?: number }) {
+export function TableFrame({ children, minWidth = 640 }: { children: ReactNode; minWidth?: number }) {
   return (
     <div className="overflow-x-auto rounded-xl border border-border print:overflow-visible print:rounded-md">
       <table className="w-full text-left border-collapse print:!min-w-0" style={{ minWidth }}>
@@ -269,7 +281,7 @@ function TableFrame({ children, minWidth = 640 }: { children: ReactNode; minWidt
   );
 }
 
-function Empty({ children }: { children: ReactNode }) {
+export function Empty({ children }: { children: ReactNode }) {
   return <p className="text-sm text-muted-foreground m-0 py-6 text-center">{children}</p>;
 }
 
@@ -344,7 +356,7 @@ function PendingRefundsTable({ payable }: { payable: PendingRefunds }) {
 }
 
 /** Breakdown table for branch / channel / payment method lines. */
-function BreakdownTable({ heading, lines, total, detailed }: {
+export function BreakdownTable({ heading, lines, total, detailed }: {
   heading: string;
   lines: SalesLine[];
   total: SalesTotals;
@@ -647,10 +659,10 @@ function TrendChart({ data }: { data: SalesReportData }) {
  * income-statement sales section (gross → discounts → returns → net) against the
  * previous period, then breakdowns by branch, channel, payment method, product and day.
  */
-export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchLabel, preparedBy, onData, signature, afterKeyFigures, reloadKey = 0 }: SalesReportProps) {
+export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchLabel, preparedBy, onData, signature, afterKeyFigures, reloadKey = 0, filters }: SalesReportProps) {
   // The result remembers which filters it was loaded for; any other filters mean it's still loading.
-  const requestKey = `${dateFrom ?? ""}|${dateTo ?? ""}|${locationId ?? ""}|${reloadKey}`;
-  const [result, setResult] = useState<{ key: string; data: SalesReportData | null } | null>(null);
+  const requestKey = `${dateFrom ?? ""}|${dateTo ?? ""}|${locationId ?? ""}|${reloadKey}|${filters?.category ?? ""}|${filters?.paymentMethod ?? ""}|${filters?.cashierId ?? ""}`;
+  const [result, setResult] = useState<{ key: string; data: SalesReportData | null; error?: string } | null>(null);
   const isLoading = result?.key !== requestKey;
   const data = isLoading ? null : result.data;
   const failed = !isLoading && !data;
@@ -660,7 +672,14 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
     onData?.(null);
     apiClient.instance
       .get<SalesReportData>("/api-pos/analytics/sales-report", {
-        params: { DateFrom: dateFrom || undefined, DateTo: dateTo || undefined, LocationId: locationId },
+        params: {
+          DateFrom: dateFrom || undefined,
+          DateTo: dateTo || undefined,
+          LocationId: locationId,
+          Category: filters?.category || undefined,
+          PaymentMethod: filters?.paymentMethod || undefined,
+          CashierId: filters?.cashierId || undefined,
+        },
       })
       .then(({ data }) => {
         if (cancelled) return;
@@ -670,7 +689,8 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
       .catch((err) => {
         if (cancelled) return;
         console.error("Failed to load the sales report:", err);
-        setResult({ key: requestKey, data: null });
+        const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+        setResult({ key: requestKey, data: null, error: message });
       });
     return () => {
       cancelled = true;
@@ -695,7 +715,7 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
     return (
       <div className="rounded-2xl border border-border bg-card p-10 text-center">
         <p className="text-sm font-semibold text-foreground m-0">The sales report could not be loaded.</p>
-        <p className="text-xs text-muted-foreground mt-1 m-0">Check your connection and try again.</p>
+        <p className="text-xs text-muted-foreground mt-1 m-0">{result?.error ?? "Check your connection and try again."}</p>
       </div>
     );
   }
@@ -727,13 +747,21 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
     { label: "Other income: kept change (misc.)", current: cur.keptChange ?? 0, previous: prev ? prev.keptChange ?? 0 : undefined, kind: "money", indent: true },
     { label: "Net sales and other income", current: cur.netSalesAndOtherIncome ?? cur.netSales, previous: prev ? prev.netSalesAndOtherIncome ?? prev.netSales : undefined, kind: "money", subtotal: true },
   ];
-  const statRows: { label: string; current: number; previous?: number; money: boolean; goodWhen?: GoodWhen }[] = [
+  // An average with no transactions to divide by is unavailable, not zero.
+  const avgSale = (t?: SalesTotals) => (t && t.transactions > 0 ? t.averageTransaction : undefined);
+  const avgUnits = (t?: SalesTotals) => (t && t.transactions > 0 && t.averageUnitsPerTransaction != null ? t.averageUnitsPerTransaction : undefined);
+  const statRows: { label: string; current?: number; previous?: number; money: boolean; decimals?: boolean; goodWhen?: GoodWhen; hasPrevious?: boolean }[] = [
     { label: "Number of transactions", current: cur.transactions, previous: prev?.transactions, money: false },
     { label: "Units sold", current: cur.unitsSold, previous: prev?.unitsSold, money: false },
     { label: "Refunds approved", current: cur.refundCount, previous: prev?.refundCount, money: false, goodWhen: "down" },
     { label: "Units lost (stock losses)", current: cur.unitsLost ?? 0, previous: prev?.unitsLost, money: false, goodWhen: "down" },
-    { label: "Average sale value", current: cur.averageTransaction, previous: prev?.averageTransaction, money: true },
+    { label: "Average sale value (₱ per transaction)", current: avgSale(cur), previous: avgSale(prev), money: true, hasPrevious: !!prev },
+    { label: "Average units per transaction", current: avgUnits(cur), previous: avgUnits(prev), money: false, decimals: true, hasPrevious: !!prev },
   ];
+  const statText = (r: (typeof statRows)[number], v?: number, isPrevious = false) =>
+    v === undefined
+      ? isPrevious && !r.hasPrevious ? "—" : "Unavailable"
+      : r.money ? peso(v) : r.decimals ? v.toFixed(2) : count(v);
 
   const productTotals = data.byProduct.reduce(
     (t, p) => ({
@@ -790,7 +818,12 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 break-inside-avoid print:grid-cols-4 print:gap-3">
               <KeyFigure label="Net sales" value={peso(cur.netSales)} current={cur.netSales} previous={prev?.netSales} />
               <KeyFigure label="Transactions" value={count(cur.transactions)} current={cur.transactions} previous={prev?.transactions} money={false} />
-              <KeyFigure label="Average sale value" value={peso(cur.averageTransaction)} current={cur.averageTransaction} previous={prev?.averageTransaction} />
+              <KeyFigure
+                label="Average sale value"
+                value={cur.transactions > 0 ? peso(cur.averageTransaction) : "Unavailable"}
+                current={cur.averageTransaction}
+                previous={prev && prev.transactions > 0 && cur.transactions > 0 ? prev.averageTransaction : undefined}
+              />
               <KeyFigure label="Units sold" value={count(cur.unitsSold)} current={cur.unitsSold} previous={prev?.unitsSold} money={false} />
             </div>
 
@@ -857,12 +890,16 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
                   {statRows.map((r) => (
                     <tr key={r.label} className={TR}>
                       <td className={cn(TD, "text-muted-foreground font-medium")}>{r.label}</td>
-                      <td className={cn(TD, NUM, "text-foreground")}>{r.money ? peso(r.current) : count(r.current)}</td>
+                      <td className={cn(TD, NUM, r.current === undefined ? "text-muted-foreground italic" : "text-foreground")}>{statText(r, r.current)}</td>
                       <td className={cn(TD, NUM, "text-muted-foreground")}>
-                        {r.previous === undefined ? "—" : r.money ? peso(r.previous) : count(r.previous)}
+                        {r.previous === undefined && !r.hasPrevious ? "—" : statText(r, r.previous, true)}
                       </td>
-                      <td className={cn(TD, NUM)}><ChangeText current={r.current} previous={r.previous} money={r.money} goodWhen={r.goodWhen} /></td>
-                      <td className={cn(TD, NUM)}><PercentChange current={r.current} previous={r.previous} goodWhen={r.goodWhen} /></td>
+                      <td className={cn(TD, NUM)}>
+                        {r.current === undefined || r.decimals ? <span className="text-muted-foreground">—</span> : <ChangeText current={r.current} previous={r.previous} money={r.money} goodWhen={r.goodWhen} />}
+                      </td>
+                      <td className={cn(TD, NUM)}>
+                        {r.current === undefined ? <span className="text-muted-foreground">—</span> : <PercentChange current={r.current} previous={r.previous} goodWhen={r.goodWhen} />}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -1122,7 +1159,11 @@ export function salesReportXlsx(data: SalesReportData, meta: SalesReportMeta): B
   rows.push(["Units sold", data.current.unitsSold, prev?.unitsSold ?? null]);
   rows.push(["Refunds approved", data.current.refundCount, prev?.refundCount ?? null]);
   rows.push(["Units lost (stock losses)", data.current.unitsLost ?? 0, prev?.unitsLost ?? null]);
-  rows.push(["Average sale value", money(data.current.averageTransaction), prev ? money(prev.averageTransaction) : null]);
+  // Unavailable, not zero, when there is no transaction to divide by.
+  const avg = (t: SalesTotals): Cell => (t.transactions > 0 ? money(t.averageTransaction) : "Unavailable");
+  const units = (t: SalesTotals): Cell => (t.transactions > 0 && t.averageUnitsPerTransaction != null ? t.averageUnitsPerTransaction.toFixed(2) : "Unavailable");
+  rows.push(["Average sale value", avg(data.current), prev ? avg(prev) : null]);
+  rows.push(["Average units per transaction", units(data.current), prev ? units(prev) : null]);
   blank();
 
   const rp = data.pendingRefunds;
