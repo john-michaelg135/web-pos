@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { Loader2, PackagePlus } from "lucide-react";
 import { apiClient } from "@/components/module-pos/api";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,8 @@ export function variantOptionLabel(v: RequestableVariant): string {
   return [v.productName, [name, sku ? `SKU ${sku}` : ""].filter(Boolean).join(" · ")].filter(Boolean).join(" — ");
 }
 
+const noSubscribe = () => () => {};
+
 type Variants =
   | { key: string; status: "ready"; items: RequestableVariant[] }
   | { key: string; status: "error" };
@@ -61,6 +64,9 @@ export function RequestStockLauncher({
   onSubmit: (draft: StockRequestDraft) => Promise<boolean>;
 }) {
   const launcher = useRef<HTMLButtonElement>(null);
+  // The button lives in <body>: the page wrapper's slide-in animation leaves a transform on it,
+  // which would pin a fixed child to the page instead of the screen. Client-only, after hydration.
+  const inBrowser = useSyncExternalStore(noSubscribe, () => true, () => false);
   const [open, setOpen] = useState(false);
   const [branchId, setBranchId] = useState("");
   const [variationId, setVariationId] = useState("");
@@ -135,19 +141,21 @@ export function RequestStockLauncher({
 
   return (
     <>
-      {branches.length > 0 && (
-        <button
-          ref={launcher}
-          type="button"
-          aria-label="Request stock"
-          title="Request stock"
-          onClick={openForm}
-          // Above the phone tab bar (h-16), under dialogs (z-[9999]).
-          className="fixed bottom-[5.5rem] right-6 z-40 flex size-12 items-center justify-center rounded-full bg-[#5b2a86] text-white shadow-lg shadow-[#5b2a86]/30 transition hover:bg-[#4a2270] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b794d6] focus-visible:ring-offset-2 md:bottom-6"
-        >
-          <PackagePlus className="size-5" aria-hidden />
-        </button>
-      )}
+      {inBrowser &&
+        createPortal(
+          <button
+            ref={launcher}
+            type="button"
+            aria-label="Request stock"
+            title="Request stock"
+            onClick={openForm}
+            // Always in the screen's lower-right corner (above the phone tab bar, h-16), under dialogs (z-[9999]).
+            className="fixed bottom-[5.5rem] right-6 z-40 flex size-12 items-center justify-center rounded-full bg-[#5b2a86] text-white shadow-lg shadow-[#5b2a86]/30 transition hover:bg-[#4a2270] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b794d6] focus-visible:ring-offset-2 md:bottom-6"
+          >
+            <PackagePlus className="size-5" aria-hidden />
+          </button>,
+          document.body,
+        )}
       <Dialog open={open} onOpenChange={(next) => !submitting && setOpen(next)}>
         <DialogContent
           className="w-[calc(100vw-2rem)] max-w-[32rem] flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0"

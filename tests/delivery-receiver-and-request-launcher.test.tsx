@@ -248,6 +248,17 @@ describe("Request stock launcher", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("stays pinned to the screen: rendered in <body>, outside the animated page wrapper", () => {
+    const { container } = render(
+      <div className="animate-page-in" style={{ transform: "translateX(0)" }}>
+        <RequestStockLauncher branches={[]} fixedLocationId={null} onSubmit={vi.fn()} />
+      </div>,
+    );
+    expect(launcher().parentElement).toBe(document.body); // shown even before the branches load
+    expect(container.contains(launcher())).toBe(false);
+    expect(launcher().className.split(" ")).toEqual(expect.arrayContaining(["fixed", "right-6", "md:bottom-6"]));
+  });
+
   it("uses the page's branch when it is already chosen", async () => {
     render(<RequestStockLauncher branches={branches} fixedLocationId={9} onSubmit={vi.fn()} />);
     fireEvent.click(launcher());
