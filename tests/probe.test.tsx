@@ -12,7 +12,7 @@ import { guard } from "@/lib/portal/guard";
 import { rolesForPath } from "@/lib/portal/modules";
 import { mayOpenProbe } from "@/lib/portal/roles";
 import {
-  alertTime, anomalyQuery, cardsForTab, confusionCounts, percentText, reportDate, trainingWindow, type ProbeModelReport, emptyAlertsMessage, evidenceLines, latestRequest, minOrdersOf, recordDate, scanNote, statusActions, statusBody, statusTone,
+  alertTime, anomalyQuery, cardsForTab, confusionCounts, modelStillReplaying, percentText, reportDate, trainingWindow, type ProbeModelReport, emptyAlertsMessage, evidenceLines, latestRequest, minOrdersOf, recordDate, scanNote, statusActions, statusBody, statusTone,
   notEnoughMessage, scopeQuery, statValue, updatedLabel, type ProbeAnomalyAlert, type ProbeAnomalyDetail, type ProbeAnomalyPage, type ProbeInsight,
 } from "@/lib/probe";
 import { toast } from "@/lib/toast";
@@ -197,6 +197,7 @@ const MODEL_REPORT: ProbeModelReport = {
   ],
   metrics: { precision: 0.3, recall: 0.0211, f1: 0.0395, confusionMatrix: [[830, 7], [139, 3]], labelSource: "proxy: robust z-score >= 3.5" },
   reviews: { new: 6, reviewed: 3, dismissed: 1 },
+  scan: { lastSuccessAt: "2026-12-05T00:10:00Z", failing: false, scannedWithArtifactId: "iforest_20261204_233645", historyReplayed: true },
 };
 
 const alertOf = (over: Partial<ProbeAnomalyAlert> = {}): ProbeAnomalyAlert => ({
@@ -288,6 +289,14 @@ describe("Model accuracy report helpers", () => {
     });
     expect(confusionCounts(null)).toBeNull();
     expect(confusionCounts([[1, 2, 3]])).toBeNull();
+  });
+
+  it("knows when a newly deployed model is still re-checking past sales (api-pos#53)", () => {
+    expect(modelStillReplaying(MODEL_REPORT)).toBe(false);
+    expect(modelStillReplaying({ ...MODEL_REPORT, scan: { ...MODEL_REPORT.scan!, historyReplayed: false } })).toBe(true);
+    // An older api-pos sends no scan: say nothing rather than guess.
+    expect(modelStillReplaying({ ...MODEL_REPORT, scan: undefined })).toBe(false);
+    expect(modelStillReplaying({ ...MODEL_REPORT, deployed: false, scan: { ...MODEL_REPORT.scan!, historyReplayed: false } })).toBe(false);
   });
 
   it("dates the training window in Philippine time", () => {
@@ -488,6 +497,21 @@ describe("Anomaly alerts panel", () => {
     expect(report.textContent).not.toContain("Trained on 979 orders");
     expect(report.textContent).not.toContain("Its alerts here");
     expect(report.textContent).not.toContain("not a fraud rate");
+  });
+
+  it("notes when a newly deployed model is still checking past sales, without naming the model file", async () => {
+    modelHandler = () => ok({ ...MODEL_REPORT, scan: { ...MODEL_REPORT.scan!, scannedWithArtifactId: "iforest_20261128_180000", historyReplayed: false } });
+    openPage();
+    const report = await screen.findByRole("region", { name: "Model accuracy report" });
+    expect(await within(report).findByText(/^This model was just put to use\. Probe is still checking past sales/)).toBeTruthy();
+    expect(report.textContent).not.toContain("iforest_");
+    cleanup();
+
+    modelHandler = () => ok(MODEL_REPORT);
+    openPage();
+    const done = await screen.findByRole("region", { name: "Model accuracy report" });
+    await within(done).findByText("Precision");
+    expect(done.textContent).not.toContain("This model was just put to use");
   });
 
   it("says when no model is deployed, and when the report couldn't load", async () => {

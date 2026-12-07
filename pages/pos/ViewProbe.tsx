@@ -16,7 +16,7 @@ import { MODULES, PROBE_PATH } from "@/lib/portal/modules";
 import { isGeneralManager, isSuperUser, mayOpenProbe } from "@/lib/portal/roles";
 import {
   ALERT_FILTERS, ALERT_STATUS_STYLE, CONFIDENCE_LABELS, CONFIDENCE_SHORT, briefFallback, PRIORITY_LABELS, PROBE_TABS, RISK_STYLE, STATUS_STYLE, TAB_LABELS, alertTime,
-  anomalyQuery, cardsForTab, confusionCounts, percentText, reportDate, trainingWindow, type ProbeModelReport, emptyAlertsMessage, evidenceLines, latestRequest, minOrdersOf, notEnoughMessage, recordDate, scanNote, scopeQuery, statValue, statusActions,
+  anomalyQuery, cardsForTab, confusionCounts, modelStillReplaying, percentText, reportDate, trainingWindow, type ProbeModelReport, emptyAlertsMessage, evidenceLines, latestRequest, minOrdersOf, notEnoughMessage, recordDate, scanNote, scopeQuery, statValue, statusActions,
   statusBody, statusTone, updatedLabel, type AnomalyFilter, type AnomalyRisk, type AnomalyStatus, type ProbeAnomalyAlert, type ProbeAnomalyDetail,
   type ProbeAnomalyPage, type ProbeConfidence, type ProbeEvidenceRecord, type ProbeInsight, type ProbeInsights, type ProbeScopeInfo, type ProbeStats, type ProbeTab,
 } from "@/lib/probe";
@@ -757,6 +757,12 @@ function ModelReport({ report, loading, error, onRetry }: {
             <ReportFact label="Sales it learned from" value={trainingWindow(report)} />
             <ReportFact label="Expected share flagged" value={percentText(report.contamination)} />
           </dl>
+
+          {modelStillReplaying(report) && (
+            <p role="status" className="m-0 text-xs text-muted-foreground">
+              This model was just put to use. Probe is still checking past sales with it, so more alerts may appear soon.
+            </p>
+          )}
 
           {report.metrics ? (
             <>
