@@ -22,6 +22,9 @@ const BRAND_FILL = "bg-[linear-gradient(135deg,var(--primary),#8a52bf)]";
 const LOW_FILL = "bg-[linear-gradient(135deg,#dc2626,#f87171)]";
 // Stock bars are thin, so they need a stronger left-to-right sweep for the gradient to read.
 const BRAND_BAR = "bg-[linear-gradient(90deg,var(--primary),#9d5fd6,#c9a3f0)]";
+// View Stock buttons are solid: brand purple, or red for low stock.
+const BRAND_BUTTON = "bg-primary";
+const LOW_BUTTON = "bg-red-600";
 
 interface StockLevelGridProps {
   selectedLocation: string;
@@ -237,7 +240,7 @@ export function StockLevelGrid({ selectedLocation, searchQuery, viewMode, onAdju
                     <button
                       onClick={() => openStock(stock)}
                       className={`shrink-0 h-9 px-4 text-xs font-semibold rounded-lg transition-colors ${
-                        isLowStock ? `${LOW_FILL} text-white shadow-sm shadow-red-500/25` : `${BRAND_FILL} text-white shadow-sm shadow-primary/25`
+                        isLowStock ? `${LOW_BUTTON} text-white shadow-sm shadow-red-500/25` : `${BRAND_BUTTON} text-white shadow-sm shadow-primary/25`
                       }`}
                     >
                       View Stock
@@ -302,7 +305,7 @@ export function StockLevelGrid({ selectedLocation, searchQuery, viewMode, onAdju
                       <td className="px-6 py-4">
                         <div className="flex justify-center">
                           {isLowStock ? (
-                            <span className="bg-error-50 dark:bg-error-500/10 text-error-600 dark:text-error-400 text-[10px] font-bold px-2.5 py-1 rounded-lg border border-error-100 dark:border-error-900/50 flex items-center gap-1.5">
+                            <span className="bg-error-50 dark:bg-error-500/10 text-error-600 dark:text-error-400 text-[10px] font-bold px-2.5 py-1 rounded-lg flex items-center gap-1.5">
                               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
                                 <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
                                 <path d="M12 9v4" />
@@ -311,7 +314,7 @@ export function StockLevelGrid({ selectedLocation, searchQuery, viewMode, onAdju
                               LOW STOCK
                             </span>
                           ) : (
-                            <span className="bg-success-50 dark:bg-success-500/10 text-success-600 dark:text-success-400 text-[10px] font-bold px-2.5 py-1 rounded-lg border border-success-100 dark:border-success-900/50">
+                            <span className="bg-success-50 dark:bg-success-500/10 text-success-600 dark:text-success-400 text-[10px] font-bold px-2.5 py-1 rounded-lg">
                               IN STOCK
                             </span>
                           )}
@@ -326,8 +329,8 @@ export function StockLevelGrid({ selectedLocation, searchQuery, viewMode, onAdju
                               onClick={() => openStock(stock)}
                               className={`px-3 py-1.5 text-white text-xs font-bold rounded-lg transition-all shadow-sm ${
                                 isLowStock
-                                  ? `${LOW_FILL} hover:opacity-90 shadow-red-500/20`
-                                  : `${BRAND_FILL} hover:opacity-90 shadow-primary/25`
+                                  ? `${LOW_BUTTON} hover:opacity-90 shadow-red-500/20`
+                                  : `${BRAND_BUTTON} hover:opacity-90 shadow-primary/25`
                               }`}
                             >
                               View Stock
@@ -401,7 +404,7 @@ export function StockLevelGrid({ selectedLocation, searchQuery, viewMode, onAdju
                         </div>
 
                         {isLowStock ? (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-md bg-destructive/10 text-destructive border border-destructive/20">
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-md bg-destructive/10 text-destructive">
                             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
                               <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
                               <path d="M12 9v4" />
@@ -410,7 +413,7 @@ export function StockLevelGrid({ selectedLocation, searchQuery, viewMode, onAdju
                             LOW STOCK
                           </span>
                         ) : (
-                          <span className="inline-flex items-center text-[10px] font-bold px-2 py-1 rounded-md bg-primary/10 text-primary border border-primary/20">
+                          <span className="inline-flex items-center text-[10px] font-bold px-2 py-1 rounded-md bg-primary/10 text-primary">
                             IN STOCK
                           </span>
                         )}
@@ -452,8 +455,8 @@ export function StockLevelGrid({ selectedLocation, searchQuery, viewMode, onAdju
                           }}
                           className={`w-full py-2.5 text-xs font-semibold rounded-lg transition-all duration-200 ${
                             isLowStock
-                              ? `${LOW_FILL} text-white hover:opacity-90 shadow-sm shadow-red-500/25`
-                              : `${BRAND_FILL} text-white hover:opacity-90 shadow-sm shadow-primary/25`
+                              ? `${LOW_BUTTON} text-white hover:opacity-90 shadow-sm shadow-red-500/25`
+                              : `${BRAND_BUTTON} text-white hover:opacity-90 shadow-sm shadow-primary/25`
                           }`}
                         >
                           View Stock

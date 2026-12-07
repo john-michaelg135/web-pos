@@ -156,25 +156,28 @@ export default function StockAdjustmentFormDialog({
   const signerRole = signerRoleFor(lossReason);
   const signerLabel = signerRoleLabel(signerRole);
   const signerLocation = isOpen && mode === "loss" ? stock?.locationId : undefined;
-  const [employees, setEmployees] = useState<{ locationId: number; names: string[]; failed?: boolean } | null>(null);
+  // Expired and Spoiled are verified by someone else: api-pos leaves the signed-in manager out of that list
+  // (and refuses their name when the loss is saved). The list is loaded again when the signer role changes.
+  const rosterKey = signerLocation == null ? null : `${signerLocation}:${signerRole ?? ""}`;
+  const [employees, setEmployees] = useState<{ key: string; names: string[]; failed?: boolean } | null>(null);
   useEffect(() => {
-    if (signerLocation == null) {
-      setEmployees(null);
-      return;
-    }
+    // No list while the loss form is closed; a stale one is ignored because its key no longer matches.
+    if (signerLocation == null || rosterKey == null) return;
     const controller = new AbortController();
-    async function loadEmployees(locationId: number) {
-      const response = await fetch(`/api/pos/inventory/stock/${locationId}/signers`, { signal: controller.signal });
+    async function loadEmployees(locationId: number, key: string) {
+      const response = await fetch(`/api/pos/inventory/stock/${locationId}/signers?reason=${encodeURIComponent(lossReason)}`, { signal: controller.signal });
       if (!response.ok) throw new Error("Staff directory unavailable");
       const names: string[] = await response.json();
-      if (!controller.signal.aborted) setEmployees({ locationId, names });
+      if (!controller.signal.aborted) setEmployees({ key, names });
     }
-    void loadEmployees(signerLocation).catch(() => {
-      if (!controller.signal.aborted) setEmployees({ locationId: signerLocation, names: [], failed: true });
+    void loadEmployees(signerLocation, rosterKey).catch(() => {
+      if (!controller.signal.aborted) setEmployees({ key: rosterKey, names: [], failed: true });
     });
     return () => controller.abort();
-  }, [signerLocation]);
-  const roster = employees?.locationId === signerLocation ? employees : null;
+    // lossReason is read only for the request; the list changes with the signer role, not each reason.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rosterKey]);
+  const roster = employees && employees.key === rosterKey ? employees : null;
   const signatureLabel = signerRole === "VerifiedBy" ? "Signature of the verifier" : "Signature of the person responsible";
   const localSignerErrors = stockLossSignerErrors(lossReason, signerName, signature);
   const signerNameError = serverErrors.signerName ?? (signerChecked ? localSignerErrors.signerName : undefined);
@@ -477,7 +480,7 @@ export default function StockAdjustmentFormDialog({
                         name="loss-reason"
                         value={r.value}
                         checked={lossReason === r.value}
-                        onChange={() => { setLossReason(r.value); setConfirmingLoss(false); }}
+                        onChange={() => { if (signerRoleFor(r.value) !== signerRole) resetSigner(); setLossReason(r.value); setConfirmingLoss(false); }}
                         className="sr-only"
                       />
                       {r.label}
@@ -504,7 +507,7 @@ export default function StockAdjustmentFormDialog({
                 <p className="m-0 text-sm font-semibold text-foreground">{signerLabel}</p>
                 <p className="m-0 mt-0.5 text-xs text-muted-foreground">
                   {signerRole === "VerifiedBy"
-                    ? `The person who verified that the stock ${lossReason === "Spoiled" ? "spoiled" : "expired"} selects their name and signs.`
+                    ? `Another employee who verified that the stock ${lossReason === "Spoiled" ? "spoiled" : "expired"} selects their name and signs. You can't verify a loss you record.`
                     : "The person responsible for the loss selects their name and signs."}
                   {" "}You stay on record as the manager who recorded it.
                 </p>

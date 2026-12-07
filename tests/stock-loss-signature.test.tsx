@@ -61,7 +61,8 @@ describe("signer role follows the reason", () => {
 const stock = { variationId: "11", productName: "Ube Halaya", variationName: "UH-300|Jar|300g", location: "Makati Branch", locationId: 8, quantity: 10, lowStockThreshold: 2 };
 
 async function renderForm(onRecordLoss: (loss: StockLossInput) => Promise<boolean | object>) {
-  vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(["Ben Santos"]));
+  // A fresh Response each call: the list loads again when the signer role changes.
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json(["Ben Santos"]));
   render(
     <StockAdjustmentFormDialog
       isOpen
@@ -78,7 +79,7 @@ async function renderForm(onRecordLoss: (loss: StockLossInput) => Promise<boolea
   );
   fireEvent.click(screen.getByRole("tab", { name: "Record loss" }));
   await waitFor(() => expect(screen.getByLabelText(/^Verified by/).hasAttribute("disabled")).toBe(false));
-  expect(fetch).toHaveBeenCalledWith("/api/pos/inventory/stock/8/signers", expect.anything());
+  expect(fetch).toHaveBeenCalledWith("/api/pos/inventory/stock/8/signers?reason=Expired", expect.anything());
   expect(isAllowedPosEndpoint("GET", "inventory/stock/8/signers")).toBe(true);
   fireEvent.change(screen.getByLabelText(/Units lost/), { target: { value: "3" } });
 }
@@ -86,8 +87,10 @@ async function renderForm(onRecordLoss: (loss: StockLossInput) => Promise<boolea
 const recordButton = () => screen.getByRole("button", { name: "Record loss" });
 const pad = () => screen.getByRole("img", { name: /^Signature of/ });
 
-function selectEmployee() {
-  fireEvent.click(screen.getByLabelText(/^(Verified by|Person responsible)/));
+async function selectEmployee() {
+  const select = screen.getByLabelText(/^(Verified by|Person responsible)/);
+  await waitFor(() => expect(select.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(select);
   fireEvent.click(screen.getByRole("button", { name: "Ben Santos" }));
 }
 
@@ -132,7 +135,7 @@ describe("Record a loss form", () => {
     const record = vi.fn();
     await renderForm(record);
     choose("Expired");
-    selectEmployee();
+    await selectEmployee();
     sign();
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
 
@@ -146,9 +149,12 @@ describe("Record a loss form", () => {
     const record = vi.fn(async () => true);
     await renderForm(record);
     choose("Damaged");
-    selectEmployee();
+    await selectEmployee();
     sign();
-    choose("Spoiled"); // draft switched before submitting
+    choose("Spoiled"); // draft switched before submitting: the verifier is someone new, so the signer starts again
+    expect(screen.getByLabelText(/^Verified by/).textContent).not.toContain("Ben Santos");
+    await selectEmployee();
+    sign();
 
     fireEvent.click(recordButton());
     const confirm = screen.getByRole("alertdialog");
@@ -163,10 +169,19 @@ describe("Record a loss form", () => {
     expect(screen.getByLabelText(/^Verified by/).textContent).toContain("Select an employee");
   });
 
+  it("asks for a verifier list without the recording manager for Expired and Spoiled", async () => {
+    await renderForm(vi.fn());
+    choose("Mishandled");
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/pos/inventory/stock/8/signers?reason=Mishandled", expect.anything()));
+    choose("Spoiled");
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/pos/inventory/stock/8/signers?reason=Spoiled", expect.anything()));
+    expect(screen.getByText(/You can't verify a loss you record/)).toBeTruthy();
+  });
+
   it("shows the API's refusal on the field it names", async () => {
     await renderForm(vi.fn(async () => ({ signature: "The signature is blank. Sign in the box before saving." })));
     choose("Damaged");
-    selectEmployee();
+    await selectEmployee();
     sign();
     fireEvent.click(recordButton());
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Confirm" })));
