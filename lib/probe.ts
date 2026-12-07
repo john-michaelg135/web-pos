@@ -328,7 +328,16 @@ export interface ProbeModelReport {
   metrics: ProbeModelMetrics | null;
   /** This model's own alerts in the viewer's branches, by review status. */
   reviews: { new: number; reviewed: number; dismissed: number };
+  /**
+   * The scanner's progress with this model (api-pos#53). A newly deployed model first re-checks past sales; until
+   * `historyReplayed` is true its alerts may still be added. Absent from older api-pos versions.
+   */
+  scan?: { lastSuccessAt: string | null; failing: boolean; scannedWithArtifactId: string | null; historyReplayed: boolean };
 }
+
+/** True while a newly deployed model is still re-checking past sales. False when unknown (older api-pos). */
+export const modelStillReplaying = (report: Pick<ProbeModelReport, "deployed" | "scan">) =>
+  report.deployed && report.scan != null && !report.scan.historyReplayed;
 
 /** "30.0%": one decimal, so a small recall like 2.1% doesn't read as 0%. */
 export const percentText = (share: number | null | undefined) => (share == null || !Number.isFinite(share) ? "—" : `${(share * 100).toFixed(1)}%`);
