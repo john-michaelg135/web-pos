@@ -8,6 +8,8 @@ import { useTheme } from "@/context/ThemeContext";
 export interface CustomSelectOption {
   value: string;
   label: React.ReactNode;
+  /** Shown in the list but can't be picked. */
+  disabled?: boolean;
 }
 
 export interface CustomSelectProps extends Pick<React.ButtonHTMLAttributes<HTMLButtonElement>, "id" | "aria-label" | "aria-invalid" | "aria-describedby"> {
@@ -177,16 +179,20 @@ export function CustomSelect({
               <button
                 key={opt.value}
                 type="button"
+                disabled={opt.disabled}
+                aria-disabled={opt.disabled || undefined}
                 onPointerDown={(e) => {
                   e.stopPropagation();
+                  if (opt.disabled) return;
                   onChange(opt.value);
                   setIsOpen(false);
                 }}
                 onClick={() => {
+                  if (opt.disabled) return;
                   onChange(opt.value);
                   setIsOpen(false);
                 }}
-                className={isSelected ? "bg-primary/10" : "bg-transparent hover:bg-muted"}
+                className={isSelected ? "bg-primary/10" : opt.disabled ? "bg-transparent" : "bg-transparent hover:bg-muted"}
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -197,10 +203,11 @@ export function CustomSelect({
                   borderRadius: 8,
                   textAlign: "left",
                   color: text,
+                  opacity: opt.disabled ? 0.5 : 1,
                   border: "none",
                   fontSize: 13,
                   fontWeight: 500,
-                  cursor: "pointer",
+                  cursor: opt.disabled ? "not-allowed" : "pointer",
                   transition: "background 0.15s",
                 }}
               >

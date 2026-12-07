@@ -29,9 +29,14 @@ import {
   InventoryReport,
   ProductPerformanceReport,
   REPORTS,
+  RETAIL_OVERVIEW_ENABLED,
   RetailOverviewReport,
+  reportEnabled,
   reportsForRole,
+  scopeNotes,
+  scopePeriodLabel,
   specializedReportXlsx,
+  viewerFor,
   useReportOptions,
   type DrillDown,
   type ReportKey,
@@ -39,7 +44,7 @@ import {
 } from "@/components/module-pos/SpecializedReports";
 import { MONEY_AUDIT_NOTES, MoneyAuditPrint, moneyAuditXlsx } from "@/components/module-pos/MoneyAuditReport";
 import { PrintSignDialog } from "@/components/module-pos/PrintSignDialog";
-import { useSalesReportSubmission } from "@/components/module-pos/salesReportSubmission";
+import { useSalesReportSubmission, type SubmissionTarget } from "@/components/module-pos/salesReportSubmission";
 import { OnlineSalesReport, OnlineSalesSummary } from "@/components/module-pos/OnlineSalesReport";
 
 import { Button } from "@/components/ui/button";
@@ -69,7 +74,7 @@ export function ViewSalesAnalytics() {
   const [savedSignature, setSavedSignature] = useState<string | null>(null);
   // Submit: sign, then email the reviewed report to the owner (Managers and General Managers).
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitTarget, setSubmitTarget] = useState<{ dateFrom?: string; dateTo?: string; locationId?: number; fingerprint?: string }>({});
+  const [submitTarget, setSubmitTarget] = useState<SubmissionTarget>({});
   const [reportReload, setReportReload] = useState(0);
   const [reportChanged, setReportChanged] = useState(false);
 
@@ -99,7 +104,13 @@ export function ViewSalesAnalytics() {
   // menu and enforces it, and the role's own rule fills in until it answers.
   const reportOptions = useReportOptions(undefined);
   const roleReports = reportsForRole(authUser?.role);
-  const availableReports = reportOptions ? roleReports.filter((r) => reportOptions.reports.includes(r)) : roleReports;
+  // The menu lists what the role may open; a turned-off report (the Retail Overview) shows as
+  // unavailable and can't be opened, even from a ?report= link, so it is never requested.
+  const menuReports = reportOptions
+    ? roleReports.filter((r) => reportOptions.reports.includes(r) || !reportEnabled(r))
+    : roleReports;
+  const availableReports = menuReports.filter(reportEnabled);
+  const reportViewer = viewerFor(authUser?.role);
   const activeReport = useUrlParam<ReportKey>("report", availableReports, "sales-summary");
   const [dailyDate, setDailyDate] = useState(() => new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10)); // today in Manila
   const [summaryFilters, setSummaryFilters] = useState<SalesSummaryFilters>({});
@@ -282,20 +293,45 @@ export function ViewSalesAnalytics() {
       setSpecialData(data ? ({ key, data } as SpecializedReportData) : null);
   const summaryFiltered = hasSummaryFilters(summaryFilters);
 
+  // Every report but the Retail Overview can be signed and emailed to the owner.
+  const submittable = activeReport !== "overview";
+  const submitReady = isSummary ? !!reportData : !!specialData && specialData.key === activeReport;
   const openSubmit = () => {
-    if (!reportData) return;
-    // The snapshot the manager reviewed: this period, this branch scope, these figures.
-    setSubmitTarget({
-      dateFrom: getStartOfDay(dateFrom),
-      dateTo: getEndOfDay(dateTo),
-      locationId: filterLocation,
-      fingerprint: reportData.fingerprint,
-    });
+    if (isSummary) {
+      if (!reportData) return;
+      // The snapshot the manager reviewed: this period, this branch scope, these figures.
+      setSubmitTarget({
+        report: "sales-summary",
+        dateFrom: getStartOfDay(dateFrom),
+        dateTo: getEndOfDay(dateTo),
+        locationId: filterLocation,
+        fingerprint: reportData.fingerprint,
+      });
+    } else {
+      if (!specialData || specialData.key === "overview") return;
+      const scope = specialData.data.scope;
+      const exceptions = specialData.key === "exceptions" ? specialData.data : null;
+      setSubmitTarget({
+        report: specialData.key,
+        // Daily Sales: the business day the report was read for, at its branch.
+        dateFrom: specialData.key === "daily-sales" ? scope.periodFrom ?? undefined : getStartOfDay(dateFrom),
+        dateTo: specialData.key === "daily-sales" ? scope.periodTo ?? undefined : getEndOfDay(dateTo),
+        locationId: specialData.key === "daily-sales" ? dailyLocation : filterLocation,
+        fingerprint: scope.fingerprint,
+        eventType: exceptions?.eventType ?? undefined,
+        eventStatus: exceptions?.status ?? undefined,
+      });
+    }
     setReportChanged(false);
     submission.begin();
     setIsSubmitting(true);
   };
-  const submitNeedsDates = !dateFrom || !dateTo;
+  const submitNeedsDates = !isDaily && (!dateFrom || !dateTo);
+  const activeLabel = REPORTS.find((r) => r.key === activeReport)?.label ?? "Sales Report";
+  const submitTitle = isSummary ? "Sales Report" : activeLabel;
+  const submitNotes = isSummary ? SALES_REPORT_NOTES : specialData && specialData.key !== "overview" ? scopeNotes(specialData.data.scope) : [];
+  const submitPeriod = isSummary || !specialData ? reportMeta.periodLabel : scopePeriodLabel(specialData.data.scope);
+  const submitBranch = isSummary || !specialData ? reportMeta.branchLabel : specialData.data.scope.branchLabel;
 
   const handleDownloadMoneyAuditXlsx = () => {
     downloadFile(moneyAuditXlsx(moneyAuditRecords, auditMeta), `${reportFileStem("money-audit")}.xlsx`);
@@ -391,7 +427,11 @@ export function ViewSalesAnalytics() {
                       setSpecialData(null);
                       setUrlParam("report", val);
                     }}
-                    options={REPORTS.filter((r) => availableReports.includes(r.key)).map((r) => ({ value: r.key, label: r.label }))}
+                    options={REPORTS.filter((r) => menuReports.includes(r.key)).map((r) => ({
+                      value: r.key,
+                      label: reportEnabled(r.key) ? r.label : `${r.label} (temporarily unavailable)`,
+                      disabled: !reportEnabled(r.key),
+                    }))}
                   />
                 </div>
               </>
@@ -440,12 +480,12 @@ export function ViewSalesAnalytics() {
                     <Download className="h-4 w-4" />
                     Excel
                   </Button>
-                  {!isAudit && isSummary && canSubmitReport && (
+                  {!isAudit && submittable && canSubmitReport && (
                     <Button
                       variant="outline"
                       className="gap-2"
-                      disabled={!reportData || submitNeedsDates || summaryFiltered}
-                      title={summaryFiltered ? "Clear the filters to submit the whole report" : submitNeedsDates ? "Pick a period with a start and end date to submit it" : "Sign and email this report to the owner"}
+                      disabled={!submitReady || submitNeedsDates || (isSummary && summaryFiltered)}
+                      title={isSummary && summaryFiltered ? "Clear the filters to submit the whole report" : submitNeedsDates ? "Pick a period with a start and end date to submit it" : "Sign and email this report to the owner"}
                       onClick={openSubmit}
                     >
                       <Send className="h-4 w-4" />
@@ -541,25 +581,25 @@ export function ViewSalesAnalytics() {
         <TabsContent value="analytics" className="subtab-content mt-0">
           {activeTab === "analytics" && activeReport === "daily-sales" && (
             dailyLocation ? (
-              <DailySalesReport date={dailyDate} locationId={dailyLocation} preparedBy={reportMeta.preparedBy} onData={keep("daily-sales")} />
+              <DailySalesReport key={reportReload} date={dailyDate} locationId={dailyLocation} preparedBy={reportMeta.preparedBy} onData={keep("daily-sales")} viewer={reportViewer} />
             ) : (
               <p className="rounded-2xl border border-border bg-card p-10 text-center text-sm text-muted-foreground m-0">Pick a branch to see its business day.</p>
             )
           )}
           {activeTab === "analytics" && activeReport === "product-performance" && (
-            <ProductPerformanceReport dateFrom={getStartOfDay(dateFrom)} dateTo={getEndOfDay(dateTo)} locationId={filterLocation} preparedBy={reportMeta.preparedBy} onData={keep("product-performance")} />
+            <ProductPerformanceReport key={reportReload} dateFrom={getStartOfDay(dateFrom)} dateTo={getEndOfDay(dateTo)} locationId={filterLocation} preparedBy={reportMeta.preparedBy} onData={keep("product-performance")} />
           )}
           {activeTab === "analytics" && activeReport === "inventory" && (
-            <InventoryReport dateFrom={getStartOfDay(dateFrom)} dateTo={getEndOfDay(dateTo)} locationId={filterLocation} preparedBy={reportMeta.preparedBy} onData={keep("inventory")} />
+            <InventoryReport key={reportReload} dateFrom={getStartOfDay(dateFrom)} dateTo={getEndOfDay(dateTo)} locationId={filterLocation} preparedBy={reportMeta.preparedBy} onData={keep("inventory")} />
           )}
           {activeTab === "analytics" && activeReport === "employee-performance" && (
-            <EmployeePerformanceReport dateFrom={getStartOfDay(dateFrom)} dateTo={getEndOfDay(dateTo)} locationId={filterLocation} preparedBy={reportMeta.preparedBy} onData={keep("employee-performance")} />
+            <EmployeePerformanceReport key={reportReload} dateFrom={getStartOfDay(dateFrom)} dateTo={getEndOfDay(dateTo)} locationId={filterLocation} preparedBy={reportMeta.preparedBy} onData={keep("employee-performance")} />
           )}
           {activeTab === "analytics" && activeReport === "exceptions" && (
-            <ExceptionsReport dateFrom={getStartOfDay(dateFrom)} dateTo={getEndOfDay(dateTo)} locationId={filterLocation} preparedBy={reportMeta.preparedBy} onData={keep("exceptions")} />
+            <ExceptionsReport key={reportReload} dateFrom={getStartOfDay(dateFrom)} dateTo={getEndOfDay(dateTo)} locationId={filterLocation} preparedBy={reportMeta.preparedBy} onData={keep("exceptions")} />
           )}
-          {activeTab === "analytics" && activeReport === "overview" && (
-            <RetailOverviewReport dateFrom={getStartOfDay(dateFrom)} dateTo={getEndOfDay(dateTo)} locationId={filterLocation} preparedBy={reportMeta.preparedBy} onData={keep("overview")} onOpen={openReport} />
+          {RETAIL_OVERVIEW_ENABLED && activeTab === "analytics" && activeReport === "overview" && (
+            <RetailOverviewReport dateFrom={getStartOfDay(dateFrom)} dateTo={getEndOfDay(dateTo)} locationId={filterLocation} preparedBy={reportMeta.preparedBy} onData={keep("overview")} onOpen={openReport} viewer={reportViewer} />
           )}
           {isSummary && (
           <SalesReport
@@ -630,17 +670,17 @@ export function ViewSalesAnalytics() {
         <PrintSignDialog
           open={isSubmitting}
           onOpenChange={setIsSubmitting}
-          title="Sales Report"
-          notes={SALES_REPORT_NOTES}
+          title={submitTitle}
+          notes={submitNotes}
           signerName={reportMeta.preparedBy}
           savedSignature={savedSignature}
           onSaveSignature={saveSignature}
           onConfirm={() => undefined}
           submission={{
             details: [
-              ["Report", "Sales Report (signed PDF)"],
-              ["Period", reportMeta.periodLabel],
-              ["Branch", reportMeta.branchLabel],
+              ["Report", `${submitTitle} (signed PDF)`],
+              [isDaily ? "Business day" : "Period", submitPeriod],
+              ["Branch", submitBranch],
               ["Signed by", `${reportMeta.preparedBy}${authUser?.role ? ` (${authUser.role === "POS Manager" ? "Manager" : authUser.role})` : ""}`],
             ],
             recipient: submission.settings?.recipient ?? null,

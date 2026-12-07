@@ -651,7 +651,7 @@ function SalesSummarySkeleton() {
 function ReportSectionSkeleton({ number, title, subtitle, children }: {
   number: number;
   title: string;
-  subtitle: string;
+  subtitle?: string;
   children: ReactNode;
 }) {
   return (
@@ -661,7 +661,7 @@ function ReportSectionSkeleton({ number, title, subtitle, children }: {
           <span className="text-primary mr-2 tabular-nums">{number}.</span>
           {title}
         </p>
-        <p className="text-xs text-muted-foreground mt-1 m-0">{subtitle}</p>
+        {subtitle && <p className="text-xs text-muted-foreground mt-1 m-0">{subtitle}</p>}
       </div>
       {children}
     </section>
@@ -672,13 +672,16 @@ const REPORT_TH = "px-5 py-4 text-xs font-semibold text-muted-foreground upperca
 const REPORT_TD = "px-5 py-3.5 text-sm align-middle";
 
 /** A report table: real headers, placeholder rows (first column text, the rest figures), and an optional total row. */
-function ReportTableSkeleton({ headers, rows, minWidth, total = true, firstWidth = 140 }: {
+function ReportTableSkeleton({ headers, rows, minWidth, total = true, firstWidth = 140, text = [] }: {
   headers: string[];
   rows: number;
   minWidth: number;
   total?: boolean;
   firstWidth?: number;
+  /** Columns after the first that hold text (left-aligned), not figures. */
+  text?: number[];
 }) {
+  const right = (i: number) => i > 0 && !text.includes(i);
   return (
     <div className="overflow-hidden rounded-xl border border-border">
       <div className="overflow-x-auto">
@@ -686,7 +689,7 @@ function ReportTableSkeleton({ headers, rows, minWidth, total = true, firstWidth
           <thead>
             <tr className="border-b border-border bg-muted/30">
               {headers.map((h, i) => (
-                <th key={h} className={cn(REPORT_TH, i > 0 && "!text-right")}>{h}</th>
+                <th key={h || i} className={cn(REPORT_TH, right(i) && "!text-right")}>{h}</th>
               ))}
             </tr>
           </thead>
@@ -694,10 +697,10 @@ function ReportTableSkeleton({ headers, rows, minWidth, total = true, firstWidth
             {Array.from({ length: rows }, (_, r) => (
               <tr key={r} className="border-b border-border last:border-b-0">
                 {headers.map((h, i) => (
-                  <td key={h} className={REPORT_TD}>
+                  <td key={h || i} className={REPORT_TD}>
                     <Bone
-                      className={cn("h-3.5 rounded-md", i > 0 && "ml-auto")}
-                      style={{ width: i === 0 ? firstWidth - (r % 3) * 20 : 64 + ((r + i) % 3) * 12 }}
+                      className={cn("h-3.5 rounded-md", right(i) && "ml-auto")}
+                      style={{ width: i === 0 ? firstWidth - (r % 3) * 20 : text.includes(i) ? 96 - ((r + i) % 3) * 14 : 64 + ((r + i) % 3) * 12 }}
                     />
                   </td>
                 ))}
@@ -706,8 +709,8 @@ function ReportTableSkeleton({ headers, rows, minWidth, total = true, firstWidth
             {total && (
               <tr className="border-t-2 border-border bg-muted/30">
                 {headers.map((h, i) => (
-                  <td key={h} className={cn(REPORT_TD, "font-semibold text-foreground")}>
-                    {i === 0 ? "Total" : <Bone className="h-4 w-20 ml-auto rounded-md" />}
+                  <td key={h || i} className={cn(REPORT_TD, "font-semibold text-foreground")}>
+                    {i === 0 ? "Total" : right(i) ? <Bone className="h-4 w-20 ml-auto rounded-md" /> : null}
                   </td>
                 ))}
               </tr>
@@ -1183,4 +1186,285 @@ export function RouteSkeleton({ pathname }: { pathname: string }) {
   }
   if (pathname === "/") return <DashboardSkeleton />;
   return <PageSkeleton />;
+}
+
+// ── The other reports (api-pos issue #57): each skeleton follows its live layout in
+// components/module-pos/SpecializedReports.tsx: same letterhead details, key figures, numbered
+// sections, headings and table columns. Keep them in step when a live report changes.
+
+export type SpecializedReportSkeletonKey =
+  | "daily-sales"
+  | "product-performance"
+  | "inventory"
+  | "employee-performance"
+  | "exceptions"
+  | "overview";
+
+function LetterheadSkeleton({ title, period, details }: { title: string; period: string; details: string[] }) {
+  return (
+    <div className="rounded-2xl border border-border bg-card overflow-hidden">
+      <div className="h-1.5 bg-primary/30" />
+      <div className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+        <div className="space-y-2">
+          <Bone className="h-3 w-28 rounded-md" />
+          <p className="text-xl font-bold tracking-tight text-foreground m-0">{title}</p>
+          <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
+            <span>{period}</span>
+            <Bone className="h-4 w-44 rounded-md" />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-3">
+          {details.map((label) => (
+            <div key={label} className="space-y-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground m-0">{label}</p>
+              <Bone className="h-4 w-28 rounded-md" />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Key figure cards; `notes` marks the cards whose live version has a line under the figure. */
+function FiguresSkeleton({ labels, notes = [] }: { labels: string[]; notes?: string[] }) {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      {labels.map((label) => (
+        <div key={label} className="rounded-xl border border-border bg-muted/30 p-4">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground m-0">{label}</p>
+          <Bone className="h-8 w-32 rounded-lg mt-2 mb-1" />
+          {notes.includes(label) && <Bone className="h-3 w-36 rounded-md mt-2" />}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function AboutFiguresSkeleton() {
+  return (
+    <section className="rounded-2xl border border-border bg-muted/20 p-5 text-sm">
+      <p className="text-sm font-semibold text-foreground m-0 mb-3">About these figures</p>
+      <div className="space-y-2">
+        <Bone className="h-3.5 w-3/4 rounded-md" />
+        <Bone className="h-3.5 w-2/3 rounded-md" />
+        <Bone className="h-3.5 w-1/2 rounded-md" />
+      </div>
+    </section>
+  );
+}
+
+/** Gross sales less discounts and returns, as Daily Sales shows it. */
+function SalesLinesSkeleton() {
+  const lines = [
+    { label: "Gross sales" },
+    { label: "Less: Sales discounts (Senior Citizen / PWD)", indent: true },
+    { label: "Less: Sales returns (approved refunds)", indent: true },
+    { label: "Net sales", strong: true },
+  ];
+  return (
+    <div className="overflow-hidden rounded-xl border border-border">
+      <table className="w-full text-left border-collapse" style={{ minWidth: 420 }}>
+        <tbody>
+          {lines.map((l) => (
+            <tr key={l.label} className={l.strong ? "border-t-2 border-border bg-primary/5" : "border-b border-border"}>
+              <td className={cn(REPORT_TD, l.indent && "pl-9", l.strong ? "font-bold text-foreground" : "font-medium text-muted-foreground")}>{l.label}</td>
+              <td className={REPORT_TD}>
+                <Bone className={cn("ml-auto rounded-md", l.strong ? "h-4 w-24" : "h-3.5 w-20")} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Two figure tiles, as the staff summary and the overview's side panels show them. */
+function TilesSkeleton({ labels }: { labels: string[] }) {
+  return (
+    <div className="grid grid-cols-2 gap-4">
+      {labels.map((label) => (
+        <div key={label} className="rounded-xl border border-border bg-muted/30 p-4">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground m-0">{label}</p>
+          <Bone className="h-6 w-20 rounded-md mt-1.5" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const EMPLOYEE_HEADERS = ["Rank", "Employee", "Branch", "Sales", "Returns", "Net sales", "Transactions", "Avg transaction", "Hours worked", "Upsells"];
+const PRODUCT_HEADERS = ["Product", "Category", "Sold", "Returned", "Net sales", "COGS", "Gross profit", "Gross margin", "On hand"];
+const DRAWER_HEADERS = ["Shift", "Opening cash", "Cash tendered", "Change given", "Cash refunds", "Expected cash", "Counted cash", "Variance", "Non-cash receipts"];
+
+function EmployeesSkeleton({ rows }: { rows: number }) {
+  return <ReportTableSkeleton headers={EMPLOYEE_HEADERS} rows={rows} minWidth={980} firstWidth={40} text={[1, 2]} />;
+}
+
+function StaffSkeleton({ employees }: { employees: boolean }) {
+  if (employees) return <EmployeesSkeleton rows={4} />;
+  return (
+    <div className="space-y-4">
+      <TilesSkeleton labels={["Staff who rang up sales", "Transactions"]} />
+      <p className="text-xs text-muted-foreground m-0">Each employee&apos;s figures are in the General Manager&apos;s Employee Performance report.</p>
+    </div>
+  );
+}
+
+/**
+ * The report named by `report` while it loads. `employees` and `drawer` follow what the viewer's
+ * role sees in the live report (the employee table and the cash drawer section).
+ */
+export function SpecializedReportSkeleton({ report, employees = false, drawer = false }: {
+  report: SpecializedReportSkeletonKey;
+  employees?: boolean;
+  drawer?: boolean;
+}) {
+  const details = ["Branch", "Prepared by", "Generated"];
+  let n = 0;
+  const next = () => ++n;
+
+  switch (report) {
+    case "daily-sales":
+      return (
+        <div aria-hidden className="space-y-6">
+          <LetterheadSkeleton title="Daily Sales" period="Business day" details={details} />
+          <FiguresSkeleton labels={["Net sales", "Transactions", "Average sale value", "Units sold"]} />
+          <ReportSectionSkeleton number={next()} title="Sales" subtitle="Gross sales less discounts and approved returns">
+            <SalesLinesSkeleton />
+          </ReportSectionSkeleton>
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+            <ReportSectionSkeleton number={next()} title="Sales by category">
+              <ReportTableSkeleton headers={["Category", "Transactions", "Net sales", "% of net"]} rows={3} minWidth={420} />
+            </ReportSectionSkeleton>
+            <ReportSectionSkeleton number={next()} title="Tender" subtitle="By the payment method the POS recorded on each sale">
+              <ReportTableSkeleton headers={["Payment method", "Transactions", "Net sales", "% of net"]} rows={2} minWidth={420} />
+            </ReportSectionSkeleton>
+          </div>
+          <ReportSectionSkeleton number={next()} title="Top five products" subtitle="Best sellers by units">
+            <ReportTableSkeleton headers={["Product", "Units sold", "Net sales"]} rows={5} minWidth={560} firstWidth={180} total={false} />
+          </ReportSectionSkeleton>
+          {drawer && (
+            <ReportSectionSkeleton
+              number={next()}
+              title="Cash drawer"
+              subtitle="Expected cash = opening cash + cash tendered − change given − cash refunds. GCash and other wallet receipts don't go into the drawer."
+            >
+              <ReportTableSkeleton headers={DRAWER_HEADERS} rows={1} minWidth={980} firstWidth={180} total={false} />
+            </ReportSectionSkeleton>
+          )}
+          <ReportSectionSkeleton number={next()} title="Staff activity">
+            <StaffSkeleton employees={employees} />
+          </ReportSectionSkeleton>
+          <AboutFiguresSkeleton />
+        </div>
+      );
+
+    case "product-performance":
+      return (
+        <div aria-hidden className="space-y-6">
+          <LetterheadSkeleton title="Product Performance" period="For the period" details={details} />
+          <FiguresSkeleton labels={["Net sales", "Units sold", "Gross margin", "Stocked, no sales"]} notes={["Gross margin"]} />
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+            <ReportSectionSkeleton number={next()} title="Top sellers" subtitle="By units sold">
+              <ReportTableSkeleton headers={PRODUCT_HEADERS} rows={5} minWidth={1100} firstWidth={160} text={[1]} total={false} />
+            </ReportSectionSkeleton>
+            <ReportSectionSkeleton number={next()} title="Slow movers" subtitle="Stocked products with the fewest units sold">
+              <ReportTableSkeleton headers={PRODUCT_HEADERS} rows={5} minWidth={1100} firstWidth={160} text={[1]} total={false} />
+            </ReportSectionSkeleton>
+          </div>
+          <ReportSectionSkeleton number={next()} title="Margin ranking" subtitle="Products whose gross margin is available">
+            <ReportTableSkeleton headers={PRODUCT_HEADERS} rows={3} minWidth={1100} firstWidth={160} text={[1]} total={false} />
+          </ReportSectionSkeleton>
+          <ReportSectionSkeleton number={next()} title="All products" subtitle="Best net sales first; stocked products with no sales included">
+            <ReportTableSkeleton headers={PRODUCT_HEADERS} rows={8} minWidth={1100} firstWidth={160} text={[1]} total={false} />
+          </ReportSectionSkeleton>
+          <AboutFiguresSkeleton />
+        </div>
+      );
+
+    case "inventory":
+      return (
+        <div aria-hidden className="space-y-6">
+          <LetterheadSkeleton title="Inventory" period="For the period" details={["Branch", "Stock as of", "Prepared by", "Generated"]} />
+          <FiguresSkeleton labels={["Units on hand", "Out of stock", "Low stock", "Recorded losses"]} notes={["Units on hand", "Recorded losses"]} />
+          <ReportSectionSkeleton number={next()} title="Recorded shrinkage by reason" subtitle="Transfers, deliveries and approved returns are never counted as losses">
+            <ReportTableSkeleton headers={["Source", "Reason", "Records", "Units lost", "Value (selling price)"]} rows={3} minWidth={620} firstWidth={110} text={[1]} total={false} />
+          </ReportSectionSkeleton>
+          <ReportSectionSkeleton number={next()} title="Stock by branch and SKU" subtitle="Live on-hand balance, with what moved during the period">
+            <Bone className="h-10 w-[200px] rounded-xl mb-4" />
+            <ReportTableSkeleton
+              headers={["Branch", "Product", "On hand", "Status", "Sold", "Transfers in", "Deliveries in", "Returns to stock", "Adjustments", "Units lost", "Loss value"]}
+              rows={8}
+              minWidth={1240}
+              firstWidth={150}
+              text={[1, 3]}
+              total={false}
+            />
+          </ReportSectionSkeleton>
+          <AboutFiguresSkeleton />
+        </div>
+      );
+
+    case "employee-performance":
+      return (
+        <div aria-hidden className="space-y-6">
+          <LetterheadSkeleton title="Employee Performance" period="For the period" details={details} />
+          <FiguresSkeleton labels={["Net sales", "Transactions", "Employees with sales", "Unattributed net sales"]} />
+          <ReportSectionSkeleton number={1} title="Employees" subtitle="Ranked by net sales">
+            <EmployeesSkeleton rows={6} />
+          </ReportSectionSkeleton>
+          <AboutFiguresSkeleton />
+        </div>
+      );
+
+    case "exceptions":
+      return (
+        <div aria-hidden className="space-y-6">
+          <LetterheadSkeleton title="Discounts, Voids & Refunds" period="For the period" details={details} />
+          <FiguresSkeleton labels={["Discounts", "Voids", "Cancellations", "Refunds"]} notes={["Discounts", "Voids", "Cancellations", "Refunds"]} />
+          <ReportSectionSkeleton number={1} title="Summary" subtitle="Approved refunds in the period, each request counted once (the Sales Summary's returns)">
+            <ReportTableSkeleton headers={["Event", "Status", "Count", "Amount"]} rows={4} minWidth={520} firstWidth={100} text={[1]} total={false} />
+          </ReportSectionSkeleton>
+          <ReportSectionSkeleton number={2} title="Events" subtitle="Select a row for its order, dates and the people involved">
+            <ReportTableSkeleton
+              headers={["", "Date", "Event", "Order", "Branch", "Status", "Initiated by", "Approved by", "Amount"]}
+              rows={6}
+              minWidth={1040}
+              firstWidth={16}
+              text={[1, 2, 3, 4, 5, 6, 7]}
+              total={false}
+            />
+          </ReportSectionSkeleton>
+          <AboutFiguresSkeleton />
+        </div>
+      );
+
+    case "overview":
+      return (
+        <div aria-hidden className="space-y-6">
+          <LetterheadSkeleton title="Retail Overview" period="For the period" details={details} />
+          <FiguresSkeleton labels={["Net sales", "Transactions", "Average sale value", "Refunds pending"]} notes={["Net sales", "Refunds pending"]} />
+          <ReportSectionSkeleton number={next()} title="Actions" subtitle="Findings to verify, with the branch, reference and value behind each">
+            <div className="space-y-3">
+              {[0, 1, 2].map((i) => <Bone key={i} className="h-14 w-full rounded-xl" />)}
+            </div>
+          </ReportSectionSkeleton>
+          <ReportSectionSkeleton number={next()} title="Sales breakdown" subtitle="By channel, payment method and category">
+            <ReportTableSkeleton headers={["Channel", "Transactions", "Net sales", "% of net"]} rows={3} minWidth={420} />
+          </ReportSectionSkeleton>
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+            <ReportSectionSkeleton number={next()} title="Profit and discounts"><TilesSkeleton labels={["Gross profit", "Discounts"]} /></ReportSectionSkeleton>
+            <ReportSectionSkeleton number={next()} title="Inventory exceptions"><TilesSkeleton labels={["Out of stock", "Low stock"]} /></ReportSectionSkeleton>
+          </div>
+          <ReportSectionSkeleton number={next()} title="Discounts, voids and refunds">
+            <ReportTableSkeleton headers={["Event", "Status", "Count", "Amount"]} rows={3} minWidth={520} firstWidth={100} text={[1]} total={false} />
+          </ReportSectionSkeleton>
+          <ReportSectionSkeleton number={next()} title="Staff activity">
+            <StaffSkeleton employees={employees} />
+          </ReportSectionSkeleton>
+        </div>
+      );
+  }
 }
