@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import {
@@ -16,7 +17,7 @@ import { MODULES, PROBE_PATH } from "@/lib/portal/modules";
 import { isGeneralManager, isSuperUser, mayOpenProbe } from "@/lib/portal/roles";
 import {
   ALERT_FILTERS, ALERT_STATUS_STYLE, CONFIDENCE_LABELS, CONFIDENCE_SHORT, briefFallback, PRIORITY_LABELS, PROBE_TABS, RISK_STYLE, STATUS_STYLE, TAB_LABELS, alertTime,
-  anomalyQuery, cardsForTab, confusionCounts, modelStillReplaying, percentText, reportDate, trainingWindow, type ProbeModelReport, emptyAlertsMessage, evidenceLines, latestRequest, minOrdersOf, notEnoughMessage, recordDate, scanNote, scopeQuery, statValue, statusActions,
+  anomalyQuery, cardsForTab, linkedAlertId, confusionCounts, modelStillReplaying, percentText, reportDate, trainingWindow, type ProbeModelReport, emptyAlertsMessage, evidenceLines, latestRequest, minOrdersOf, notEnoughMessage, recordDate, scanNote, scopeQuery, statValue, statusActions,
   statusBody, statusTone, updatedLabel, type AnomalyFilter, type AnomalyRisk, type AnomalyStatus, type ProbeAnomalyAlert, type ProbeAnomalyDetail,
   type ProbeAnomalyPage, type ProbeConfidence, type ProbeEvidenceRecord, type ProbeInsight, type ProbeInsights, type ProbeScopeInfo, type ProbeStats, type ProbeTab,
 } from "@/lib/probe";
@@ -983,11 +984,40 @@ export function ViewProbe() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openAlert?.alertId, locationId, detailReload]);
 
+  // Copilot links to the alert it explains as /probe?alert=ALT-… (issue #55): it opens here once the branch is known.
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const linkedAlert = linkedAlertId(searchParams?.get("alert"));
+  const forgetLinkedAlert = useCallback(() => {
+    if (linkedAlert) router.replace(PROBE_PATH, { scroll: false });
+  }, [linkedAlert, router]);
+
+  // Opened once per link: picking another branch afterwards doesn't look it up again.
+  const openedLink = useRef<string | null>(null);
+  useEffect(() => {
+    if (!scope || !linkedAlert || openedLink.current === linkedAlert) return;
+    openedLink.current = linkedAlert;
+    let cancelled = false;
+    const query = locationId === null ? "" : `?locationId=${locationId}`;
+    fetch(`/api-pos/probe/anomaly-alerts/${encodeURIComponent(linkedAlert)}${query}`, { cache: "no-store", credentials: "same-origin" })
+      .then((r) => json<ProbeAnomalyDetail>(r))
+      .then((result) => {
+        if (cancelled) return;
+        setAlertDetailError(null);
+        setAlertDetail(result);
+        setOpenAlert(result.alert);
+      })
+      // Unknown, or at a branch this person can't see: api-pos answers both the same way.
+      .catch(() => !cancelled && toast.error("That alert isn't in this branch's anomaly alerts."));
+    return () => { cancelled = true; };
+  }, [scope, linkedAlert, locationId]);
+
   const pickBranch = useCallback((id: number | null) => {
     setLocationId(id);
     setAlertPage(1);
     setOpenAlert(null);
-  }, []);
+    forgetLinkedAlert();
+  }, [forgetLinkedAlert]);
 
   const pickAlertFilter = useCallback((filter: AnomalyFilter) => {
     setAlertFilter(filter);
@@ -1003,7 +1033,8 @@ export function ViewProbe() {
   const closeAlertDetail = useCallback(() => {
     detailRequests.current.next();
     setOpenAlert(null);
-  }, []);
+    forgetLinkedAlert();
+  }, [forgetLinkedAlert]);
 
   const setAlertStatus = useCallback(async (alert: ProbeAnomalyAlert, status: AnomalyStatus) => {
     setSaving((s) => new Set(s).add(alert.alertId));
