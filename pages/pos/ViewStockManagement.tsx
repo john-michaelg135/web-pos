@@ -621,7 +621,7 @@ export function ViewStockManagement() {
           <StockLevelGrid key={refreshKey} searchQuery={stockSearch} selectedLocation={selectedLocation} viewMode={viewMode} onAdjustStock={handleAdjustStock} canSwitchLocation={canSwitchLocation} hiddenLocationIds={inactiveLocationIds} focusVariationId={focusVariationId} openRequestCounts={openRequestCounts} onViewRequests={handleViewItemRequests}
             openOnLoad={copilotPending && copilotLink && !myLocationsLoading ? { locationId: copilotLink.locationId, variationId: copilotLink.variationId } : null}
             onOpenOnLoad={handleCopilotItem} />
-          {canRequestStock && !showAdjustmentDialog && (
+          {canRequestStock && (
             <RequestStockLauncher
               branches={requestBranches}
               fixedLocationId={selectedLocation !== "All" ? Number(selectedLocationId()) || null : null}
