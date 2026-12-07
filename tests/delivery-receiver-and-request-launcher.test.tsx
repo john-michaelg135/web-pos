@@ -11,6 +11,9 @@ import { TransferReceiptDialog, formatReceiptTime, lineShortfall, type TransferR
 import { StockMovementTable } from "@/components/module-pos/StockMovementTable";
 import { RequestStockLauncher, variantOptionLabel } from "@/components/module-pos/RequestStockLauncher";
 import StockAdjustmentFormDialog from "@/components/module-pos/StockAdjustmentFormDialog";
+import { StockRequestsPanel } from "@/components/module-pos/StockRequestsPanel";
+import { StockLossTable } from "@/components/module-pos/StockLossTable";
+import { StockManagementSkeleton } from "@/components/shared/PageSkeleton";
 import { useState } from "react";
 
 afterEach(() => {
@@ -202,7 +205,19 @@ function serveStock() {
 }
 
 const launcher = () => screen.getByRole("button", { name: "Request stock" });
-const variantSelect = () => screen.getByLabelText(/Product variant/) as HTMLSelectElement;
+const variantSelect = () => screen.getByLabelText(/Product variant/) as HTMLButtonElement;
+/** Opens the themed variant dropdown and picks the option whose text matches. */
+function chooseVariant(name: RegExp) {
+  fireEvent.click(variantSelect());
+  fireEvent.pointerDown(screen.getByRole("button", { name }));
+}
+/** The variant options listed in the open menu. */
+function variantOptions() {
+  fireEvent.click(variantSelect());
+  const names = Array.from(document.querySelectorAll("[data-custom-select-menu] button")).map((b) => b.textContent);
+  fireEvent.click(variantSelect());
+  return names;
+}
 
 describe("Request stock launcher", () => {
   beforeEach(serveStock);
@@ -228,16 +243,19 @@ describe("Request stock launcher", () => {
 
     fireEvent.change(branch, { target: { value: "8" } });
     await waitFor(() => expect(variantSelect().disabled).toBe(false));
-    expect(variantSelect().value).toBe("");
-    fireEvent.change(variantSelect(), { target: { value: "12" } });
+    expect(variantSelect().textContent).toBe("Choose an item");
+    chooseVariant(/SKU UBE-250B/);
+    expect(variantSelect().textContent).toBe("Ube Halaya — Pouch · 250g · SKU UBE-250B");
+    expect(screen.getByRole("dialog")).toBeTruthy(); // picking from the menu isn't a click outside
 
     fireEvent.change(branch, { target: { value: "9" } });
-    await waitFor(() => expect(within(variantSelect()).queryByText(/Polvoron/)).not.toBeNull());
-    expect(variantSelect().value).toBe("");
+    await waitFor(() => expect(variantSelect().disabled).toBe(false));
+    expect(variantOptions()).toEqual(["Polvoron — Box of 12 · SKU Classic"]);
+    expect(variantSelect().textContent).toBe("Choose an item");
 
     fireEvent.change(branch, { target: { value: "8" } });
     await waitFor(() => expect(variantSelect().disabled).toBe(false));
-    fireEvent.change(variantSelect(), { target: { value: "12" } });
+    chooseVariant(/SKU UBE-250B/);
     fireEvent.change(screen.getByLabelText(/Quantity to request/), { target: { value: "2" } });
     const send = screen.getByRole("button", { name: "Send request" }) as HTMLButtonElement;
     expect(send.disabled).toBe(true); // notes are required, as on View Stock
@@ -263,8 +281,9 @@ describe("Request stock launcher", () => {
     render(<RequestStockLauncher branches={branches} fixedLocationId={9} onSubmit={vi.fn()} />);
     fireEvent.click(launcher());
     expect(screen.getByText("Branch B")).toBeTruthy();
-    await waitFor(() => expect(within(variantSelect()).queryByText(/Polvoron/)).not.toBeNull());
-    expect(variantSelect().value).toBe(""); // never the first variant either
+    await waitFor(() => expect(variantSelect().disabled).toBe(false));
+    expect(variantOptions()).toEqual(["Polvoron — Box of 12 · SKU Classic"]);
+    expect(variantSelect().textContent).toBe("Choose an item"); // never the first variant either
   });
 
   it("cancelling sends nothing and returns focus to the launcher", async () => {
@@ -283,12 +302,14 @@ describe("Request stock launcher", () => {
     render(<RequestStockLauncher branches={branches} fixedLocationId={8} onSubmit={onSubmit} />);
     fireEvent.click(launcher());
     await waitFor(() => expect(variantSelect().disabled).toBe(false));
-    fireEvent.change(variantSelect(), { target: { value: "11" } });
+    // Keyboard, like a native select: the arrows step through the variants.
+    fireEvent.keyDown(variantSelect(), { key: "ArrowDown" });
+    expect(variantSelect().textContent).toMatch(/SKU UBE-250$/);
     fireEvent.change(screen.getByLabelText(/Quantity to request/), { target: { value: "2" } });
     fireEvent.change(screen.getByLabelText(/Notes for IMS/), { target: { value: "Restock." } });
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Send request" })));
     expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(variantSelect().value).toBe("11");
+    expect(variantSelect().textContent).toMatch(/SKU UBE-250$/);
   });
 });
 
@@ -319,5 +340,52 @@ describe("View Stock → Request stock", () => {
     fireEvent.change(screen.getByLabelText(/Notes for IMS/), { target: { value: "Weekend bazaar." } });
     await act(async () => fireEvent.click(send));
     expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ── Loading states that look like the live tabs ──
+
+describe("Stock Management skeletons", () => {
+  it("shows the tab being opened, highlighted, with its own layout", () => {
+    const { container, rerender } = render(<StockManagementSkeleton tab="receive" />);
+    expect(container.querySelector('[data-state="active"]')?.textContent).toMatch(/Receive Stock/);
+    expect(screen.getByText("Pending Deliveries")).toBeTruthy();
+    expect(screen.getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Reference", "Items", "Units", "Destination", "Status", "Action"]);
+
+    rerender(<StockManagementSkeleton tab="requests" showBranch />);
+    expect(screen.getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Request", "Item", "Branch", "Qty", "Status", "Requested", "Action"]);
+
+    rerender(<StockManagementSkeleton tab="history" />);
+    expect(screen.getByRole("heading", { name: "Stock History Log" })).toBeTruthy();
+    expect(screen.getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Date", "Product", "Qty", "Type", "Reference", "Notes"]);
+
+    rerender(<StockManagementSkeleton tab="losses" />);
+    expect(screen.getAllByText("Sales value lost")).toHaveLength(1);
+    expect(screen.getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Recorded", "Item", "Reason", "Units", "Value lost", "Recorded by", "Actions"]);
+
+    rerender(<StockManagementSkeleton />);
+    expect(container.querySelector('[data-state="active"]')?.textContent).toMatch(/Stock Levels/);
+  });
+
+  it("history shows placeholder rows, not an empty log, while it loads", () => {
+    const { rerender } = render(<StockMovementTable movements={[]} isLoading />);
+    expect(screen.queryByText("No movements recorded yet.")).toBeNull();
+    expect(document.querySelectorAll("tbody tr[aria-hidden]").length).toBeGreaterThan(0);
+    rerender(<StockMovementTable movements={[]} />);
+    expect(screen.getAllByText("No movements recorded yet.").length).toBeGreaterThan(0);
+  });
+
+  it("request filters show placeholder counts, not zeros, while loading", () => {
+    render(<StockRequestsPanel requests={[]} isLoading onRefresh={() => {}} onSelect={() => {}} showBranch={false} />);
+    const open = screen.getByRole("tab", { name: /Open/ });
+    expect(open.textContent).toBe("Open");
+    expect(screen.getByRole("status").textContent).toMatch(/Loading stock requests/);
+  });
+
+  it("loss rows keep the live columns while loading", () => {
+    render(<StockLossTable losses={[]} isLoading onRefresh={() => {}} showBranch />);
+    const row = document.querySelector("tbody tr")!;
+    expect(row.querySelectorAll("td")).toHaveLength(8);
+    expect(screen.queryByText(/No stock losses recorded/)).toBeNull();
   });
 });

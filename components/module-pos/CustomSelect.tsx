@@ -5,6 +5,14 @@ import { createPortal } from "react-dom";
 import { ChevronDown } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
 
+/** Marks the portalled menu, so a modal dialog can let clicks on it through (see isCustomSelectMenu). */
+const MENU_ATTRIBUTE = "data-custom-select-menu";
+
+/** True for an event target inside an open CustomSelect menu (it renders outside any dialog). */
+export function isCustomSelectMenu(target: EventTarget | null): boolean {
+  return target instanceof Element && !!target.closest(`[${MENU_ATTRIBUTE}]`);
+}
+
 export interface CustomSelectOption {
   value: string;
   label: React.ReactNode;
@@ -107,6 +115,26 @@ export function CustomSelect({
 
   const selectedOption = options.find((opt) => opt.value === value);
 
+  // Keyboard, as on a native select: arrows step through the choices (the menu is outside a
+  // dialog's focus trap, so its rows can't be tabbed to); Escape closes the menu.
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (disabled) return;
+    if (event.key === "Escape" && isOpen) {
+      event.preventDefault();
+      setIsOpen(false);
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const enabled = options.filter((opt) => !opt.disabled);
+    if (enabled.length === 0) return;
+    const at = enabled.findIndex((opt) => opt.value === value);
+    const next = event.key === "ArrowDown"
+      ? enabled[at < 0 ? 0 : Math.min(at + 1, enabled.length - 1)]
+      : enabled[at < 0 ? enabled.length - 1 : Math.max(at - 1, 0)];
+    if (next.value !== value) onChange(next.value);
+  };
+
   return (
     <div ref={dropdownRef} style={{ position: "relative", width: compact ? "max-content" : "100%", minWidth: compact ? 0 : 180, ...style }} className={className}>
       <button
@@ -115,6 +143,8 @@ export function CustomSelect({
         type="button"
         disabled={disabled}
         onClick={handleToggle}
+        onKeyDown={handleKeyDown}
+        aria-haspopup="listbox"
         aria-expanded={isOpen}
         className={compact ? "inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-input px-3 text-xs font-semibold text-foreground disabled:opacity-60" : undefined}
         style={compact ? undefined : {
@@ -153,7 +183,10 @@ export function CustomSelect({
       {isOpen && !disabled && menuPos && typeof document !== "undefined" && createPortal(
         <div
           ref={menuRef}
+          {...{ [MENU_ATTRIBUTE]: "" }}
           style={{
+            // A modal dialog turns off pointer events outside itself; the menu sits outside it.
+            pointerEvents: "auto",
             position: "fixed",
             left: menuPos.left,
             width: menuPos.width,

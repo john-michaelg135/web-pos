@@ -155,13 +155,13 @@ function PageTitle({ title, subtitle, badge = true, action }: {
 }
 
 /** Underlined tab row used while the page loads; all tabs are inactive. */
-function SubtabSkeleton({ labels, shortLabels }: { labels: string[]; shortLabels?: string[] }) {
+function SubtabSkeleton({ labels, shortLabels, active }: { labels: string[]; shortLabels?: string[]; active?: number }) {
   return (
     <div className={subtabListClass}>
       {labels.map((label, i) => (
         <span
           key={label}
-          data-state="inactive"
+          data-state={i === active ? "active" : "inactive"}
           className={cn(subtabClass, shortLabels && compactSubtabClass)}
         >
           {shortLabels ? (
@@ -275,7 +275,11 @@ export function StockLevelsSkeleton({ viewMode = "grid", withSearch = true }: { 
   );
 }
 
-export function StockManagementSkeleton() {
+export type StockManagementTab = "levels" | "receive" | "requests" | "history" | "losses";
+const STOCK_TAB_ORDER: StockManagementTab[] = ["levels", "receive", "requests", "history", "losses"];
+
+/** The Stock Management page while it loads, showing the tab being opened (Stock Levels by default). */
+export function StockManagementSkeleton({ tab = "levels", showBranch = false }: { tab?: StockManagementTab; showBranch?: boolean }) {
   return (
     <Shell label="Loading stock">
       <PageTitle
@@ -285,17 +289,405 @@ export function StockManagementSkeleton() {
       <SubtabSkeleton
         labels={["Stock Levels", "Receive Stock", "Stock Requests", "Stock History Log", "Stock Losses"]}
         shortLabels={["Levels", "Receive", "Requests", "History", "Losses"]}
+        active={STOCK_TAB_ORDER.indexOf(tab)}
       />
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center gap-4 rounded-xl border border-border bg-card p-3 md:p-4">
-          <Bone className="h-10 w-full rounded-xl md:mr-auto md:max-w-[320px]" />
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider max-md:sr-only">Location:</span>
-          <Bone className="h-10 w-48 rounded-xl" />
-          <Bone className="hidden md:block h-10 w-[72px] rounded-lg" />
+      {tab === "receive" ? (
+        <ReceiveStockSkeleton />
+      ) : tab === "requests" ? (
+        <StockRequestsSkeleton showBranch={showBranch} />
+      ) : tab === "history" ? (
+        <StockHistorySkeleton />
+      ) : tab === "losses" ? (
+        <StockLossesSkeleton showBranch={showBranch} />
+      ) : (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-4 rounded-xl border border-border bg-card p-3 md:p-4">
+            <Bone className="h-10 w-full rounded-xl md:mr-auto md:max-w-[320px]" />
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider max-md:sr-only">Location:</span>
+            <Bone className="h-10 w-48 rounded-xl" />
+            <Bone className="hidden md:block h-10 w-[72px] rounded-lg" />
+          </div>
+          <StockLevelsSkeleton withSearch={false} />
         </div>
-        <StockLevelsSkeleton withSearch={false} />
-      </div>
+      )}
     </Shell>
+  );
+}
+
+/** An outline button as it looks while its list loads (disabled). */
+function GhostButton({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <span aria-hidden className={cn("inline-flex h-9 items-center gap-2 rounded-lg border border-input bg-background px-3 text-sm font-medium opacity-50", className)}>
+      {children}
+    </span>
+  );
+}
+
+const STOCK_TH = "px-6 py-4 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider";
+
+// ── Receive Stock ──
+
+/** Pending delivery rows: reference and date, item lines with SKU chips, units, destination, status, Receive. */
+export function PendingDeliveryRowSkeletons({ rows = 5 }: { rows?: number }) {
+  return (
+    <>
+      {Array.from({ length: rows }, (_, r) => (
+        <tr key={r} aria-hidden className="align-top">
+          <td className="px-6 py-4">
+            <Bone className="h-4 w-24 rounded-md" />
+            <Bone className="mt-1.5 h-3 w-36 rounded-md" />
+          </td>
+          <td className="px-6 py-4">
+            <div className="space-y-2">
+              {Array.from({ length: 1 + (r % 3) }, (_, l) => (
+                <div key={l} className="flex items-center gap-2">
+                  <Bone className="h-4 w-32 rounded-md" />
+                  <Bone className="h-4 w-16 rounded" />
+                  <Bone className="h-3 w-6 rounded-md" />
+                </div>
+              ))}
+            </div>
+          </td>
+          <td className="px-6 py-4"><Bone className="ml-auto h-4 w-8 rounded-md" /></td>
+          <td className="px-6 py-4"><Bone className="h-6 w-24 rounded-lg" /></td>
+          <td className="px-6 py-4"><Bone className="h-5 w-28 rounded-full" /></td>
+          <td className="px-6 py-4"><Bone className="mx-auto h-8 w-[74px] rounded-lg" /></td>
+        </tr>
+      ))}
+    </>
+  );
+}
+
+/** Pending delivery cards (phones): reference, destination and date, units, item lines, Receive. */
+export function PendingDeliveryCardSkeletons({ cards = 3 }: { cards?: number }) {
+  return (
+    <>
+      {Array.from({ length: cards }, (_, c) => (
+        <li key={c} aria-hidden className="rounded-xl border border-gray-200 dark:border-gray-800 p-3.5 flex flex-col gap-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <Bone className="h-4 w-24 rounded-md" />
+              <Bone className="mt-1.5 h-3 w-40 rounded-md" />
+            </div>
+            <div className="flex shrink-0 flex-col items-end">
+              <Bone className="h-5 w-8 rounded-md" />
+              <Bone className="mt-1 h-2.5 w-7 rounded" />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            {Array.from({ length: 1 + (c % 2) }, (_, l) => (
+              <div key={l} className="flex items-center justify-between gap-2">
+                <Bone className="h-3 w-36 rounded-md" />
+                <Bone className="h-3 w-5 rounded-md" />
+              </div>
+            ))}
+          </div>
+          <Bone className="h-10 w-full rounded-lg" />
+        </li>
+      ))}
+    </>
+  );
+}
+
+/** Receive Stock while the pending deliveries load. */
+export function ReceiveStockSkeleton() {
+  return (
+    <div role="status" aria-label="Loading pending deliveries" className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-4 sm:p-6 shadow-sm flex flex-col gap-5 sm:gap-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h3 className="text-lg font-bold text-gray-900 dark:text-white">Pending Deliveries</h3>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">Confirm stock arrivals sent from the commissary.</p>
+        </div>
+        <GhostButton className="self-start rounded-xl px-4 sm:self-auto">Refresh</GhostButton>
+      </div>
+      <Bone className="h-10 w-full rounded-xl sm:max-w-[320px]" />
+      <ul className="md:hidden flex flex-col gap-2.5 m-0 p-0 list-none">
+        <PendingDeliveryCardSkeletons />
+      </ul>
+      <div className="hidden md:block border border-gray-200 dark:border-gray-800 rounded-2xl overflow-hidden bg-white dark:bg-gray-900 shadow-sm">
+        <table className="w-full text-left border-collapse">
+          <thead>
+            <tr className="border-b border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/50">
+              {["Reference", "Items", "Units", "Destination", "Status", "Action"].map((label) => (
+                <th key={label} className={cn(STOCK_TH, label === "Units" && "!text-right", label === "Action" && "!text-center")}>{label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+            <PendingDeliveryRowSkeletons />
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ── Stock Requests ──
+
+const REQUEST_FILTER_LABELS = ["Open", "Received", "Rejected", "Cancelled", "All"];
+
+/** The status filter chips with their counts still loading. */
+export function StockRequestFilterSkeleton({ active = 0 }: { active?: number }) {
+  return (
+    <div className="flex flex-wrap gap-1.5" aria-hidden>
+      {REQUEST_FILTER_LABELS.map((label, i) => (
+        <span
+          key={label}
+          className={cn(
+            "inline-flex items-center gap-2 rounded-[10px] px-3 py-2 text-sm font-medium",
+            i === active ? "bg-primary/10 font-semibold text-primary" : "text-muted-foreground",
+          )}
+        >
+          {label}
+          <Bone className="h-4 w-6 rounded-full" />
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Request rows: ID, item and progress, branch, quantity, status, requested when/by, View request. */
+export function StockRequestRowSkeletons({ rows = 4, showBranch }: { rows?: number; showBranch: boolean }) {
+  return (
+    <>
+      {Array.from({ length: rows }, (_, r) => (
+        <tr key={r} aria-hidden className="align-top">
+          <td className="px-6 py-4"><Bone className="h-4 w-24 rounded-md" /></td>
+          <td className="px-6 py-4">
+            <Bone className="h-4 w-44 rounded-md" />
+            <Bone className="mt-1.5 h-3 w-56 rounded-md" />
+          </td>
+          {showBranch && <td className="px-6 py-4"><Bone className="h-6 w-24 rounded-lg" /></td>}
+          <td className="px-6 py-4"><Bone className="h-4 w-8 rounded-md" /></td>
+          <td className="px-6 py-4"><Bone className="h-5 w-24 rounded-full" /></td>
+          <td className="px-6 py-4">
+            <Bone className="h-3 w-24 rounded-md" />
+            <Bone className="mt-1.5 h-3 w-20 rounded-md" />
+          </td>
+          <td className="px-6 py-4"><Bone className="h-8 w-[108px] rounded-lg" /></td>
+        </tr>
+      ))}
+    </>
+  );
+}
+
+/** Request cards (phones): item, ID and date, status, progress line, View request. */
+export function StockRequestCardSkeletons({ cards = 3 }: { cards?: number }) {
+  return (
+    <>
+      {Array.from({ length: cards }, (_, c) => (
+        <li key={c} aria-hidden className="rounded-xl border border-border bg-card p-3.5">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <Bone className="h-4 w-3/4 rounded-md" />
+              <Bone className="mt-1.5 h-3 w-1/2 rounded-md" />
+            </div>
+            <Bone className="h-5 w-20 rounded-full" />
+          </div>
+          <Bone className="mt-2.5 h-3 w-2/3 rounded-md" />
+          <Bone className="mt-3 h-8 w-[108px] rounded-lg" />
+        </li>
+      ))}
+    </>
+  );
+}
+
+/** Stock Requests while the list loads. */
+export function StockRequestsSkeleton({ showBranch = false }: { showBranch?: boolean }) {
+  return (
+    <div role="status" aria-label="Loading stock requests" className="space-y-4">
+      <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h2 className="m-0 text-lg font-bold text-foreground">Stock Requests</h2>
+          <Bone className="mt-1.5 h-4 w-72 max-w-full rounded-md" />
+        </div>
+        <GhostButton className="self-start sm:self-auto">Refresh</GhostButton>
+      </div>
+      <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3 md:flex-row md:items-center md:justify-between md:p-4">
+        <StockRequestFilterSkeleton />
+        <Bone className="h-10 w-full rounded-xl md:max-w-[280px]" />
+      </div>
+      <ul className="m-0 flex list-none flex-col gap-2 p-0 md:hidden">
+        <StockRequestCardSkeletons />
+      </ul>
+      <div className="hidden overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900 md:block">
+        <table className="w-full text-left text-sm">
+          <thead>
+            <tr className="border-b border-gray-200 bg-gray-50/50 dark:border-gray-800 dark:bg-gray-800/50">
+              {["Request", "Item", ...(showBranch ? ["Branch"] : []), "Qty", "Status", "Requested", "Action"].map((label) => (
+                <th key={label} className={STOCK_TH}>{label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+            <StockRequestRowSkeletons showBranch={showBranch} />
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ── Stock History Log ──
+
+/** History rows: date and time, product with variation badges, quantity, type, reference, notes. */
+export function StockMovementRowSkeletons({ rows = 6 }: { rows?: number }) {
+  return (
+    <>
+      {Array.from({ length: rows }, (_, r) => (
+        <tr key={r} aria-hidden className="border-b border-gray-100 dark:border-gray-800 last:border-b-0">
+          <td className="px-4 sm:px-6 py-4"><Bone className="h-4 w-28 rounded-md" /></td>
+          <td className="px-4 sm:px-6 py-4">
+            <Bone className="h-4 w-36 rounded-md" />
+            <div className="mt-1.5 flex gap-1.5">
+              <Bone className="h-5 w-14 rounded-md" />
+              <Bone className="h-5 w-12 rounded-md" />
+            </div>
+          </td>
+          <td className="px-4 sm:px-6 py-4"><Bone className="mx-auto h-4 w-8 rounded-md" /></td>
+          <td className="px-4 sm:px-6 py-4 hidden sm:table-cell"><Bone className="h-6 w-16 rounded-md" /></td>
+          <td className="px-4 sm:px-6 py-4"><Bone className="h-4 w-24 rounded-md" /></td>
+          <td className="px-4 sm:px-6 py-4 hidden sm:table-cell"><Bone className="h-4 w-40 rounded-md" /></td>
+        </tr>
+      ))}
+    </>
+  );
+}
+
+/** History rows on phones: product, variation badges, quantity, then date, type and reference. */
+export function StockMovementCardSkeletons({ rows = 5 }: { rows?: number }) {
+  return (
+    <>
+      {Array.from({ length: rows }, (_, r) => (
+        <li key={r} aria-hidden className="px-4 py-3.5 flex flex-col gap-1.5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <Bone className="h-4 w-40 rounded-md" />
+              <div className="mt-1.5 flex gap-1.5">
+                <Bone className="h-5 w-14 rounded-md" />
+                <Bone className="h-5 w-12 rounded-md" />
+              </div>
+            </div>
+            <Bone className="h-5 w-8 rounded-md" />
+          </div>
+          <div className="flex items-center gap-2">
+            <Bone className="h-3 w-24 rounded-md" />
+            <Bone className="h-5 w-14 rounded-md" />
+            <Bone className="h-3 w-28 rounded-md" />
+          </div>
+        </li>
+      ))}
+    </>
+  );
+}
+
+const HISTORY_TH = "px-4 sm:px-6 py-4 text-[10px] sm:text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide whitespace-nowrap";
+
+/** Stock History Log while the movements load. */
+export function StockHistorySkeleton() {
+  return (
+    <div role="status" aria-label="Loading stock history" className="w-full min-w-0">
+      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-sm overflow-hidden">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between px-4 py-4 sm:px-6 sm:py-5 border-b border-gray-200 dark:border-gray-700">
+          <div>
+            <h3 className="text-lg font-bold text-gray-900 dark:text-white">Stock History Log</h3>
+            <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">Recent stock arrivals and adjustments</p>
+          </div>
+          <Bone className="h-10 w-full rounded-xl sm:max-w-[320px]" />
+        </div>
+        <ul className="md:hidden divide-y divide-gray-100 dark:divide-gray-800 m-0 p-0 list-none">
+          <StockMovementCardSkeletons />
+        </ul>
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50">
+                <th className={HISTORY_TH}>Date</th>
+                <th className={HISTORY_TH}>Product</th>
+                <th className={cn(HISTORY_TH, "text-center")}>Qty</th>
+                <th className={cn(HISTORY_TH, "hidden sm:table-cell")}>Type</th>
+                <th className={HISTORY_TH}>Reference</th>
+                <th className={cn(HISTORY_TH, "hidden sm:table-cell")}>Notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              <StockMovementRowSkeletons />
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Stock Losses ──
+
+/** Loss rows: recorded when and #, item and size, branch, reason pill, units, value and each, by, View. */
+export function StockLossRowSkeletons({ rows = 5, showBranch }: { rows?: number; showBranch: boolean }) {
+  return (
+    <>
+      {Array.from({ length: rows }, (_, r) => (
+        <tr key={r} aria-hidden className="border-b border-border/60 last:border-0">
+          <td className="px-5 py-3.5 align-top">
+            <Bone className="h-4 w-36 rounded-md" />
+            <Bone className="mt-1.5 h-3 w-14 rounded-md" />
+          </td>
+          <td className="px-5 py-3.5 align-top">
+            <Bone className="h-4 w-32 rounded-md" />
+            <Bone className="mt-1.5 h-3 w-20 rounded-md" />
+          </td>
+          {showBranch && <td className="px-5 py-3.5 align-top"><Bone className="h-4 w-24 rounded-md" /></td>}
+          <td className="px-5 py-3.5 align-top"><Bone className="h-5 w-20 rounded-full" /></td>
+          <td className="px-5 py-3.5 align-top"><Bone className="h-4 w-8 rounded-md" /></td>
+          <td className="px-5 py-3.5 align-top">
+            <Bone className="h-4 w-16 rounded-md" />
+            <Bone className="mt-1.5 h-3 w-14 rounded-md" />
+          </td>
+          <td className="px-5 py-3.5 align-top"><Bone className="h-4 w-24 rounded-md" /></td>
+          <td className="px-5 py-3.5 align-top"><Bone className="h-8 w-14 rounded-lg" /></td>
+        </tr>
+      ))}
+    </>
+  );
+}
+
+/** Stock Losses (with its heading) while the list loads. */
+export function StockLossesSkeleton({ showBranch = false }: { showBranch?: boolean }) {
+  return (
+    <div role="status" aria-label="Loading stock losses" className="space-y-4">
+      <div>
+        <h2 className="text-lg font-bold text-foreground">Stock Losses</h2>
+        <p className="text-sm text-muted-foreground">Stock written off as unsellable: expired, damaged or mishandled items.</p>
+      </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {["Losses recorded", "Units written off", "Sales value lost"].map((label) => (
+          <div key={label} className="rounded-xl border border-border bg-card p-4">
+            <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</div>
+            <Bone className="mt-1 h-8 w-24 rounded-md" />
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <Bone className="h-10 w-full rounded-xl sm:w-56" />
+        <GhostButton className="self-start sm:self-auto">Refresh</GhostButton>
+      </div>
+      <div className="overflow-hidden rounded-2xl border border-border bg-card">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[900px] text-left text-sm">
+            <thead>
+              <tr className="border-b border-border bg-muted/40 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                {["Recorded", "Item", ...(showBranch ? ["Branch"] : []), "Reason", "Units", "Value lost", "Recorded by", "Actions"].map((label) => (
+                  <th key={label} className="px-5 py-3.5">{label}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              <StockLossRowSkeletons showBranch={showBranch} />
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   );
 }
 

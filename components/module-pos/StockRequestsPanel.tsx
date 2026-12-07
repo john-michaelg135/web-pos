@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { ClipboardList, RefreshCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/module-pos/SearchInput";
-import { Bone, SkeletonRows } from "@/components/shared/PageSkeleton";
+import { Bone, StockRequestCardSkeletons, StockRequestRowSkeletons } from "@/components/shared/PageSkeleton";
 import {
   StockRequestStatusBadge,
   describeStockRequest,
@@ -74,11 +74,15 @@ export function StockRequestsPanel({ requests, isLoading, onRefresh, onSelect, s
       <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h2 className="m-0 text-lg font-bold text-foreground">Stock Requests</h2>
-          <p className="m-0 mt-0.5 text-sm text-muted-foreground">
-            {openCount > 0
-              ? `${openCount} open request${openCount === 1 ? "" : "s"} · ${onTheWay} unit${onTheWay === 1 ? "" : "s"} expected from IMS.`
-              : "Requests sent to IMS. Open an item in Stock Levels to request more."}
-          </p>
+          {loadingRows ? (
+            <Bone className="mt-1.5 h-4 w-72 max-w-full rounded-md" />
+          ) : (
+            <p className="m-0 mt-0.5 text-sm text-muted-foreground">
+              {openCount > 0
+                ? `${openCount} open request${openCount === 1 ? "" : "s"} · ${onTheWay} unit${onTheWay === 1 ? "" : "s"} expected from IMS.`
+                : "Requests sent to IMS. Open an item in Stock Levels to request more."}
+            </p>
+          )}
         </div>
         <Button variant="outline" size="sm" onClick={onRefresh} disabled={isLoading} className="self-start sm:self-auto">
           <RefreshCw className={cn("mr-2 h-3.5 w-3.5", isLoading && "animate-spin")} /> Refresh
@@ -111,9 +115,13 @@ export function StockRequestsPanel({ requests, isLoading, onRefresh, onSelect, s
               )}
             >
               {f.label}
-              <span className={cn("rounded-full px-2 text-xs font-semibold tabular-nums", filter === f.value ? "bg-primary text-primary-foreground" : "bg-muted-foreground/15")}>
-                {counts[f.value]}
-              </span>
+              {loadingRows ? (
+                <Bone className="h-4 w-6 rounded-full" />
+              ) : (
+                <span className={cn("rounded-full px-2 text-xs font-semibold tabular-nums", filter === f.value ? "bg-primary text-primary-foreground" : "bg-muted-foreground/15")}>
+                  {counts[f.value]}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -144,19 +152,7 @@ export function StockRequestsPanel({ requests, isLoading, onRefresh, onSelect, s
         <>
           {/* Phones: cards */}
           <ul className="m-0 flex list-none flex-col gap-2 p-0 md:hidden">
-            {loadingRows && [0, 1, 2].map((row) => (
-              <li key={row} aria-hidden className="rounded-xl border border-border bg-card p-3.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <Bone className="h-5 w-3/4 rounded-md" />
-                    <Bone className="mt-0.5 h-4 w-1/2 rounded-md" />
-                  </div>
-                  <Bone className="h-5 w-20 rounded-full" />
-                </div>
-                <Bone className="mt-2 h-4 w-2/3 rounded-md" />
-                <Bone className="mt-3 h-8 w-24 rounded-lg" />
-              </li>
-            ))}
+            {loadingRows && <StockRequestCardSkeletons />}
             {visible.map((r) => (
               <li key={r.requestId}>
                 <button
@@ -195,13 +191,7 @@ export function StockRequestsPanel({ requests, isLoading, onRefresh, onSelect, s
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                {loadingRows && (
-                  <SkeletonRows
-                    rows={3}
-                    columns={["short", "stack", ...(showBranch ? ["badge" as const] : []), "short", "badge", "stack", "button"]}
-                    cellClassName="px-6 py-4"
-                  />
-                )}
+                {loadingRows && <StockRequestRowSkeletons showBranch={showBranch} />}
                 {visible.map((r) => (
                   <tr key={r.requestId} className="align-top transition-colors hover:bg-gray-50/50 dark:hover:bg-gray-950/20">
                     <td className="px-6 py-4 font-mono text-sm font-bold text-gray-900 dark:text-white">{r.requestId}</td>
