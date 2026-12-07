@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
-import { AlertTriangle, CheckCircle2, Clock, Eraser, ImageUp, Loader2, Printer, RotateCcw, Send } from "lucide-react";
+import { AlertTriangle, Clock, Eraser, ImageUp, Loader2, Printer, RotateCcw, Send } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -369,7 +369,6 @@ function SubmissionStatus({ phase }: { phase: SubmissionPhase }) {
     case "sent":
       return (
         <div role="status" className={`${box} bg-[color-mix(in_oklch,var(--metric-positive)_12%,transparent)] text-foreground`}>
-          <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" style={{ color: "var(--metric-positive)" }} />
           <span>
             <strong>Sent</strong> to {phase.record.recipient}. Reference {phase.record.reference}.
           </span>

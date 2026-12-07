@@ -390,13 +390,11 @@ export default function StartingCashGate({ locationId, onChange }: StartingCashG
           role={entry.endShiftAt ? "status" : undefined}
           aria-live={entry.endShiftAt ? "polite" : undefined}
           // min-h keeps every role's bar the height of the cashier's, whose End Shift button (h-8) sets it.
-          className={`shrink-0 flex flex-wrap items-center content-center gap-x-4 gap-y-1 min-h-[54px] rounded-xl border px-4 py-2.5 text-sm ${
-            entry.endShiftAt
-              ? "border-destructive/30 bg-destructive/5"
-              : "border-primary/30 bg-primary/5"
+          className={`shrink-0 flex flex-wrap items-center content-center gap-x-4 gap-y-1 min-h-[54px] rounded-xl px-4 py-2.5 text-sm text-foreground ${
+            entry.endShiftAt ? "bg-destructive/10" : "bg-primary/10"
           }`}
         >
-          <span className={entry.endShiftAt ? "font-bold text-destructive" : "font-bold text-primary"}>
+          <span className="font-bold">
             {entry.endShiftAt ? "Shift ended" : "Starting cash recorded"}
           </span>
           <span className="text-muted-foreground">
@@ -418,18 +416,8 @@ export default function StartingCashGate({ locationId, onChange }: StartingCashG
             </Button>
           )}
           {entry.endShiftAt && (
-            <span className="ml-auto font-semibold text-destructive">
-              End shift recorded: {peso(entry.endShiftAmount ?? 0)}
-            </span>
-          )}
-          {entry.endShiftAt && entry.expectedCash != null && (
-            <span className="basis-full text-xs text-muted-foreground">
-              Expected {peso(entry.expectedCash)}
-              {entry.cashTenderedAmount != null && entry.changeGivenAmount != null && (
-                <> (cash received {peso(entry.cashTenderedAmount)} − change given {peso(entry.changeGivenAmount)}
-                  {entry.approvedRefundAmount ? <> − refunds {peso(entry.approvedRefundAmount)}</> : null}
-                  {entry.keptChangeAmount ? <>; includes {peso(entry.keptChangeAmount)} change customers let the store keep</> : null})</>
-              )}
+            <span className="ml-auto text-muted-foreground">
+              End shift recorded: <strong className="text-foreground">{peso(entry.endShiftAmount ?? 0)}</strong>
             </span>
           )}
         </div>
