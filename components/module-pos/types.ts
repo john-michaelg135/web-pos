@@ -230,6 +230,8 @@ export interface StockMovement {
   date:        string;
   reference:   string; // e.g., PO # or Order #
   notes?:      string;
+  /** IMS delivery the receipt came from; opens its receipt. */
+  transferId?: string;
 }
 
 export interface AnalyticsData {

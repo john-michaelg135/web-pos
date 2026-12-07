@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "@/lib/toast";
 import { apiClient } from "@/components/module-pos/api";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,35 @@ export interface PendingTransfer {
   status: string;
   lines: PendingTransferLine[];
 }
+
+/** An active POS employee of the delivery's destination branch (GET transfers/{id}/receivers). */
+export interface DeliveryReceiver {
+  userId: string;
+  name: string;
+  username: string;
+  role: string;
+}
+
+export interface DeliveryReceivers {
+  transferId: string;
+  locationId: number;
+  locationName: string;
+  /** The signed-in manager when they're on this branch's roster; otherwise null. */
+  defaultUserId: string | null;
+  employees: DeliveryReceiver[];
+}
+
+type Roster =
+  | { key: string; status: "loading" }
+  | { key: string; status: "ready"; data: DeliveryReceivers }
+  | { key: string; status: "error"; message: string };
+
+/** "Ben Cruz (ben.cruz)": the username tells two people with the same name apart. */
+export const receiverLabel = (e: Pick<DeliveryReceiver, "name" | "username">) =>
+  e.username && e.username !== e.name ? `${e.name} (${e.username})` : e.name;
+
+const errorBody = (err: unknown) =>
+  (err as { response?: { data?: { message?: string; code?: string } } })?.response?.data ?? {};
 
 interface LineCount {
   received: string;
@@ -64,13 +93,47 @@ export function TransferReceiveDialog({
   const [notes, setNotes] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // Who physically took the delivery; one person for the whole delivery.
+  const [receiverId, setReceiverId] = useState("");
+  const [roster, setRoster] = useState<Roster | null>(null);
+  const [rosterAttempt, setRosterAttempt] = useState(0);
 
   if (transfer && transfer.transferId !== openedFor) {
     setOpenedFor(transfer.transferId);
     setCounts(Object.fromEntries(transfer.lines.map((l) => [l.lineId, { received: String(l.expectedQuantity), damaged: "0", reason: "" }])));
     setNotes("");
     setConfirming(false);
+    // No selection carries over from another delivery (or branch).
+    setReceiverId("");
   }
+
+  // The roster of the delivery's own branch, whatever branch the page is filtered to.
+  const transferId = transfer?.transferId ?? null;
+  useEffect(() => {
+    if (!transferId) return;
+    let stale = false;
+    const key = `${transferId}:${rosterAttempt}`;
+    apiClient.instance
+      .get<DeliveryReceivers>(`/api-pos/transfers/${encodeURIComponent(transferId)}/receivers`)
+      .then(({ data }) => {
+        if (stale) return;
+        setRoster({ key, status: "ready", data });
+        // Default to the signed-in manager only when they're on this branch's roster.
+        setReceiverId((current) => current || data.defaultUserId || "");
+      })
+      .catch((err) => {
+        if (!stale) setRoster({ key, status: "error", message: errorBody(err).message ?? "The employee list couldn't be loaded." });
+      });
+    return () => {
+      stale = true;
+    };
+  }, [transferId, rosterAttempt]);
+
+  const currentRoster = roster && roster.key === `${transferId}:${rosterAttempt}` ? roster : null;
+  const employees = currentRoster?.status === "ready" ? currentRoster.data.employees : [];
+  const branchName = currentRoster?.status === "ready" ? currentRoster.data.locationName : transfer?.destinationLocationName ?? "";
+  const receiver = employees.find((e) => e.userId === receiverId) ?? null;
+  const reloadRoster = () => setRosterAttempt((n) => n + 1);
 
   const lines = transfer?.lines ?? [];
   const countFor = (lineId: number): LineCount => counts[lineId] ?? { received: "", damaged: "", reason: "" };
@@ -79,7 +142,7 @@ export function TransferReceiveDialog({
 
   const unmatched = lines.filter((l) => l.variationId == null);
   const problems = lines.map((l) => lineProblem(l, countFor(l.lineId)));
-  const canSubmit = lines.length > 0 && unmatched.length === 0 && problems.every((p) => p === null) && !/[<>]/.test(notes);
+  const canSubmit = lines.length > 0 && unmatched.length === 0 && problems.every((p) => p === null) && !/[<>]/.test(notes) && !!receiver;
 
   const totals = lines.reduce(
     (sum, l) => {
@@ -94,11 +157,12 @@ export function TransferReceiveDialog({
   );
 
   const submit = async () => {
-    if (!transfer) return;
+    if (!transfer || !receiver) return;
     setSubmitting(true);
     try {
       const { data } = await apiClient.instance.post(`/api-pos/transfers/${encodeURIComponent(transfer.transferId)}/receive`, {
         notes: notes.trim() || null,
+        receivedByUserId: receiver.userId,
         lines: lines.map((l) => {
           const c = countFor(l.lineId);
           return {
@@ -113,8 +177,13 @@ export function TransferReceiveDialog({
       onReceived();
       onClose();
     } catch (err) {
-      const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      toast.error(message ?? "Couldn't receive this delivery. Try again.");
+      const { message, code } = errorBody(err);
+      // The counts stay as entered; only the receiver needs another look.
+      if (code === "receiver_ineligible") {
+        setReceiverId("");
+        reloadRoster();
+      }
+      toast.error(message ?? "Couldn't receive this delivery. Your counts are kept; try again.");
       setConfirming(false);
     } finally {
       setSubmitting(false);
@@ -144,6 +213,10 @@ export function TransferReceiveDialog({
                 <> {totals.expected - totals.received - totals.damaged} units will be reported missing.</>
               )}
             </p>
+            <p className="text-sm m-0">
+              <span className="text-muted-foreground">Received by</span> <span className="font-semibold">{receiver ? receiverLabel(receiver) : ""}</span>
+              <span className="text-muted-foreground">. You&apos;re recorded as the person who logged it, at the time you confirm.</span>
+            </p>
             <ul className="m-0 p-0 list-none divide-y divide-border rounded-xl border border-border">
               {lines.map((l) => {
                 const c = countFor(l.lineId);
@@ -168,6 +241,52 @@ export function TransferReceiveDialog({
                 the product, then refresh.
               </p>
             )}
+
+            <div className="space-y-1">
+              <label htmlFor="receive-received-by" className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Received by <span className="text-destructive">*</span>
+              </label>
+              <select
+                id="receive-received-by"
+                required
+                aria-describedby="receive-received-by-hint"
+                value={receiver ? receiverId : ""}
+                disabled={currentRoster?.status !== "ready" || employees.length === 0}
+                onChange={(e) => setReceiverId(e.target.value)}
+                className="w-full h-9 px-2.5 text-sm bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
+              >
+                <option value="" disabled>
+                  {currentRoster?.status === "ready" ? "Choose who took the delivery" : currentRoster?.status === "error" ? "Employee list unavailable" : "Loading employees…"}
+                </option>
+                {employees.map((e) => (
+                  <option key={e.userId} value={e.userId}>
+                    {receiverLabel(e)}{e.role ? ` · ${e.role}` : ""}
+                  </option>
+                ))}
+              </select>
+              <div id="receive-received-by-hint" className="text-xs text-muted-foreground">
+                {currentRoster?.status === "error" ? (
+                  <span className="text-error-600 dark:text-error-400">
+                    {currentRoster.message} Your counts are kept.{" "}
+                    <button type="button" onClick={reloadRoster} className="font-semibold underline underline-offset-2">
+                      Try again
+                    </button>
+                  </span>
+                ) : currentRoster?.status === "ready" && employees.length === 0 ? (
+                  <span className="text-error-600 dark:text-error-400">
+                    No active employees are assigned to {branchName}. Ask an administrator to assign staff, then{" "}
+                    <button type="button" onClick={reloadRoster} className="font-semibold underline underline-offset-2">
+                      reload the list
+                    </button>
+                    .
+                  </span>
+                ) : currentRoster?.status === "ready" && !currentRoster.data.defaultUserId && !receiver ? (
+                  <>You aren&apos;t on {branchName}&apos;s staff list, so choose the employee who took the delivery.</>
+                ) : (
+                  <>Employees of {branchName}. The receipt time is recorded when you confirm.</>
+                )}
+              </div>
+            </div>
 
             <ul className="m-0 p-0 list-none space-y-2.5">
               {lines.map((l, i) => {
@@ -246,7 +365,7 @@ export function TransferReceiveDialog({
                 maxLength={500}
                 rows={2}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="e.g. Received by Shift A"
+                placeholder="e.g. Driver arrived at 3 PM; boxes stacked by the back door"
                 className="w-full px-2.5 py-2 text-sm bg-background border border-border rounded-lg resize-none focus:outline-none focus:ring-2 focus:ring-ring"
               />
               {/[<>]/.test(notes) && <span className="block text-xs text-error-600 dark:text-error-400">Notes can&apos;t contain &lt; or &gt;.</span>}

@@ -17,6 +17,25 @@ const useTheme = () => {
 
 interface StockMovementTableProps {
   movements: StockMovement[];
+  /** Opens an IMS delivery's receipt from its transfer reference. */
+  onOpenReceipt?: (transferId: string) => void;
+}
+
+/** The reference, as a button that opens the receipt when the row came from an IMS delivery. */
+function Reference({ m, onOpenReceipt }: { m: StockMovement; onOpenReceipt?: (transferId: string) => void }) {
+  if (m.transferId && onOpenReceipt) {
+    return (
+      <button
+        type="button"
+        onClick={() => onOpenReceipt(m.transferId!)}
+        aria-label={`Open the receipt for transfer ${m.transferId}`}
+        className="font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+      >
+        {m.reference}
+      </button>
+    );
+  }
+  return <>{m.reference}</>;
 }
 
 function movementNames(m: StockMovement) {
@@ -45,7 +64,7 @@ function searchableDate(value: string) {
   ].join(" ");
 }
 
-export function StockMovementTable({ movements }: StockMovementTableProps) {
+export function StockMovementTable({ movements, onOpenReceipt }: StockMovementTableProps) {
   const [search, setSearch] = useState("");
   const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const visible = terms.length ? movements.filter(m => {
@@ -102,7 +121,7 @@ export function StockMovementTable({ movements }: StockMovementTableProps) {
                     <span className="inline-flex items-center text-[10px] font-bold px-2 py-1 rounded-md uppercase bg-primary/10 text-primary border border-primary/20">
                       {m.type}
                     </span>
-                    {m.reference && m.reference !== "-" && <span>Reference: {m.reference}</span>}
+                    {m.reference && m.reference !== "-" && <span>Reference: <Reference m={m} onOpenReceipt={onOpenReceipt} /></span>}
                     {m.notes && <span className="min-w-0 break-words">{m.notes}</span>}
                   </div>
                 </li>
@@ -173,7 +192,7 @@ export function StockMovementTable({ movements }: StockMovementTableProps) {
                         </span>
                       </td>
                       <td className="px-4 sm:px-6 py-4 text-sm font-medium text-gray-900 dark:text-white whitespace-nowrap">
-                        {m.reference}
+                        <Reference m={m} onOpenReceipt={onOpenReceipt} />
                       </td>
                       <td className="px-4 sm:px-6 py-4 text-sm text-gray-400 dark:text-gray-500 hidden sm:table-cell whitespace-nowrap">
                         {m.notes || "-"}

@@ -22,8 +22,9 @@ import {
   type StockRequestRecord,
 } from "@/components/module-pos/StockRequestHistory";
 
-/** Largest single request IMS accepts (the API enforces the same). */
-export const MAX_STOCK_REQUEST_QUANTITY = 10000;
+import { MAX_STOCK_REQUEST_QUANTITY, StockRequestFields, stockRequestReady } from "@/components/module-pos/StockRequestFields";
+
+export { MAX_STOCK_REQUEST_QUANTITY };
 
 export interface StockLossInput {
   quantity: number;
@@ -208,10 +209,7 @@ export default function StockAdjustmentFormDialog({
   const unitsExpected = expectedUnits(requests);
   // With nothing open, the form is the point of the panel; otherwise it opens on "New request".
   const requestFormVisible = showRequestForm || (!isRequestsLoading && openRequests.length === 0);
-  const requestQty = Number(quantity);
-  const requestQtyValid = quantity !== "" && Number.isInteger(requestQty) && requestQty >= 1 && requestQty <= MAX_STOCK_REQUEST_QUANTITY;
-  const requestNotesInvalid = /[<>]/.test(reason);
-  const canSubmitRequest = requestFormVisible && requestQtyValid && reason.trim().length > 0 && !requestNotesInvalid && !isSubmittingRequest;
+  const canSubmitRequest = requestFormVisible && stockRequestReady(quantity, reason) && !isSubmittingRequest;
 
   const submitRequest = async () => {
     if (!canSubmitRequest) return;
@@ -625,42 +623,7 @@ export default function StockAdjustmentFormDialog({
                   </span>
                 </div>
               )}
-              <div>
-              <Label htmlFor="request-quantity">Quantity to request <span className="text-destructive">*</span></Label>
-              <Input
-                id="request-quantity"
-                type="number"
-                inputMode="numeric"
-                value={quantity}
-                onChange={(e) => setQuantity(e.target.value.replace(/[^0-9]/g, ""))}
-                placeholder={`1 to ${MAX_STOCK_REQUEST_QUANTITY}`}
-                max={MAX_STOCK_REQUEST_QUANTITY}
-                min={1}
-                step={1}
-                className="mt-1.5 h-11 bg-card"
-                disabled={isSubmittingRequest}
-              />
-              {quantity !== "" && !requestQtyValid && (
-                <p className="m-0 mt-1 text-xs text-destructive">Enter a whole number from 1 to {MAX_STOCK_REQUEST_QUANTITY}.</p>
-              )}
-              </div>
-              <div>
-              <Label htmlFor="request-notes">Notes for IMS <span className="text-destructive">*</span></Label>
-              <Textarea
-                id="request-notes"
-                placeholder="Why is the stock needed? e.g. Weekend bazaar, expecting double the usual sales."
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                maxLength={500}
-                rows={4}
-                className="mt-1.5 resize-none bg-card"
-                disabled={isSubmittingRequest}
-              />
-              <div className="mt-1 flex justify-between gap-2 text-xs">
-                <span className="text-destructive">{requestNotesInvalid ? "Notes cannot contain < or >." : ""}</span>
-                <span className="text-muted-foreground tabular-nums">{reason.length}/500</span>
-              </div>
-              </div>
+              <StockRequestFields quantity={quantity} setQuantity={setQuantity} notes={reason} setNotes={setReason} disabled={isSubmittingRequest} />
             </div>
             )}
 
