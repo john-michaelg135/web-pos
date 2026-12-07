@@ -4,8 +4,7 @@ import { useMemo, useState } from "react";
 import { PackageX, RefreshCw } from "lucide-react";
 
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
-import { SkeletonRows } from "@/components/shared/PageSkeleton";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Bone, StockLossRowSkeletons } from "@/components/shared/PageSkeleton";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -92,7 +91,7 @@ export function StockLossTable({ losses, isLoading, onRefresh, showBranch, onVie
         ].map((card) => (
           <div key={card.label} className="rounded-xl border border-border bg-card p-4">
             <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{card.label}</div>
-            <div className={cn("mt-1 text-2xl font-bold tabular-nums text-foreground", card.tone)}>{isLoading ? <Skeleton className="h-8 w-24" /> : card.value}</div>
+            <div className={cn("mt-1 text-2xl font-bold tabular-nums text-foreground", card.tone)}>{isLoading ? <Bone className="h-8 w-24 rounded-md" /> : card.value}</div>
           </div>
         ))}
       </div>
@@ -127,7 +126,7 @@ export function StockLossTable({ losses, isLoading, onRefresh, showBranch, onVie
             </thead>
             <tbody aria-busy={isLoading}>
               {isLoading ? (
-                <SkeletonRows columns={["stack", "stack", ...(showBranch ? ["text" as const] : []), "badge", "num", "stack", "text", "button"]} />
+                <StockLossRowSkeletons showBranch={showBranch} />
               ) : visible.length === 0 ? (
                 <tr>
                   <td colSpan={columns} className="px-5 py-12 text-center text-muted-foreground">

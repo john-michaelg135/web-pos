@@ -6,6 +6,7 @@ import type { StockMovement } from "./types";
 import { MOCK_VARIATIONS, MOCK_PRODUCTS } from "./productData";
 import { renderVariationBadges } from "./utils";
 import { useTheme as useRealTheme } from "@/context/ThemeContext";
+import { StockMovementCardSkeletons, StockMovementRowSkeletons } from "@/components/shared/PageSkeleton";
 
 const useTheme = () => {
   try {
@@ -17,6 +18,8 @@ const useTheme = () => {
 
 interface StockMovementTableProps {
   movements: StockMovement[];
+  /** The first load: placeholder rows instead of "No movements recorded yet". */
+  isLoading?: boolean;
   /** Opens an IMS delivery's receipt from its transfer reference. */
   onOpenReceipt?: (transferId: string) => void;
 }
@@ -64,7 +67,7 @@ function searchableDate(value: string) {
   ].join(" ");
 }
 
-export function StockMovementTable({ movements, onOpenReceipt }: StockMovementTableProps) {
+export function StockMovementTable({ movements, isLoading = false, onOpenReceipt }: StockMovementTableProps) {
   const [search, setSearch] = useState("");
   const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const visible = terms.length ? movements.filter(m => {
@@ -73,6 +76,7 @@ export function StockMovementTable({ movements, onOpenReceipt }: StockMovementTa
     return terms.every(term => text.includes(term));
   }) : movements;
   const emptyMessage = movements.length ? "No stock movements match your search." : "No movements recorded yet.";
+  const loadingRows = isLoading && movements.length === 0;
   const { theme } = useTheme();
   const dark = theme === "dark";
   const border = dark ? "#2d3748" : "#e4e7ec";
@@ -96,7 +100,9 @@ export function StockMovementTable({ movements, onOpenReceipt }: StockMovementTa
         </div>
         {/* Phones: one row per movement */}
         <ul className="md:hidden divide-y divide-gray-100 dark:divide-gray-800 m-0 p-0 list-none">
-          {visible.length === 0 ? (
+          {loadingRows ? (
+            <StockMovementCardSkeletons />
+          ) : visible.length === 0 ? (
             <li className="px-4 py-10 text-center text-sm text-gray-400 dark:text-gray-500">{emptyMessage}</li>
           ) : (
             visible.map((m) => {
@@ -142,7 +148,9 @@ export function StockMovementTable({ movements, onOpenReceipt }: StockMovementTa
               </tr>
             </thead>
             <tbody>
-              {visible.length === 0 ? (
+              {loadingRows ? (
+                <StockMovementRowSkeletons />
+              ) : visible.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-6 py-10 text-center text-sm text-gray-400 dark:text-gray-500">
                     {emptyMessage}

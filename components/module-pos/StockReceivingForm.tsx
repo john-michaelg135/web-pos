@@ -11,7 +11,7 @@ import { CustomSelect } from "@/components/module-pos/CustomSelect";
 import { SearchInput } from "@/components/module-pos/SearchInput";
 import { useMyLocations } from "@/lib/useMyLocations";
 
-import { Bone, SkeletonRows } from "@/components/shared/PageSkeleton";
+import { PendingDeliveryCardSkeletons, PendingDeliveryRowSkeletons } from "@/components/shared/PageSkeleton";
 import { TransferReceiveDialog, type PendingTransfer } from "@/components/module-pos/TransferReceiveDialog";
 
 const formatDate = (iso: string) =>
@@ -328,14 +328,12 @@ export function StockReceivingForm({ onSuccess, onReceived, initialSearch }: Sto
         />
       </div>
 
+      {isLoading && <span role="status" className="sr-only">Loading pending deliveries…</span>}
+
       {/* Phones: one card per delivery */}
       <ul className="md:hidden flex flex-col gap-2.5 m-0 p-0 list-none">
         {isLoading ? (
-          <li className="space-y-2.5" aria-label="Loading pending deliveries">
-            {[0, 1, 2].map((i) => (
-              <Bone key={i} className="h-24 rounded-xl" />
-            ))}
-          </li>
+          <PendingDeliveryCardSkeletons />
         ) : filteredTransfers.length === 0 ? (
           <li className="py-12 text-center text-sm text-gray-400 dark:text-gray-500">No pending deliveries.</li>
         ) : (
@@ -392,8 +390,7 @@ export function StockReceivingForm({ onSuccess, onReceived, initialSearch }: Sto
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
               {isLoading ? (
-                // Same columns as a delivery row: reference, items, units, destination, status, action.
-                <SkeletonRows columns={["stack", "stack", "num", "text", "badge", "button"]} rows={5} cellClassName="px-6 py-4" />
+                <PendingDeliveryRowSkeletons />
               ) : filteredTransfers.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-6 py-12 text-center text-sm text-gray-400 dark:text-gray-500">

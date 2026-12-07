@@ -7,6 +7,7 @@ import { apiClient } from "@/components/module-pos/api";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { StockRequestFields, stockRequestReady } from "@/components/module-pos/StockRequestFields";
+import { CustomSelect, isCustomSelectMenu } from "@/components/module-pos/CustomSelect";
 import { newClientRequestId } from "@/components/module-pos/StockRequestHistory";
 
 export interface RequestBranch {
@@ -159,6 +160,10 @@ export function RequestStockLauncher({
       <Dialog open={open} onOpenChange={(next) => !submitting && setOpen(next)}>
         <DialogContent
           className="w-[calc(100vw-2rem)] max-w-[32rem] flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0"
+          // Picking from the variant menu (rendered outside the dialog) isn't a click outside.
+          onInteractOutside={(e) => {
+            if (isCustomSelectMenu(e.target)) e.preventDefault();
+          }}
           onCloseAutoFocus={(e) => {
             // Back to the launcher, also when the click didn't focus it (Safari).
             e.preventDefault();
@@ -191,22 +196,16 @@ export function RequestStockLauncher({
               <label htmlFor="launcher-variant" className="text-sm font-medium">
                 Product variant <span className="text-destructive">*</span>
               </label>
-              <select
+              <CustomSelect
                 id="launcher-variant"
-                required
                 aria-describedby="launcher-variant-hint"
+                className="mt-1.5"
                 value={variant ? variationId : ""}
-                onChange={(e) => setVariationId(e.target.value)}
+                onChange={setVariationId}
                 disabled={!locationId || current?.status !== "ready" || items.length === 0 || submitting}
-                className={selectClass}
-              >
-                <option value="" disabled>
-                  {!locationId ? "Choose a branch first" : !current ? "Loading items…" : current.status === "error" ? "Items unavailable" : "Choose an item"}
-                </option>
-                {items.map((v) => (
-                  <option key={v.variationId} value={String(v.variationId)}>{variantOptionLabel(v)}</option>
-                ))}
-              </select>
+                placeholder={!locationId ? "Choose a branch first" : !current ? "Loading items…" : current.status === "error" ? "Items unavailable" : "Choose an item"}
+                options={items.map((v) => ({ value: String(v.variationId), label: variantOptionLabel(v) }))}
+              />
               <p id="launcher-variant-hint" className="m-0 mt-1 text-xs text-muted-foreground">
                 {current?.status === "error" ? (
                   <span className="text-destructive">

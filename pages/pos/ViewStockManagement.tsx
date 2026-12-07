@@ -113,6 +113,7 @@ export function ViewStockManagement() {
   const [openRequestCounts, setOpenRequestCounts] = useState<Record<string, number>>({});
 
   const [movements, setMovements] = useState<StockMovement[]>([]);
+  const [isMovementsLoading, setIsMovementsLoading] = useState(true);
   const [inventoryMovements, setInventoryMovements] = useState<StockInventoryMovement[]>([]);
   const [isInventoryLoading, setIsInventoryLoading] = useState(false);
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
@@ -186,6 +187,7 @@ export function ViewStockManagement() {
   };
 
   const fetchMovements = async () => {
+    setIsMovementsLoading(true);
     try {
       const { data } = await apiClient.apiPos.inventoryStockReceivingList();
       const mappedMovements: StockMovement[] = data.map((item) => ({
@@ -203,6 +205,8 @@ export function ViewStockManagement() {
       setMovements(mappedMovements);
     } catch (err) {
       console.error("Failed to fetch stock receiving movements:", err);
+    } finally {
+      setIsMovementsLoading(false);
     }
   };
 
@@ -527,7 +531,8 @@ export function ViewStockManagement() {
     if (!authLoading && !hasAccess) router.replace("/no-access");
   }, [authUser, authLoading, hasAccess, router]);
 
-  if (authLoading) return <StockManagementSkeleton />;
+  // The tab being opened, so a link to Receive Stock or History doesn't flash Stock Levels.
+  if (authLoading) return <StockManagementSkeleton tab={activeTab} showBranch={canSwitchLocation} />;
 
   if (!hasAccess) return null;
 
@@ -658,7 +663,7 @@ export function ViewStockManagement() {
 
         {/* Stock History Log */}
         <TabsContent value="history" className="subtab-content space-y-4">
-          <StockMovementTable movements={movements} onOpenReceipt={setViewingReceipt} />
+          <StockMovementTable movements={movements} isLoading={isMovementsLoading} onOpenReceipt={setViewingReceipt} />
           <TransferReceiptDialog transferId={viewingReceipt} onClose={() => setViewingReceipt(null)} />
         </TabsContent>
 
