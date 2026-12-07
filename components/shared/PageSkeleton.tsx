@@ -6,7 +6,7 @@ import { isGeneralManager, isManager, isSuperUser } from "@/lib/portal/roles";
 import { VariationTableSkeleton } from "@/components/module-pos/VariationTable";
 import { Tabs } from "@/components/ui/tabs";
 import { LocationManagementTabs } from "@/components/module-pos/LocationManagementTabs";
-import { ChevronDown, Search } from "lucide-react";
+import { CalendarClock, ChevronDown, Search } from "lucide-react";
 import { OrderTablePlaceholder } from "./OrderTablePlaceholder";
 import type { CSSProperties, ReactNode } from "react";
 
@@ -276,7 +276,6 @@ export function StockLevelsSkeleton({ viewMode = "grid", withSearch = true }: { 
 }
 
 export type StockManagementTab = "levels" | "receive" | "requests" | "history" | "losses";
-const STOCK_TAB_ORDER: StockManagementTab[] = ["levels", "receive", "requests", "history", "losses"];
 
 /** The Stock Management page while it loads, showing the tab being opened (Stock Levels by default). */
 export function StockManagementSkeleton({ tab = "levels", showBranch = false }: { tab?: StockManagementTab; showBranch?: boolean }) {
@@ -289,7 +288,6 @@ export function StockManagementSkeleton({ tab = "levels", showBranch = false }: 
       <SubtabSkeleton
         labels={["Stock Levels", "Receive Stock", "Stock Requests", "Stock History Log", "Stock Losses"]}
         shortLabels={["Levels", "Receive", "Requests", "History", "Losses"]}
-        active={STOCK_TAB_ORDER.indexOf(tab)}
       />
       {tab === "receive" ? (
         <ReceiveStockSkeleton />
@@ -336,8 +334,8 @@ export const stockRequestColumns = (showBranch: boolean) =>
   showBranch ? ["13%", "22%", "12%", "9%", "15%", "13%", "16%"] : ["14%", "30%", "9%", "16%", "14%", "17%"];
 export const STOCK_REQUEST_TABLE = "w-full min-w-[960px] table-fixed text-left text-sm";
 
-/** Date, Product, Qty, Type, Reference, Notes. */
-export const STOCK_HISTORY_COLUMNS = ["20%", "26%", "8%", "12%", "14%", "20%"] as const;
+/** Date, Product, Qty, Reference, Notes, Actions. */
+export const STOCK_HISTORY_COLUMNS = ["19%", "27%", "8%", "15%", "20%", "11%"] as const;
 export const STOCK_HISTORY_TABLE = "w-full min-w-[900px] table-fixed text-left border-collapse";
 
 /** Recorded, Item, (Branch), Reason, Units, Value lost, Recorded by, Actions. */
@@ -567,7 +565,7 @@ export function StockRequestsSkeleton({ showBranch = false }: { showBranch?: boo
 
 // ── Stock History Log ──
 
-/** History rows: date and time, product with variation badges, quantity, type, reference, notes. */
+/** History rows: date and time, product with variation badges, quantity, reference, notes, View. */
 export function StockMovementRowSkeletons({ rows = 6 }: { rows?: number }) {
   return (
     <>
@@ -582,16 +580,16 @@ export function StockMovementRowSkeletons({ rows = 6 }: { rows?: number }) {
             </div>
           </td>
           <td className="px-4 sm:px-6 py-4"><Bone className="mx-auto h-4 w-8 rounded-md" /></td>
-          <td className="px-4 sm:px-6 py-4 hidden sm:table-cell"><Bone className="h-6 w-16 rounded-md" /></td>
           <td className="px-4 sm:px-6 py-4"><Bone className="h-4 w-24 rounded-md" /></td>
           <td className="px-4 sm:px-6 py-4 hidden sm:table-cell"><Bone className="h-4 w-40 rounded-md" /></td>
+          <td className="px-4 sm:px-6 py-4"><Bone className="h-8 w-14 rounded-lg" /></td>
         </tr>
       ))}
     </>
   );
 }
 
-/** History rows on phones: product, variation badges, quantity, then date, type and reference. */
+/** History rows on phones: product, variation badges, quantity, then date and reference beside View. */
 export function StockMovementCardSkeletons({ rows = 5 }: { rows?: number }) {
   return (
     <>
@@ -607,10 +605,12 @@ export function StockMovementCardSkeletons({ rows = 5 }: { rows?: number }) {
             </div>
             <Bone className="h-5 w-8 rounded-md" />
           </div>
-          <div className="flex items-center gap-2">
-            <Bone className="h-3 w-24 rounded-md" />
-            <Bone className="h-5 w-14 rounded-md" />
-            <Bone className="h-3 w-28 rounded-md" />
+          <div className="flex items-end justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Bone className="h-3 w-24 rounded-md" />
+              <Bone className="h-3 w-28 rounded-md" />
+            </div>
+            <Bone className="h-8 w-14 rounded-lg" />
           </div>
         </li>
       ))}
@@ -643,9 +643,9 @@ export function StockHistorySkeleton() {
                 <th className={HISTORY_TH}>Date</th>
                 <th className={HISTORY_TH}>Product</th>
                 <th className={cn(HISTORY_TH, "text-center")}>Qty</th>
-                <th className={cn(HISTORY_TH, "hidden sm:table-cell")}>Type</th>
                 <th className={HISTORY_TH}>Reference</th>
                 <th className={cn(HISTORY_TH, "hidden sm:table-cell")}>Notes</th>
+                <th className={HISTORY_TH}>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -1081,6 +1081,28 @@ function SalesSummarySkeleton() {
   );
 }
 
+/**
+ * The General Manager's daily auto-submission bar (DailyAutoSubmission) while its status loads: the same
+ * collapsed row, with the scope api-pos always sends, the status pill and the schedule line as placeholders.
+ */
+export function DailyAutoSubmissionSkeleton() {
+  return (
+    <div role="status" aria-label="Loading the daily auto-submission" className="rounded-2xl border border-border bg-card overflow-hidden print:hidden">
+      <div className="flex w-full items-start gap-3 px-5 py-4">
+        <CalendarClock aria-hidden className="h-5 w-5 shrink-0 mt-0.5 text-primary" />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold text-foreground">Daily auto-submission · All Locations Sales Summary</span>
+            <span className="flex h-5 items-center"><Bone className="h-5 w-32 rounded-full" /></span>
+          </div>
+          <div className="mt-1 flex h-4 items-center"><Bone className="h-3 w-[36rem] max-w-full rounded-md" /></div>
+        </div>
+        <ChevronDown aria-hidden className="h-4 w-4 shrink-0 mt-1 text-muted-foreground" />
+      </div>
+    </div>
+  );
+}
+
 /** A numbered report section, as the live report draws it. */
 function ReportSectionSkeleton({ number, title, subtitle, children }: {
   number: number;
@@ -1451,7 +1473,11 @@ export function SalesReportPageSkeleton() {
       ) : audit ? (
         <MoneyAuditSkeleton />
       ) : summary ? (
-        <ReportSkeleton showOnlineSummary={canOnlineSales} showBranches={allBranches || locations.length > 1} />
+        <>
+          {/* ViewSalesAnalytics shows the 10 PM auto-submission above the General Manager's Sales Summary. */}
+          {isGeneralManager(user?.role) && <DailyAutoSubmissionSkeleton />}
+          <ReportSkeleton showOnlineSummary={canOnlineSales} showBranches={allBranches || locations.length > 1} />
+        </>
       ) : (
         <SpecializedReportSkeleton report={report as SpecializedReportSkeletonKey} employees={companyWide} drawer={companyWide || manager} />
       )}

@@ -192,16 +192,19 @@ describe("IMS receipt", () => {
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/isn't available for your branches/));
   });
 
-  it("opens from the transfer reference in the history log", () => {
+  it("opens from the View button in the history log", () => {
     const onOpenReceipt = vi.fn();
     render(<StockMovementTable onOpenReceipt={onOpenReceipt} movements={[
       { id: "M-1", variationId: "11", productName: "Ube Halaya", variationName: "Pouch", quantity: 8, type: "arrival", date: "2026-12-07T06:15:00Z", reference: "trans_a", transferId: "trans_a" },
       { id: "M-2", variationId: "11", productName: "Ube Halaya", variationName: "Pouch", quantity: 2, type: "arrival", date: "2026-12-06T06:15:00Z", reference: "-" },
     ]} />);
-    const buttons = screen.getAllByRole("button", { name: "Open the receipt for transfer trans_a" });
+    const buttons = screen.getAllByRole("button", { name: "View the receipt for transfer trans_a" });
     fireEvent.click(buttons[0]);
     expect(onOpenReceipt).toHaveBeenCalledWith("trans_a");
-    expect(buttons).toHaveLength(2); // phone and desktop layouts; the manual row has none
+    expect(buttons).toHaveLength(2); // phone and desktop layouts
+    // The manual row has no receipt: its View is disabled.
+    for (const b of screen.getAllByRole("button", { name: "No receipt for this movement" })) expect((b as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("columnheader", { name: "Type" })).toBeNull();
   });
 });
 
@@ -367,9 +370,9 @@ describe("View Stock → Request stock", () => {
 // ── Loading states that look like the live tabs ──
 
 describe("Stock Management skeletons", () => {
-  it("shows the tab being opened, highlighted, with its own layout", () => {
+  it("shows the tab being opened, with no tab highlighted, in its own layout", () => {
     const { container, rerender } = render(<StockManagementSkeleton tab="receive" />);
-    expect(container.querySelector('[data-state="active"]')?.textContent).toMatch(/Receive Stock/);
+    expect(container.querySelector('[data-state="active"]')).toBeNull();
     expect(screen.getByText("Pending Deliveries")).toBeTruthy();
     expect(screen.getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Reference", "Items", "Units", "Destination", "Status", "Action"]);
 
@@ -378,14 +381,14 @@ describe("Stock Management skeletons", () => {
 
     rerender(<StockManagementSkeleton tab="history" />);
     expect(screen.getByRole("heading", { name: "Stock History Log" })).toBeTruthy();
-    expect(screen.getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Date", "Product", "Qty", "Type", "Reference", "Notes"]);
+    expect(screen.getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Date", "Product", "Qty", "Reference", "Notes", "Actions"]);
 
     rerender(<StockManagementSkeleton tab="losses" />);
     expect(screen.getAllByText("Sales value lost")).toHaveLength(1);
     expect(screen.getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Recorded", "Item", "Reason", "Units", "Value lost", "Recorded by", "Actions"]);
 
     rerender(<StockManagementSkeleton />);
-    expect(container.querySelector('[data-state="active"]')?.textContent).toMatch(/Stock Levels/);
+    expect(container.querySelector('[data-state="active"]')).toBeNull();
   });
 
   it("history shows placeholder rows, not an empty log, while it loads", () => {

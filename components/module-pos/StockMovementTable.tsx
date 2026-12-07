@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { SearchInput } from "./SearchInput";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import type { StockMovement } from "./types";
 import { MOCK_VARIATIONS, MOCK_PRODUCTS } from "./productData";
 import { renderVariationBadges } from "./utils";
@@ -24,21 +26,22 @@ interface StockMovementTableProps {
   onOpenReceipt?: (transferId: string) => void;
 }
 
-/** The reference, as a button that opens the receipt when the row came from an IMS delivery. */
-function Reference({ m, onOpenReceipt }: { m: StockMovement; onOpenReceipt?: (transferId: string) => void }) {
-  if (m.transferId && onOpenReceipt) {
-    return (
-      <button
-        type="button"
-        onClick={() => onOpenReceipt(m.transferId!)}
-        aria-label={`Open the receipt for transfer ${m.transferId}`}
-        className="font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
-      >
-        {m.reference}
-      </button>
-    );
-  }
-  return <>{m.reference}</>;
+/** Opens the IMS delivery receipt; disabled when the row didn't come from a transfer. */
+function ViewButton({ m, onOpenReceipt, className }: { m: StockMovement; onOpenReceipt?: (transferId: string) => void; className?: string }) {
+  const canOpen = !!m.transferId && !!onOpenReceipt;
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className={cn("rounded-lg", className)}
+      onClick={() => canOpen && onOpenReceipt!(m.transferId!)}
+      disabled={!canOpen}
+      aria-label={m.transferId ? `View the receipt for transfer ${m.transferId}` : "No receipt for this movement"}
+    >
+      View
+    </Button>
+  );
 }
 
 function movementNames(m: StockMovement) {
@@ -72,7 +75,7 @@ export function StockMovementTable({ movements, isLoading = false, onOpenReceipt
   const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const visible = terms.length ? movements.filter(m => {
     const { pName, vName } = movementNames(m);
-    const text = [pName, vName, m.reference, m.type, m.notes, searchableDate(m.date)].join(" ").toLowerCase();
+    const text = [pName, vName, m.reference, m.notes, searchableDate(m.date)].join(" ").toLowerCase();
     return terms.every(term => text.includes(term));
   }) : movements;
   const emptyMessage = movements.length ? "No stock movements match your search." : "No movements recorded yet.";
@@ -93,7 +96,7 @@ export function StockMovementTable({ movements, isLoading = false, onOpenReceipt
           <SearchInput
             value={search}
             onChange={event => setSearch(event.target.value)}
-            placeholder="Search by date, product, reference or type…"
+            placeholder="Search by date, product or reference…"
             aria-label="Search stock history"
             className="sm:max-w-[320px]"
           />
@@ -122,13 +125,13 @@ export function StockMovementTable({ movements, isLoading = false, onOpenReceipt
                       {m.quantity > 0 ? `+${m.quantity}` : m.quantity}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 flex-wrap text-[11px] text-gray-500 dark:text-gray-400">
-                    <span>{when}</span>
-                    <span className="inline-flex items-center text-[10px] font-bold px-2 py-1 rounded-md uppercase bg-primary/10 text-primary border border-primary/20">
-                      {m.type}
-                    </span>
-                    {m.reference && m.reference !== "-" && <span>Reference: <Reference m={m} onOpenReceipt={onOpenReceipt} /></span>}
-                    {m.notes && <span className="min-w-0 break-words">{m.notes}</span>}
+                  <div className="flex items-end justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-2 flex-wrap text-[11px] text-gray-500 dark:text-gray-400">
+                      <span>{when}</span>
+                      {m.reference && m.reference !== "-" && <span>Reference: {m.reference}</span>}
+                      {m.notes && <span className="min-w-0 break-words">{m.notes}</span>}
+                    </div>
+                    <ViewButton m={m} onOpenReceipt={onOpenReceipt} className="shrink-0" />
                   </div>
                 </li>
               );
@@ -143,9 +146,9 @@ export function StockMovementTable({ movements, isLoading = false, onOpenReceipt
                 <th className="px-4 sm:px-6 py-4 text-[10px] sm:text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide whitespace-nowrap">Date</th>
                 <th className="px-4 sm:px-6 py-4 text-[10px] sm:text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide whitespace-nowrap">Product</th>
                 <th className="px-4 sm:px-6 py-4 text-[10px] sm:text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide text-center whitespace-nowrap">Qty</th>
-                <th className="px-4 sm:px-6 py-4 text-[10px] sm:text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide hidden sm:table-cell whitespace-nowrap">Type</th>
                 <th className="px-4 sm:px-6 py-4 text-[10px] sm:text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide whitespace-nowrap">Reference</th>
                 <th className="px-4 sm:px-6 py-4 text-[10px] sm:text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide hidden sm:table-cell whitespace-nowrap">Notes</th>
+                <th className="px-4 sm:px-6 py-4 text-[10px] sm:text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide whitespace-nowrap">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -195,16 +198,14 @@ export function StockMovementTable({ movements, isLoading = false, onOpenReceipt
                       <td className={`px-4 sm:px-6 py-4 text-sm font-bold text-center whitespace-nowrap ${m.quantity > 0 ? "text-success-600 dark:text-success-400" : "text-error-600 dark:text-error-400"}`}>
                         {m.quantity > 0 ? `+${m.quantity}` : m.quantity}
                       </td>
-                      <td className="px-4 sm:px-6 py-4 hidden sm:table-cell whitespace-nowrap">
-                        <span className="inline-flex items-center text-[10px] font-bold px-2 py-1 rounded-md uppercase bg-primary/10 text-primary border border-primary/20">
-                          {m.type}
-                        </span>
-                      </td>
-                      <td className="px-4 sm:px-6 py-4 text-sm font-medium text-gray-900 dark:text-white truncate">
-                        <Reference m={m} onOpenReceipt={onOpenReceipt} />
+                      <td className="px-4 sm:px-6 py-4 text-sm font-medium text-gray-900 dark:text-white truncate" title={m.reference}>
+                        {m.reference}
                       </td>
                       <td className="px-4 sm:px-6 py-4 text-sm text-gray-400 dark:text-gray-500 hidden sm:table-cell truncate" title={m.notes || undefined}>
                         {m.notes || "-"}
+                      </td>
+                      <td className="px-4 sm:px-6 py-4">
+                        <ViewButton m={m} onOpenReceipt={onOpenReceipt} />
                       </td>
                     </tr>
                   );

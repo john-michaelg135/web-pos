@@ -7,6 +7,7 @@ import { CalendarClock, ChevronDown, RotateCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { apiClient } from "@/components/module-pos/api";
 import { Button } from "@/components/ui/button";
+import { DailyAutoSubmissionSkeleton } from "@/components/shared/PageSkeleton";
 
 /**
  * The daily 10 PM all-locations Sales Summary the POS submits to the owner by itself (api-pos issue #64),
@@ -133,7 +134,7 @@ export function DailyAutoSubmission() {
   };
 
   if (error && !status) return null;
-  if (!status) return null;
+  if (!status) return <DailyAutoSubmissionSkeleton />;
 
   const latest = status.runs[0];
   const attention = status.runs.filter(canRetry).length;

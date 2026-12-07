@@ -106,7 +106,7 @@ export function TransferReceiptDialog({ transferId, onClose }: { transferId: str
           </DialogDescription>
         </DialogHeader>
 
-        <div className="min-h-0 space-y-4 overflow-y-auto px-6 py-5">
+        <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-6 py-5">
           {!current || current.status === "loading" ? (
             <p className="m-0 text-sm text-muted-foreground" role="status">Loading the receipt…</p>
           ) : current.status === "error" ? (
