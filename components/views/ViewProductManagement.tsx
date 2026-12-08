@@ -8,7 +8,7 @@ import { toast } from "@/lib/toast";
 import type { Product, Variation, ProductCategory } from "@/components/module-pos/types";
 import { VariationTable } from "@/components/module-pos/VariationTable";
 import { VariationFormDialog } from "@/components/module-pos/VariationFormDialog";
-import { fetchPriceChanges, type PriceChange, PriceHistoryDialog, PriceHistoryTable } from "@/components/module-pos/PriceHistory";
+import { fetchPriceChanges, fetchPricingCatalog, type PriceChange, type PricingCatalog, PriceHistoryDialog, PriceHistoryTable } from "@/components/module-pos/PriceHistory";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { compactSubtabClass, subtabClass, subtabListClass } from "@/components/ui/subtab-styles";
 import { apiClient } from "@/components/module-pos/api";
@@ -22,6 +22,48 @@ import { Badge } from "@/components/ui/badge";
 import { SeniorPwdDiscountCard } from "@/components/module-pos/SeniorPwdDiscountCard";
 import { Bone, ProductManagementSkeleton } from "@/components/shared/PageSkeleton";
 
+/** api-pos pricing rows as the screen's products and variations ("SKU|Packaging|Size" names split). */
+function toPricingRows(pricing: PricingCatalog): { products: Product[]; variations: Variation[] } {
+  const products: Product[] = [];
+  const variations: Variation[] = [];
+
+  pricing.products.forEach((p) => {
+    products.push({
+      id: p.productId?.toString() || "0",
+      name: p.productName || "Unknown",
+      category: (p.productCategory as ProductCategory) || "Ube Halaya",
+      description: p.productDescription || "",
+      isActive: !!p.isActive,
+      createdAt: new Date().toISOString(),
+    });
+
+    p.variations?.forEach((v) => {
+      let sku = v.variationName || "";
+      let packagingType = "Unknown";
+      let size = "Unknown";
+
+      if (sku.includes("|")) {
+        const parts = sku.split("|");
+        sku = parts[0];
+        packagingType = parts[1] || "Unknown";
+        size = parts[2] || "Unknown";
+      }
+
+      variations.push({
+        id: v.variationId?.toString() || "0",
+        productId: p.productId?.toString() || "0",
+        packagingType,
+        size,
+        price: Number(v.currentPrice) || 0,
+        sku,
+        isActive: !!v.isActive,
+      });
+    });
+  });
+
+  return { products, variations };
+}
+
 // Products and variations come from IMS (SCMS product sync); POS only sets their selling prices.
 export default function ViewProductManagement() {
   const { user: authUser, isLoading: authLoading, canRead, can } = useAuth();
@@ -30,145 +72,98 @@ export default function ViewProductManagement() {
 
   const [products, setProducts] = useState<Product[]>([]);
   const [variations, setVariations] = useState<Variation[]>([]);
+  // Saved prices that replaced an earlier one; null when the count could not be loaded.
+  const [priceChanges, setPriceChanges] = useState<number | null>(null);
   const [editVariation, setEditVariation] = useState<Variation | null>(null);
   const [historyVariation, setHistoryVariation] = useState<Variation | null>(null);
   const activeTab = useUrlTab(["pricing", "history"], "pricing");
   // Bumped after a price change so the history tab reloads.
   const [historyKey, setHistoryKey] = useState(0);
-  // Variations with a stock record at each location, for branch staff's view.
-  const [stockedAt, setStockedAt] = useState<Map<number, Set<string>> | null>(null);
-  const { scope, locations: myLocations, isLoading: locationsLoading } = useMyLocations();
+  const { scope, locations: myLocations } = useMyLocations();
 
-  const fetchProducts = async () => {
-    try {
-      setIsLoading(true);
-      const [{ data }, stockResult] = await Promise.all([
-        apiClient.apiPos.productCatalogProductsList(),
-        apiClient.apiPos.inventoryStockAllList().catch((err) => {
-          console.error("Failed to load stock locations:", err);
-          return null;
-        }),
-      ]);
-      if (stockResult) {
-        const byLocation = new Map<number, Set<string>>();
-        stockResult.data.forEach((s) => {
-          const loc = Number(s.locationId);
-          if (!byLocation.has(loc)) byLocation.set(loc, new Set());
-          byLocation.get(loc)!.add(String(s.variationId));
-        });
-        setStockedAt(byLocation);
-      }
-
-      const mappedProducts: Product[] = [];
-      const mappedVariations: Variation[] = [];
-
-      data.forEach((p) => {
-        mappedProducts.push({
-          id: p.productId?.toString() || "0",
-          name: p.productName || "Unknown",
-          category: (p.productCategory as ProductCategory) || "Ube Halaya",
-          description: p.productDescription || "",
-          isActive: !!p.isActive,
-          createdAt: new Date().toISOString(),
-        });
-
-        p.variations?.forEach((v) => {
-          let sku = v.variationName || "";
-          let packagingType = "Unknown";
-          let size = "Unknown";
-
-          if (sku.includes("|")) {
-            const parts = sku.split("|");
-            sku = parts[0];
-            packagingType = parts[1] || "Unknown";
-            size = parts[2] || "Unknown";
-          }
-
-          mappedVariations.push({
-            id: v.variationId?.toString() || "0",
-            productId: p.productId?.toString() || "0",
-            packagingType,
-            size,
-            price: Number(v.currentPrice) || 0,
-            sku,
-            isActive: !!v.isActive,
-          });
-        });
-      });
-
-      setProducts(mappedProducts);
-      setVariations(mappedVariations);
-    } catch (error) {
-      console.error("Failed to fetch products:", error);
-      toast.error("Failed to load products.");
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
+  // Issue #81: one read gives the rows and the counts. api-pos scopes it: branch staff get what their
+  // branches stock (once each), the owner the whole catalog so items can be priced before their first
+  // delivery. No stock rows or price history are downloaded for it. Read once on arrival; a price
+  // save updates its own row and the count instead of reading this again.
   useEffect(() => {
-    fetchProducts();
+    let active = true;
+    fetchPricingCatalog()
+      .then((pricing) => {
+        if (!active) return;
+        const rows = toPricingRows(pricing);
+        setProducts(rows.products);
+        setVariations(rows.variations);
+        setPriceChanges(Number.isFinite(pricing.priceChanges) ? pricing.priceChanges : null);
+      })
+      .catch((error) => {
+        console.error("Failed to fetch products:", error);
+        if (active) toast.error("Failed to load products.");
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => { active = false; };
   }, []);
 
-  // Branch staff see only what their branch(es) carry: items with a stock record there.
-  // The owner sees the whole catalog, so items can be priced before their first delivery.
-  // If the stock list couldn't load, fall back to the full catalog rather than an empty page.
-  const assignedOnly = scope === "assigned" && stockedAt !== null;
-  const carriedIds = new Set(myLocations.flatMap((l) => [...(stockedAt?.get(Number(l.locationId)) ?? [])]));
-  const visibleVariations = assignedOnly ? variations.filter((v) => carriedIds.has(v.id)) : variations;
-  const visibleProducts = assignedOnly
-    ? products.filter((p) => visibleVariations.some((v) => v.productId === p.id))
-    : products;
   const hasAccess = !!authUser && canRead(POS_MODULES.PRODUCT_MANAGEMENT);
+
+  // The detailed history is read only when the History tab is open, and kept until a price changes.
+  const showingHistory = activeTab === "history";
   const [history, setHistory] = useState<{ key: number; rows: PriceChange[]; error: string | null } | null>(null);
+  const historyLoaded = history?.key === historyKey;
   useEffect(() => {
-    if (authLoading || !hasAccess) return;
+    if (authLoading || !hasAccess || !showingHistory || historyLoaded) return;
     let active = true;
     fetchPriceChanges({}).then(
       (rows) => { if (active) setHistory({ key: historyKey, rows, error: null }); },
       () => { if (active) setHistory({ key: historyKey, rows: [], error: "Could not load the price history." }); },
     );
     return () => { active = false; };
-  }, [authLoading, hasAccess, historyKey]);
+  }, [authLoading, hasAccess, showingHistory, historyLoaded, historyKey]);
 
-  const historyLoading = history?.key !== historyKey;
-  const historyRows = history?.rows ?? [];
-  const visibleHistory = assignedOnly ? historyRows.filter((row) => carriedIds.has(String(row.variationId))) : historyRows;
+  const historyLoading = !historyLoaded;
   const locationLabel = scope === "assigned"
     ? myLocations.map((l) => l.locationName).filter(Boolean).join(", ") || "Your branch"
     : "All Locations";
 
   // Stats: an active item without a price stays off the sales screen until it gets one.
-  const activeVariations = visibleVariations.filter((v) => v.isActive);
+  const activeVariations = variations.filter((v) => v.isActive);
   const needsPrice = activeVariations.filter((v) => v.price <= 0).length;
-  const catalogLoading = isLoading || locationsLoading;
   const stats = [
-    { label: "Active Items", value: activeVariations.length, loading: catalogLoading, color: "text-foreground" },
-    { label: "Priced", value: activeVariations.length - needsPrice, loading: catalogLoading, color: "text-primary" },
-    { label: "Needs Price", value: needsPrice, loading: catalogLoading, color: needsPrice > 0 ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground" },
+    { label: "Active Items", value: activeVariations.length, loading: isLoading, color: "text-foreground" },
+    { label: "Priced", value: activeVariations.length - needsPrice, loading: isLoading, color: "text-primary" },
+    { label: "Needs Price", value: needsPrice, loading: isLoading, color: needsPrice > 0 ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground" },
     {
       label: "Price Changes",
-      value: history?.error
+      value: priceChanges == null
         ? <span className="text-sm text-muted-foreground">Unavailable</span>
-        : visibleHistory.filter((row) => row.change != null).length,
-      loading: catalogLoading || historyLoading,
+        : priceChanges,
+      loading: isLoading,
       color: "text-primary",
     },
   ];
 
   // Only the price is editable here; everything else is owned by IMS.
   async function handlePriceSubmit(data: Omit<Variation, "id">, productImage?: string) {
-    if (!editVariation) return;
+    const before = editVariation;
+    if (!before) return;
     try {
-      if (productImage || data.price !== editVariation.price) {
-        await apiClient.apiPos.productCatalogVariationsPriceUpdate(Number(editVariation.id), {
+      if (productImage || data.price !== before.price) {
+        const { data: saved } = await apiClient.apiPos.productCatalogVariationsPriceUpdate(Number(before.id), {
           price: data.price,
           productImage,
         });
+        // Refresh just this row and the count from the answer instead of reloading the catalog. The
+        // image is not shown here, so an image-only save changes nothing on screen.
+        const price = Number(saved?.currentPrice ?? data.price) || 0;
+        if (price !== before.price) {
+          setVariations((rows) => rows.map((v) => (v.id === before.id ? { ...v, price } : v)));
+          // A price that replaces a real one is a change; the first real price is not.
+          if (before.price > 0) setPriceChanges((n) => (n == null ? n : n + 1));
+          setHistoryKey((k) => k + 1);
+        }
       }
       toast.success("Variation updated.");
-      setHistoryKey((k) => k + 1);
-      fetchProducts();
       setEditVariation(null);
     } catch (error) {
       console.error(error);
@@ -247,9 +242,9 @@ export default function ViewProductManagement() {
             </p>
           </div>
           <VariationTable
-            isLoading={isLoading || locationsLoading}
-            variations={visibleVariations}
-            products={visibleProducts}
+            isLoading={isLoading}
+            variations={variations}
+            products={products}
             onEdit={setEditVariation}
             onHistory={setHistoryVariation}
           />
@@ -274,9 +269,9 @@ export default function ViewProductManagement() {
           </div>
           <PriceHistoryTable
             key={historyKey}
-            products={visibleProducts}
-            changes={visibleHistory}
-            isLoading={isLoading || locationsLoading || historyLoading}
+            products={products}
+            changes={history?.rows ?? []}
+            isLoading={isLoading || historyLoading}
             error={history?.error ?? null}
           />
         </TabsContent>

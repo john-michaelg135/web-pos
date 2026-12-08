@@ -5,6 +5,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ArrowDownRight, ArrowUpRight, Loader2 } from "lucide-react";
 
 import { apiClient } from "@/components/module-pos/api";
+import type { ProductResponseDto } from "@/components/module-pos/api/api";
 import { SearchInput } from "@/components/module-pos/SearchInput";
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
 import type { Product, Variation } from "@/components/module-pos/types";
@@ -45,6 +46,21 @@ export function variationLabel(name: string) {
 export async function fetchPriceChanges(params: { productId?: number; variationId?: number }) {
   const { data } = await apiClient.instance.get<PriceChange[]>("/api-pos/product-catalog/price-history", { params });
   return Array.isArray(data) ? data : [];
+}
+
+/** The Pricing screen's rows and counts (api-pos PricingCatalogDto), scoped by api-pos to the viewer's branches. */
+export interface PricingCatalog {
+  products: ProductResponseDto[];
+  /** Saved prices that replaced an earlier one: the history rows with an old price. */
+  priceChanges: number;
+}
+
+export async function fetchPricingCatalog(): Promise<PricingCatalog> {
+  const { data } = await apiClient.instance.get<PricingCatalog>("/api-pos/product-catalog/pricing");
+  return {
+    products: Array.isArray(data?.products) ? data.products : [],
+    priceChanges: Number(data?.priceChanges),
+  };
 }
 
 function ChangeBadge({ change }: { change: PriceChange }) {
