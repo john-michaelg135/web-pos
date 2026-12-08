@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { accessFor } from "./access";
+import { accessFor, ROLE_LOOKUP_ORDER } from "./access";
 import type { Staff, Validation } from "./client";
 import {
   LOGIN_PATH,
@@ -122,7 +122,8 @@ export async function guard(request: NextRequest): Promise<NextResponse> {
   if (stop) return stop;
 
   // Not granted this Module (Admin and CEO included): land on the first Module they do hold.
-  for (const candidate of MODULES) {
+  // The Dashboard is tried last, since only Admins and CEOs may open it (issue #70).
+  for (const candidate of ROLE_LOOKUP_ORDER) {
     if (candidate.name === module) continue;
 
     const found = await access.check(candidate.name);
