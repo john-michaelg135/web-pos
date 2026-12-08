@@ -15,7 +15,7 @@ vi.mock("./client", () => ({
   },
 }));
 
-const { accessFor, REMEMBER_DENIED_MS, REMEMBER_MS, ROLE_LOOKUP_ORDER } = await import("./access");
+const { accessFor, isFullPageLoad, REMEMBER_DENIED_MS, REMEMBER_MS, ROLE_LOOKUP_ORDER } = await import("./access");
 
 let handles = 0;
 /** A new session per test, so no test reads another's remembered answers. */
@@ -92,5 +92,40 @@ describe("Portal answers across page loads (issue #70)", () => {
 
     expect(await session().role()).toMatchObject({ decision: "allowed", role: "Admin" });
     expect(asked).toEqual(["Sales Processing"]);
+  });
+
+  it("asks a refused Module again on a full page load, so a new grant shows on refresh", async () => {
+    const handle = `handle-${++handles}`;
+    const navigate = () => accessFor(handle, { bypass: false }).check("Stock Management");
+    const refresh = () => accessFor(handle, { bypass: false, recheckDenied: true }).check("Stock Management");
+
+    expect((await navigate()).decision).toBe("denied");
+    granted.add("Stock Management"); // granted by an Administrator a few seconds later
+    vi.advanceTimersByTime(5_000);
+
+    expect((await navigate()).decision).toBe("denied"); // client-side navigation: still quiet
+    expect((await refresh()).decision).toBe("allowed"); // F5: asked again
+    expect((await navigate()).decision).toBe("allowed"); // and remembered as a grant
+    expect(asked).toEqual(["Stock Management", "Stock Management"]);
+  });
+
+  it("reuses grants on a full page load", async () => {
+    granted.add("Sales Processing");
+    const handle = `handle-${++handles}`;
+
+    await accessFor(handle, { bypass: false }).check("Sales Processing");
+    await accessFor(handle, { bypass: false, recheckDenied: true }).check("Sales Processing");
+
+    expect(asked).toEqual(["Sales Processing"]);
+  });
+
+  it("treats only a document request without the RSC header as a full page load", () => {
+    const headers = (h: Record<string, string>) => new Headers(h);
+
+    expect(isFullPageLoad(headers({ "sec-fetch-dest": "document" }))).toBe(true);
+    expect(isFullPageLoad(headers({ "sec-fetch-dest": "document", rsc: "1" }))).toBe(false);
+    expect(isFullPageLoad(headers({ "sec-fetch-dest": "empty", rsc: "1" }))).toBe(false);
+    expect(isFullPageLoad(headers({ "sec-fetch-dest": "document", "next-router-prefetch": "1" }))).toBe(false);
+    expect(isFullPageLoad(headers({}))).toBe(false);
   });
 });
