@@ -17,7 +17,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
-import { MONEY_AUDIT_COLUMNS, MoneyAuditSkeleton, SkeletonRows } from "@/components/shared/PageSkeleton";
+import { MoneyAuditRowsSkeleton, MoneyAuditSkeleton } from "@/components/shared/PageSkeleton";
 
 export interface StartingCashRecord {
   id: number;
@@ -356,7 +356,7 @@ export function ViewStartingCash({
               </tr>
             </thead>
             {isLoading ? (
-              <tbody className="table w-full table-fixed"><SkeletonRows columns={MONEY_AUDIT_COLUMNS} rows={5} cellClassName="px-4 py-3.5" /></tbody>
+              <MoneyAuditRowsSkeleton />
             ) : visible.length === 0 ? (
               <tbody className="table w-full table-fixed">
                 <tr>

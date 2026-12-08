@@ -1489,7 +1489,7 @@ export function SalesReportPageSkeleton() {
       {online ? (
         <OnlineSalesReportBody />
       ) : audit ? (
-        <MoneyAuditSkeleton />
+        <MoneyAuditSkeleton showCardIcons={false} />
       ) : summary ? (
         <>
           {/* ViewSalesAnalytics shows the 10 PM auto-submission above the General Manager's Sales Summary. */}
@@ -1505,39 +1505,103 @@ export function SalesReportPageSkeleton() {
 
 // ── Money Audit ─────────────────────────────────────────────────────
 
-export const MONEY_AUDIT_COLUMNS: CellKind[] = Array(6).fill("stack");
+const MONEY_AUDIT_HEADERS = ["Shift", "Staff", "Drawer", "Cash Sales", "GCash", "Closing"];
+
+/** A labelled value line as the live row draws it: the real bold label, a placeholder for the figure. */
+function AuditLine({ label, width = "w-20" }: { label?: string; width?: string }) {
+  return (
+    <span className="flex items-center gap-1.5 leading-5">
+      {label && <strong className="shrink-0">{label}</strong>}
+      <Bone className={cn("h-3.5 rounded-md", width)} />
+    </span>
+  );
+}
+
+/** One shift's two-band cell: the top band, a hairline, the bottom band (same padding as the live row). */
+function AuditCell({ top, bottom }: { top: ReactNode; bottom: ReactNode }) {
+  return (
+    <td className="row-span-2 grid [grid-template-rows:subgrid]">
+      <div className="px-4 pt-3 pb-2 space-y-1">{top}</div>
+      <div className="border-t border-border/60 px-4 pt-2 pb-3 space-y-1">{bottom}</div>
+    </td>
+  );
+}
+
+/** Placeholder shift rows for the Money Audit table body, shaped like the live two-band rows. */
+export function MoneyAuditRowsSkeleton({ rows = 5 }: { rows?: number }) {
+  return (
+    <tbody className="block" aria-hidden>
+      {Array.from({ length: rows }, (_, i) => (
+        <tr key={i} className="grid grid-cols-6 border-b border-border/60 last:border-0">
+          <AuditCell
+            top={<AuditLine width="w-32" />}
+            bottom={<span className="flex items-center gap-2"><Bone className="h-3.5 w-24 rounded-md" /><Bone className="h-3 w-14 rounded-md" /></span>}
+          />
+          <AuditCell
+            top={<AuditLine label="Opened:" width="w-20" />}
+            bottom={<><AuditLine label="Closed:" width="w-16" /><span className="flex items-center gap-2 leading-5"><span className="h-2 w-2 rounded-full bg-primary/[0.12]" /><Bone className="h-3 w-16 rounded-md" /></span></>}
+          />
+          <AuditCell
+            top={<AuditLine label="Starting:" width="w-16" />}
+            bottom={<AuditLine label="Expected:" width="w-20" />}
+          />
+          <AuditCell
+            top={<><AuditLine label="Received:" width="w-20" /><AuditLine label="Change:" width="w-14" /></>}
+            bottom={<><AuditLine label="Net cash sales:" width="w-16" /><AuditLine label="Refunds:" width="w-14" /></>}
+          />
+          <AuditCell
+            top={<span className="block leading-5 text-muted-foreground">Outside drawer</span>}
+            bottom={<AuditLine width="w-14" />}
+          />
+          <AuditCell
+            top={<AuditLine label="End:" width="w-16" />}
+            bottom={<AuditLine label="Variance:" width="w-12" />}
+          />
+        </tr>
+      ))}
+    </tbody>
+  );
+}
+
+/** The Money Audit table frame and header, exactly as ViewStartingCash draws them. */
+export function MoneyAuditTableHead() {
+  return (
+    <thead className="block">
+      <tr className="grid grid-cols-6 border-b border-border bg-muted/30 text-[11px] uppercase tracking-wider text-muted-foreground">
+        {MONEY_AUDIT_HEADERS.map((label) => (
+          <th key={label} className="px-4 py-3.5 text-left font-bold">{label}</th>
+        ))}
+      </tr>
+    </thead>
+  );
+}
 
 export function MoneyAuditSkeleton({ showCardIcons = true }: { showCardIcons?: boolean }) {
   return (
     <div role="status" aria-label="Loading starting cash records" className="w-full space-y-6">
-      <div className="flex flex-wrap items-center gap-4">
-        {["Total Declarations", "Total Starting Cash"].map((label) => (
-          <div key={label} className="w-full sm:w-72 p-5 bg-card border border-border rounded-xl flex items-center justify-between">
-            <div className="flex flex-col gap-2">
-              <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{label}</span>
-              <Bone className="h-8 w-28 rounded-lg" />
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-4">
+          {["Total Declarations", "Total Starting Cash"].map((label) => (
+            <div key={label} className="w-full sm:w-72 p-5 bg-card border border-border rounded-xl flex items-center justify-between">
+              <div className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{label}</span>
+                <span className="flex h-8 sm:h-9 items-center"><Bone className="h-7 w-28 rounded-lg" /></span>
+              </div>
+              {showCardIcons && <div className="w-12 h-12 rounded-xl bg-primary/10" />}
             </div>
-            {showCardIcons && <div className="w-12 h-12 rounded-xl bg-primary/10" />}
-          </div>
-        ))}
+          ))}
+        </div>
+        <Bone className="h-8 w-24 rounded-lg shrink-0" />
       </div>
       <Bone className="h-10 w-full sm:max-w-[280px] rounded-xl" />
-      <SkeletonTable
-        frameClassName="border border-border rounded-xl bg-card"
-        headRowClassName="text-[11px]"
-        thClassName="px-5 py-3.5 text-left font-bold text-[11px] uppercase tracking-wider text-muted-foreground"
-        cellClassName="px-5 py-3.5"
-        minWidth={1000}
-        rows={5}
-        columns={[
-          { label: "Shift", kind: "stack" },
-          { label: "Staff", kind: "stack" },
-          { label: "Drawer", kind: "stack" },
-          { label: "Cash Sales", kind: "stack" },
-          { label: "GCash", kind: "stack" },
-          { label: "Closing", kind: "stack" },
-        ]}
-      />
+      <div className="border border-border rounded-xl bg-card overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="block w-full min-w-[1000px] text-sm">
+            <MoneyAuditTableHead />
+            <MoneyAuditRowsSkeleton />
+          </table>
+        </div>
+      </div>
     </div>
   );
 }
