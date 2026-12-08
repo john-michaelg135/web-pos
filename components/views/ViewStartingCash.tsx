@@ -11,6 +11,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useMyLocations } from "@/lib/useMyLocations";
 import { isManager as isManagerRole } from "@/lib/portal/roles";
 import { MIN_STARTING_CASH } from "@/components/module-pos/StartingCashGate";
+import { ShiftSalesDialog } from "@/components/module-pos/ShiftSalesDialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -82,6 +83,8 @@ export function ViewStartingCash({
   const effectiveLocationId = !authUser?.isSuperUser ? (assignedLocationId ?? locationId) : locationId;
 
   const [records, setRecords] = useState<StartingCashRecord[]>([]);
+  // The shift whose sales (and who rang each one up) are open in the detail dialog.
+  const [salesShift, setSalesShift] = useState<StartingCashRecord | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [internalDateFrom, setInternalDateFrom] = useState("");
   const [internalDateTo, setInternalDateTo] = useState("");
@@ -368,7 +371,16 @@ export function ViewStartingCash({
                   <tr key={r.id} className="grid grid-cols-6 border-b border-border/60 last:border-0 hover:bg-muted/30 print:break-inside-avoid">
                     <td className="row-span-2 grid [grid-template-rows:subgrid]">
                       <div className="px-4 pt-3 pb-2 print:px-2"><strong>{new Date(`${r.businessDate}T00:00:00`).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" })}</strong> · {new Date(r.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</div>
-                      <div className="border-t border-border/60 px-4 pt-2 pb-3 print:px-2">{r.locationName || `Branch ${r.locationId}`}</div>
+                      <div className="border-t border-border/60 px-4 pt-2 pb-3 print:px-2">
+                        {r.locationName || `Branch ${r.locationId}`}
+                        <button
+                          type="button"
+                          onClick={() => setSalesShift(r)}
+                          className="ml-2 text-xs font-semibold text-primary hover:underline cursor-pointer print:hidden"
+                        >
+                          View sales
+                        </button>
+                      </div>
                     </td>
                     <td className="row-span-2 grid [grid-template-rows:subgrid]">
                       <div className="px-4 pt-3 pb-2 print:px-2"><strong>Opened:</strong> {r.cashierName}</div>
@@ -435,6 +447,8 @@ export function ViewStartingCash({
           </table>
         </div>
       </div>
+
+      {salesShift && <ShiftSalesDialog shift={salesShift} onClose={() => setSalesShift(null)} />}
 
       {/* Add Starting Cash Modal for Manager */}
       {showAddModal && canAddStartingCash &&
