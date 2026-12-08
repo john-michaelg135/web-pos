@@ -61,6 +61,9 @@ type VoidSubTab = "requested" | "voided" | "rejected";
 
 // api-pos issue #80: the server filters, counts and pages; it accepts at most this many rows a page.
 const MAX_PAGE_SIZE = 100;
+// Pages read before are shown again without asking for up to this long, unless an action reloads first.
+const PAGE_FRESH_MS = 60_000;
+const MAX_CACHED_PAGES = 40;
 const NO_COUNTS: OrderTabCountsDto = {
   active: 0, processing: 0, shipped: 0, paid: 0, completed: 0,
   refunds: 0, refundRequested: 0, refunded: 0, refundRejected: 0,
@@ -315,34 +318,58 @@ export default function ViewOrderManagement() {
   const loadedKey = useRef<string | null>(null);
   const requestKey = pageSize === null ? null : JSON.stringify([filterKey, page, pageSize, refreshToken]);
 
-  useEffect(() => {
-    if (locationsLoading || noBranch || requestKey === null || pageSize === null) return;
-    if (loadedKey.current === requestKey) return;
-    const controller = new AbortController();
-    const requestedPage = page;
-    void apiClient.apiPos.orderManagementOrdersPageList(
+  // Pages already read, or being read, by request. A page seen before shows at once, and the pages
+  // either side of the one on screen are read ahead, so Next and Previous don't wait on the server.
+  // An action (which reloads) or a minute's age retires them, so changes from other terminals still show.
+  const pageCache = useRef(new Map<string, { at: number; page: Promise<LoadedPage> }>());
+  const readPage = (target: number, size: number): Promise<LoadedPage> => {
+    const key = JSON.stringify([filterKey, target, size, refreshToken]);
+    const cached = pageCache.current.get(key);
+    if (cached && Date.now() - cached.at < PAGE_FRESH_MS) return cached.page;
+    const page = apiClient.apiPos.orderManagementOrdersPageList(
       {
         Tab: activeTab,
         Status: tabStatus === "all" ? undefined : tabStatus,
         Channel: filterType === "All" ? undefined : filterType.toLowerCase(),
         Search: debouncedSearch || undefined,
         LocationId: pagedLocationId,
-        Page: requestedPage,
-        PageSize: pageSize,
+        Page: target,
+        PageSize: size,
       },
-      { headers, signal: controller.signal },
-    ).then(({ data }) => {
-      if (controller.signal.aborted) return;
+      { headers },
+    ).then(({ data }): LoadedPage => ({
       // A page past the end (its last row just left) comes back as the last page.
-      const served = JSON.stringify([filterKey, data.page, pageSize, refreshToken]);
-      loadedKey.current = served;
-      setLoaded({
-        key: served, filterKey, page: data.page, pageSize, total: data.total,
-        counts: data.counts ?? NO_COUNTS, items: (data.items ?? []).map(mapToFrontendOrder),
-      });
-      if (data.page !== requestedPage) setPagination({ filterKey, page: data.page });
+      key: JSON.stringify([filterKey, data.page, size, refreshToken]),
+      filterKey, page: data.page, pageSize: size, total: data.total,
+      counts: data.counts ?? NO_COUNTS, items: (data.items ?? []).map(mapToFrontendOrder),
+    }));
+    pageCache.current.delete(key);
+    pageCache.current.set(key, { at: Date.now(), page });
+    // A failed read isn't kept, so the next visit asks again.
+    page.catch(() => { if (pageCache.current.get(key)?.page === page) pageCache.current.delete(key); });
+    // Keep the most recent pages only.
+    while (pageCache.current.size > MAX_CACHED_PAGES) {
+      pageCache.current.delete(pageCache.current.keys().next().value!);
+    }
+    return page;
+  };
+
+  useEffect(() => {
+    if (locationsLoading || noBranch || requestKey === null || pageSize === null) return;
+    if (loadedKey.current === requestKey) return;
+    let current = true;
+    const requestedPage = page;
+    readPage(requestedPage, pageSize).then((result) => {
+      if (!current) return;
+      loadedKey.current = result.key;
+      setLoaded(result);
+      if (result.page !== requestedPage) setPagination({ filterKey, page: result.page });
+      // Read the neighbours ahead; a failure there only means that page is read when opened.
+      const lastPage = Math.max(1, Math.ceil(result.total / pageSize));
+      if (result.page < lastPage) readPage(result.page + 1, pageSize).catch(() => {});
+      if (result.page > 1) readPage(result.page - 1, pageSize).catch(() => {});
     }).catch((error) => {
-      if (controller.signal.aborted) return;
+      if (!current) return;
       console.error("Failed to fetch orders:", error);
       toast.error("Failed to load orders.");
       loadedKey.current = requestKey;
@@ -350,8 +377,9 @@ export default function ViewOrderManagement() {
         ? { ...previous, key: requestKey, filterKey }
         : { key: requestKey, filterKey, items: [], page: 1, pageSize, total: 0, counts: NO_COUNTS });
     });
-    return () => controller.abort();
-    // mapToFrontendOrder is a plain mapper; everything the request depends on is in requestKey.
+    // An answer for a page no longer wanted is kept for later but not shown.
+    return () => { current = false; };
+    // readPage and mapToFrontendOrder are plain helpers; everything the request depends on is in requestKey.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestKey, locationsLoading, noBranch, headers]);
 
@@ -393,6 +421,8 @@ export default function ViewOrderManagement() {
 
   /** After a change: reload this page and the counts (and the linked order, if one is open). */
   const fetchOrders = () => {
+    // Pages read before the change are out of date.
+    pageCache.current.clear();
     setRefreshToken((token) => token + 1);
     if (focusOrder) void loadFocusedOrder(focusOrder.id, false);
   };
