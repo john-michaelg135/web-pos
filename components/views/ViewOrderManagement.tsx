@@ -13,7 +13,7 @@ import ApproveRefundDialog from "@/components/module-pos/ApproveRefundDialog";
 import ApproveVoidDialog from "@/components/module-pos/ApproveVoidDialog";
 import ManagerPinDialog from "@/components/module-pos/ManagerPinDialog";
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
-import { OrderManagementResponseDto, RefundItemDto } from "@/components/module-pos/api/api";
+import { OrderManagementResponseDto, OrderTabCountsDto, RefundItemDto } from "@/components/module-pos/api/api";
 import { toast, type ToastDetail } from "@/lib/toast";
 import { parseVariationName } from "@/components/module-pos/utils";
 import { apiClient } from "@/components/module-pos/api";
@@ -59,12 +59,19 @@ type OrderTab = "active" | "paid" | "completed" | "refunds" | "voids" | "cancell
 type RefundSubTab = "requested" | "refunded" | "rejected";
 type VoidSubTab = "requested" | "voided" | "rejected";
 
-// Preserve the original order and show each order once, including partial refunds
-// that also have a later rejected request.
-function combineOrderGroups(orders: Order[], groups: Record<string, Order[]>) {
-  const byId = new Map(Object.values(groups).flat().map((order) => [order.id, order]));
-  return orders.flatMap((order) => byId.get(order.id) ?? []);
-}
+// api-pos issue #80: the server filters, counts and pages; it accepts at most this many rows a page.
+const MAX_PAGE_SIZE = 100;
+const NO_COUNTS: OrderTabCountsDto = {
+  active: 0, processing: 0, shipped: 0, paid: 0, completed: 0,
+  refunds: 0, refundRequested: 0, refunded: 0, refundRejected: 0,
+  voids: 0, voidRequested: 0, voided: 0, voidRejected: 0, cancelled: 0,
+};
+
+/** One page as the server answered it, and the request it answers. */
+type LoadedPage = { key: string; filterKey: string; items: Order[]; page: number; pageSize: number; total: number; counts: OrderTabCountsDto };
+
+const isWebOrder = (o: Order) =>
+  o.type.toLowerCase() === "online" || o.source?.toLowerCase() === "e-commerce" || o.source?.toLowerCase() === "ecommerce";
 
 function OrderStatusFilter<T extends string>({ value, onChange, options }: {
   value: T | "all";
@@ -129,14 +136,12 @@ export default function ViewOrderManagement() {
   const searchParams = useSearchParams();
   // A notification opened this page for one order (?orderId=…): show just that order until cleared.
   const linkedOrderId = searchParams?.get("orderId") ?? null;
-  const [focusOrderId, setFocusOrderId] = useState<string | null>(null);
+  // The linked order, read on its own so it opens whatever page it is on.
+  const [focusOrder, setFocusOrder] = useState<Order | null>(null);
+  const focusOrderId = focusOrder?.id ?? null;
   const [handledOrderLink, setHandledOrderLink] = useState<string | null>(null);
   const [linkedOrderMissing, setLinkedOrderMissing] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [hasLoadedOrders, setHasLoadedOrders] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
-  const [cashierLocationName, setCashierLocationName] = useState<string>("");
 
   // Only admins/owners (super users, "all" scope) may see or switch between
   // locations. Everyone else is pinned to their assigned branch.
@@ -158,7 +163,6 @@ export default function ViewOrderManagement() {
   const [activeStatus, setActiveStatus] = useState<"all" | "processing" | "shipped">("all");
   const [refundSubTab, setRefundSubTab] = useState<RefundSubTab | "all">("all");
   const [voidSubTab, setVoidSubTab] = useState<VoidSubTab | "all">("all");
-  const [channelTab, setChannelTab] = useState<"all" | "pos" | "web">("pos"); // Soft-delete: default to pos
 
   const [searchQuery, setSearchQuery] = useState("");
   const [filterType, setFilterType] = useState<string>("All");
@@ -273,25 +277,125 @@ export default function ViewOrderManagement() {
     maxRequestAttempts: Number((dto as any).maxRequestAttempts) || MAX_REQUEST_ATTEMPTS,
   });
 
-  const fetchOrders = useCallback(async (targetLocId?: number) => {
-    try {
-      setIsLoading(true);
-      const locId = targetLocId ?? assignedLocation?.locationId;
-      const reqHeaders = {
-        ...headers,
-        ...(locId ? { "X-Location-Id": String(locId) } : {}),
-      };
-      const queryParams = !canSwitchLocation && locId ? { LocationId: locId } : {};
-      const { data } = await apiClient.apiPos.orderManagementOrdersList(queryParams, { headers: reqHeaders });
-      setOrders(data.map(mapToFrontendOrder));
-      setHasLoadedOrders(true);
-    } catch (error) {
+  // ── api-pos issue #80: the server applies the tab, filters, search and branch, and sends one page. ──
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  useEffect(() => {
+    const term = searchQuery.trim();
+    if (term === debouncedSearch) return;
+    const timer = setTimeout(() => setDebouncedSearch(term), 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery, debouncedSearch]);
+
+  // Branch users only ever see their assigned branch; super users see every branch.
+  const pagedLocationId = canSwitchLocation ? undefined : assignedLocation?.locationId;
+  const noBranch = !locationsLoading && !canSwitchLocation && !assignedLocation?.locationId;
+  const tabStatus = activeTab === "active" ? activeStatus : activeTab === "refunds" ? refundSubTab : activeTab === "voids" ? voidSubTab : "all";
+  const filterKey = JSON.stringify([activeTab, tabStatus, filterType, debouncedSearch, pagedLocationId ?? null]);
+  const [pagination, setPagination] = useState({ filterKey, page: 1 });
+  const page = pagination.filterKey === filterKey ? pagination.page : 1;
+  if (pagination.filterKey !== filterKey) {
+    setPagination({ filterKey, page: 1 });
+  }
+
+  // Rows that fit on screen, measured from the loading skeleton and then from the real rows.
+  const [pageSize, setPageSize] = useState<number | null>(null);
+  const pageSizeRef = useRef<number | null>(null);
+  const resizePage = useCallback((rows: number) => {
+    const size = Math.min(MAX_PAGE_SIZE, Math.max(1, rows));
+    const previous = pageSizeRef.current;
+    if (previous === size) return;
+    pageSizeRef.current = size;
+    setPageSize(size);
+    // Keep the first row on screen in view.
+    if (previous !== null) setPagination((p) => ({ ...p, page: Math.floor(((p.page - 1) * previous) / size) + 1 }));
+  }, [setPagination]);
+
+  const [refreshToken, setRefreshToken] = useState(0);
+  const [loaded, setLoaded] = useState<LoadedPage | null>(null);
+  const loadedKey = useRef<string | null>(null);
+  const requestKey = pageSize === null ? null : JSON.stringify([filterKey, page, pageSize, refreshToken]);
+
+  useEffect(() => {
+    if (locationsLoading || noBranch || requestKey === null || pageSize === null) return;
+    if (loadedKey.current === requestKey) return;
+    const controller = new AbortController();
+    const requestedPage = page;
+    void apiClient.apiPos.orderManagementOrdersPageList(
+      {
+        Tab: activeTab,
+        Status: tabStatus === "all" ? undefined : tabStatus,
+        Channel: filterType === "All" ? undefined : filterType.toLowerCase(),
+        Search: debouncedSearch || undefined,
+        LocationId: pagedLocationId,
+        Page: requestedPage,
+        PageSize: pageSize,
+      },
+      { headers, signal: controller.signal },
+    ).then(({ data }) => {
+      if (controller.signal.aborted) return;
+      // A page past the end (its last row just left) comes back as the last page.
+      const served = JSON.stringify([filterKey, data.page, pageSize, refreshToken]);
+      loadedKey.current = served;
+      setLoaded({
+        key: served, filterKey, page: data.page, pageSize, total: data.total,
+        counts: data.counts ?? NO_COUNTS, items: (data.items ?? []).map(mapToFrontendOrder),
+      });
+      if (data.page !== requestedPage) setPagination({ filterKey, page: data.page });
+    }).catch((error) => {
+      if (controller.signal.aborted) return;
       console.error("Failed to fetch orders:", error);
       toast.error("Failed to load orders.");
-    } finally {
-      setIsLoading(false);
+      loadedKey.current = requestKey;
+      setLoaded((previous) => previous
+        ? { ...previous, key: requestKey, filterKey }
+        : { key: requestKey, filterKey, items: [], page: 1, pageSize, total: 0, counts: NO_COUNTS });
+    });
+    return () => controller.abort();
+    // mapToFrontendOrder is a plain mapper; everything the request depends on is in requestKey.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestKey, locationsLoading, noBranch, headers]);
+
+  const hasLoadedOrders = loaded !== null || noBranch;
+  // The skeleton shows for a new tab, filter or search; a page turn or refresh keeps the rows until the answer.
+  const isLoading = locationsLoading || (!noBranch && (loaded === null || loaded.filterKey !== filterKey));
+
+  // Orders this screen lists at all (the server applies the same rules to pages).
+  const isListable = (o: Order) =>
+    o.status !== "pending" && !isWebOrder(o)
+    && (canSwitchLocation || assignedLocation?.locationId == null || o.locationId === assignedLocation.locationId);
+
+  // A notification's order, read by ID so it opens wherever it is.
+  const loadFocusedOrder = async (orderId: string, selectTab: boolean) => {
+    const id = Number(orderId);
+    let order: Order | null = null;
+    if (Number.isInteger(id) && id > 0) {
+      try {
+        const { data } = await apiClient.apiPos.orderManagementOrdersDetail(id, { headers });
+        order = mapToFrontendOrder(data);
+      } catch {
+        order = null;
+      }
     }
-  }, [assignedLocation?.locationId, canSwitchLocation, headers]);
+    if (order && !isListable(order)) order = null;
+    setFocusOrder(order);
+    setLinkedOrderMissing(!order);
+    if (order && selectTab) {
+      const { tab, refund, void: voidSub } = tabForOrder(order);
+      setActiveTab(tab);
+      if (tab === "active") setActiveStatus("all");
+      if (refund) setRefundSubTab(refund);
+      if (voidSub) setVoidSubTab(voidSub);
+      setSearchQuery("");
+      setDebouncedSearch("");
+      setFilterType("All");
+    }
+  };
+
+  /** After a change: reload this page and the counts (and the linked order, if one is open). */
+  const fetchOrders = () => {
+    setRefreshToken((token) => token + 1);
+    if (focusOrder) void loadFocusedOrder(focusOrder.id, false);
+  };
 
   const requestManagerEndpoint = async (path: string, body?: unknown, operationKey?: string) => {
     let response: Response;
@@ -350,7 +454,7 @@ export default function ViewOrderManagement() {
       const failure = err as PosRequestError;
       if (!failure.outcomeUnknown) operationKeys.current.delete(path);
       // Another terminal decided first: show what was decided.
-      if (failure.conflict) void fetchOrders();
+      if (failure.conflict) fetchOrders();
       throw err;
     }
   };
@@ -368,106 +472,46 @@ export default function ViewOrderManagement() {
     return () => controller.abort();
   }, []);
   const applyCourierTracking = useCallback((orderId: string, tracking: CourierTracking) => {
-    setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, courierTracking: tracking } : o)));
-  }, []);
+    const apply = (o: Order) => (o.id === orderId ? { ...o, courierTracking: tracking } : o);
+    setLoaded((prev) => (prev ? { ...prev, items: prev.items.map(apply) } : prev));
+    setFocusOrder((prev) => (prev ? apply(prev) : prev));
+  }, [setLoaded, setFocusOrder]);
   const courierContext = useMemo(
     () => ({ capability: courierCapability, onTrackingChange: applyCourierTracking }),
     [courierCapability, applyCourierTracking],
   );
-
-  // Wait for location scope before fetching so an unscoped initial response
-  // cannot be replaced by a narrower branch response after it renders.
-  useEffect(() => {
-    if (locationsLoading) return;
-    if (!canSwitchLocation && !assignedLocation?.locationId) {
-      setOrders([]);
-      setIsLoading(false);
-      return;
-    }
-
-    void fetchOrders(assignedLocation?.locationId);
-  }, [
-    assignedLocation?.locationId,
-    canSwitchLocation,
-    fetchOrders,
-    locationsLoading,
-  ]);
 
   // Pin non-super users to their assigned branch. Super users ("all" scope)
   // see all branches.
   useEffect(() => {
     if (canSwitchLocation) return;
     if (assignedLocation) {
-      setCashierLocationName(assignedLocation.locationName || "");
       setFilterLocation(assignedLocation.locationName || "Store");
     }
   }, [canSwitchLocation, assignedLocation]);
 
-  // A notification selects the matching order across the full branch history.
-  if (linkedOrderId !== handledOrderLink) {
+  // A notification opens its order on its own, whichever page it is on.
+  useEffect(() => {
     if (!linkedOrderId) {
       setHandledOrderLink(null);
-      setFocusOrderId(null);
+      setFocusOrder(null);
       setLinkedOrderMissing(false);
-    } else if (!isLoading && hasLoadedOrders) {
-      const order = orders.find((o) => o.id === linkedOrderId);
-      setHandledOrderLink(linkedOrderId);
-      setFocusOrderId(order?.id ?? null);
-      setLinkedOrderMissing(!order);
-      if (order) {
-        const { tab, refund, void: voidSub } = tabForOrder(order);
-        setActiveTab(tab);
-        if (tab === "active") setActiveStatus("all");
-        if (refund) setRefundSubTab(refund);
-        if (voidSub) setVoidSubTab(voidSub);
-        setSearchQuery("");
-        setFilterType("All");
-      }
+      return;
     }
-  }
+    if (locationsLoading || linkedOrderId === handledOrderLink) return;
+    setHandledOrderLink(linkedOrderId);
+    void loadFocusedOrder(linkedOrderId, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedOrderId, handledOrderLink, locationsLoading]);
 
   const clearFocusedOrder = () => {
-    setFocusOrderId(null);
+    setFocusOrder(null);
     setLinkedOrderMissing(false);
     router.replace("/order-management");
   };
 
-  const filteredOrders = useMemo(() => {
-    return orders.filter((o) => {
-      if (focusOrderId && o.id !== focusOrderId) return false;
-      // Pending orders are hidden everywhere: sales complete at the counter, so only
-      // leftovers from the old online-payment flow are still Pending.
-      if (o.status === "pending") return false;
-      const isWebOrder = o.type.toLowerCase() === "online" || o.source?.toLowerCase() === "e-commerce" || o.source?.toLowerCase() === "ecommerce";
-      const isRefundStatus = o.status === "refund_requested" || o.status === "refunded";
-      // Non-super users only ever see orders from their assigned branch
-      // (refund items still surface so they can be actioned). Compare by
-      // locationId (reliable) and fall back to the name only if id is absent.
-      if (!canSwitchLocation) {
-        if (isCashierLevel && isWebOrder && !isRefundStatus) return false;
-        const assignedId = assignedLocation?.locationId;
-        if (!isRefundStatus && assignedId != null && o.locationId != null) {
-          if (o.locationId !== assignedId) return false;
-        } else if (!isRefundStatus && cashierLocationName && o.locationId == null) {
-          if (o.location.toLowerCase() !== cashierLocationName.toLowerCase()) return false;
-        }
-      }
-      // Soft-delete Web Orders (handled by CRMS now)
-      if (isWebOrder) return false;
-
-      if (channelTab === "pos" && isWebOrder && !isRefundStatus) return false;
-      if (channelTab === "web" && !isWebOrder) return false;
-      if (searchQuery && !o.id.toLowerCase().includes(searchQuery.toLowerCase()) && !o.customer.toLowerCase().includes(searchQuery.toLowerCase()) && !(o.orderNumber?.toLowerCase().includes(searchQuery.toLowerCase())) && !(o.date?.toLowerCase().includes(searchQuery.toLowerCase()))) return false;
-      const channel = o.type === "store" ? "walk-in" : o.type;
-      if (filterType !== "All" && channel !== filterType.toLowerCase()) return false;
-      if (filterLocation !== "All") {
-        const matchesName = o.location && o.location.toLowerCase() === filterLocation.toLowerCase();
-        const matchesAssigned = assignedLocation?.locationId != null && o.locationId === assignedLocation.locationId;
-        if (!matchesName && !matchesAssigned) return false;
-      }
-      return true;
-    });
-  }, [orders, focusOrderId, channelTab, searchQuery, filterType, filterLocation, authUser, cashierLocationName, canSwitchLocation, isCashierLevel, assignedLocation]);
+  // The rows on screen, for the pop-up after an action.
+  const visibleOrders = focusOrder ? [focusOrder] : (loaded?.items ?? []);
 
   const handleApproveVoid = (order: Order) => { setOrderToApproveVoid(order); setShowApproveVoidDialog(true); };
 
@@ -629,7 +673,7 @@ export default function ViewOrderManagement() {
       const statusMap: Record<string, string> = { pending: "Pending", awaiting_stock: "Awaiting Stock", processing: "Processing", paid: "Paid", ready_for_delivery: "Processing", shipped: "Shipped", delivered: "Delivered", completed: "Completed", rejected: "Cancelled", cancelled: "Cancelled", refund_requested: "Refund Requested", refunded: "Refunded" };
       const backendStatus = statusMap[newStatus] || newStatus;
       await decide(`order-management/orders/${orderId}/status`, { status: backendStatus, updatedBy: 1, shipmentCourierReference });
-      const order = orders.find(o => o.id === orderId);
+      const order = visibleOrders.find(o => o.id === orderId);
       if ((newStatus === "cancelled" || backendStatus === "Cancelled" || newStatus === "refunded" || backendStatus === "Refunded") && order) {
         toast.success(
           {
@@ -648,7 +692,7 @@ export default function ViewOrderManagement() {
   };
 
   const paymentCompleted = (orderId: string) => {
-    const paidOrder = orders.find((o) => o.id === orderId);
+    const paidOrder = visibleOrders.find((o) => o.id === orderId);
     toast.success({
       title: "Payment completed",
       meta: paidOrder ? `${orderLabel(paidOrder)} · ${peso(paidOrder.total)} paid` : "Fully paid",
@@ -713,7 +757,7 @@ export default function ViewOrderManagement() {
       const managerId = Number(authUser?.id) || 1;
       const saved = await decide(`order-management/orders/${orderId}/confirm-institutional-delivery`, { ...details, confirmedBy: managerId }) as
         { deliveryConfirmation?: { proofPending?: boolean } | null } | null;
-      const deliveredOrder = orders.find((o) => o.id === orderId);
+      const deliveredOrder = visibleOrders.find((o) => o.id === orderId);
       toast.success({
         title: "Delivery confirmed",
         meta: deliveredOrder ? `${orderLabel(deliveredOrder)} · completed` : "Order completed",
@@ -729,59 +773,38 @@ export default function ViewOrderManagement() {
     }
   };
 
-  // There is no Pending tab, and Pending orders are filtered out above; pre-orders awaiting
-  // stock are listed under Active.
-  const activeOrders = filteredOrders.filter((o) => !["paid", "completed", "delivered", "rejected", "cancelled", "refund_requested", "refunded", "void_requested", "voided"].includes(o.status));
-  const activeGroups = {
-    processing: activeOrders.filter((order) => order.status === "processing"),
-    shipped: activeOrders.filter((order) => order.status === "shipped"),
-  };
-  const rejectedRefunds = filteredOrders
-    .filter((o) => o.status === "completed" && latestRefundWasRejected(o))
-    .map((o) => ({ ...o, status: "rejected" as const }));
-  const completedOrders = filteredOrders.filter((o) => ["completed", "delivered"].includes(o.status) && !latestRefundWasRejected(o));
-  const paidOrders = filteredOrders.filter((o) => o.status === "paid");
-  const refundRequests = filteredOrders.filter((o) => o.status === "refund_requested");
-  // Fully refunded orders, plus orders with some items refunded (those stay Completed too).
-  const refundedOrders = filteredOrders.filter((o) => o.status === "refunded" || (o.status !== "refund_requested" && (o.refundedAmount ?? 0) > 0));
-  const voidRequests = filteredOrders.filter((o) => o.status === "void_requested");
-  const voidedOrders = filteredOrders.filter((o) => o.status === "voided");
-  const rejectedVoids = filteredOrders
-    .filter((o) => o.status === "completed" && (o.remarks?.toLowerCase().startsWith("void rejected") || o.statusHistory?.some(h => h.oldStatus === "Void Requested" && h.newStatus === "Completed")))
-    .map((o) => ({ ...o, status: "rejected" as const }));
-  const cancelledOrders = filteredOrders.filter((o) => ["cancelled", "rejected"].includes(o.status));
-
-  const refundGroups = { requested: refundRequests, refunded: refundedOrders, rejected: rejectedRefunds };
-  const voidGroups = { requested: voidRequests, voided: voidedOrders, rejected: rejectedVoids };
-  const allRefunds = combineOrderGroups(filteredOrders, refundGroups);
-  const allVoids = combineOrderGroups(filteredOrders, voidGroups);
-
   const hasAccess = !!authUser && canViewOrders;
 
   useEffect(() => { if (!authLoading && !hasAccess) router.replace("/no-access"); }, [authUser, authLoading, hasAccess, router]);
 
+  const counts = loaded?.counts ?? NO_COUNTS;
   const statusTabs: { key: typeof activeTab; label: string; count: number }[] = [
-    { key: "active", label: "Active", count: activeOrders.length },
-    { key: "paid", label: "Paid", count: paidOrders.length },
-    { key: "completed", label: "Completed", count: completedOrders.length },
-    { key: "refunds", label: "Refunds", count: allRefunds.length },
-    { key: "voids", label: "Voids", count: allVoids.length },
-    { key: "cancelled", label: "Cancelled", count: cancelledOrders.length },
+    { key: "active", label: "Active", count: counts.active },
+    { key: "paid", label: "Paid", count: counts.paid },
+    { key: "completed", label: "Completed", count: counts.completed },
+    { key: "refunds", label: "Refunds", count: counts.refunds },
+    { key: "voids", label: "Voids", count: counts.voids },
+    { key: "cancelled", label: "Cancelled", count: counts.cancelled },
   ];
 
-  const currentOrders = {
-    active: activeStatus === "all" ? activeOrders : activeGroups[activeStatus],
-    paid: paidOrders,
-    completed: completedOrders,
-    refunds: refundSubTab === "all" ? allRefunds : refundGroups[refundSubTab],
-    voids: voidSubTab === "all" ? allVoids : voidGroups[voidSubTab],
-    cancelled: cancelledOrders,
-  }[activeTab];
+  // Refunds and Voids list a rejected request as "rejected" (the sale itself stands, Completed).
+  const asListed = (o: Order): Order => {
+    if (o.status !== "completed") return o;
+    if (activeTab === "refunds" && refundSubTab !== "refunded" && latestRefundWasRejected(o)) return { ...o, status: "rejected" };
+    if (activeTab === "voids" && voidSubTab !== "voided" && voidWasRejected(o)) return { ...o, status: "rejected" };
+    return o;
+  };
+  const shownPage = focusOrder ? null : loaded;
+  const pageOrders = (focusOrder ? [focusOrder] : (loaded?.items ?? [])).map(asListed);
+  const totalOrders = focusOrder ? 1 : (shownPage?.total ?? 0);
+  const currentPage = shownPage?.page ?? 1;
+  const offset = shownPage ? (shownPage.page - 1) * shownPage.pageSize : 0;
+  const pageCount = shownPage ? Math.max(1, Math.ceil(shownPage.total / shownPage.pageSize)) : 1;
+  const goToPage = (target: number) => setPagination({ filterKey, page: target });
 
   const resultsRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLElement>(null);
-  const [pageSize, setPageSize] = useState(1);
-  const hasRows = currentOrders.length > 0;
+  const hasRows = pageOrders.length > 0;
   useLayoutEffect(() => {
     const results = resultsRef.current;
     const footer = footerRef.current;
@@ -792,10 +815,10 @@ export default function ViewOrderManagement() {
       if (!row) {
         // Large order cards vary in height. Page through one grid row at a time.
         const columns = getComputedStyle(results).gridTemplateColumns;
-        setPageSize(columns === "none" ? 1 : Math.max(1, columns.split(" ").length));
+        resizePage(columns === "none" ? 1 : Math.max(1, columns.split(" ").length));
         return;
       }
-      setPageSize(orderTablePageSize(row, footer));
+      resizePage(orderTablePageSize(row, footer));
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -807,17 +830,7 @@ export default function ViewOrderManagement() {
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [hasRows, isLoading, isMounted, authLoading, hasAccess, activeTab, isMobile, focusOrderId, linkedOrderMissing]);
-
-  const filterKey = JSON.stringify([activeTab, activeStatus, refundSubTab, voidSubTab, channelTab, searchQuery, filterType, filterLocation, focusOrderId, assignedLocation?.locationId, isMobile]);
-  const [pagination, setPagination] = useState({ filterKey, page: 1 });
-  const pageCount = Math.max(1, Math.ceil(currentOrders.length / pageSize));
-  const page = pagination.filterKey === filterKey ? Math.min(pagination.page, pageCount) : 1;
-  if (pagination.filterKey !== filterKey || pagination.page !== page) {
-    setPagination({ filterKey, page });
-  }
-  const offset = (page - 1) * pageSize;
-  const pageOrders = currentOrders.slice(offset, offset + pageSize);
+  }, [hasRows, isLoading, isMounted, authLoading, hasAccess, activeTab, isMobile, focusOrderId, linkedOrderMissing, resizePage]);
 
   if (authLoading) return <OrderManagementSkeleton />;
   if (!hasAccess) return null;
@@ -826,11 +839,11 @@ export default function ViewOrderManagement() {
   const paginationFooter = (
     <nav ref={footerRef} aria-label="Order pages" className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2">
       <span aria-live="polite" className="text-xs text-muted-foreground tabular-nums">
-        {currentOrders.length ? `Showing ${(offset + 1).toLocaleString()}–${(offset + pageOrders.length).toLocaleString()} of ${currentOrders.length.toLocaleString()}` : "Showing 0 of 0"}
+        {totalOrders && pageOrders.length ? `Showing ${(offset + 1).toLocaleString()}–${(offset + pageOrders.length).toLocaleString()} of ${totalOrders.toLocaleString()}` : "Showing 0 of 0"}
       </span>
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="outline" size="sm" disabled={page === 1} onClick={() => setPagination({ filterKey, page: page - 1 })}>Previous</Button>
-        <Button variant="outline" size="sm" disabled={page === pageCount} onClick={() => setPagination({ filterKey, page: page + 1 })}>Next</Button>
+        <Button variant="outline" size="sm" disabled={currentPage <= 1} onClick={() => goToPage(currentPage - 1)}>Previous</Button>
+        <Button variant="outline" size="sm" disabled={currentPage >= pageCount} onClick={() => goToPage(currentPage + 1)}>Next</Button>
       </div>
     </nav>
   );
@@ -889,8 +902,7 @@ export default function ViewOrderManagement() {
               <>
                 Showing the order from your notification
                 {(() => {
-                  const o = orders.find((x) => x.id === focusOrderId);
-                  return o ? <span className="font-semibold"> {orderLabel(o)}</span> : null;
+                  return focusOrder ? <span className="font-semibold"> {orderLabel(focusOrder)}</span> : null;
                 })()}
                 .
               </>
@@ -945,31 +957,31 @@ export default function ViewOrderManagement() {
           ]} />
           {activeTab === "active" && (
             <OrderStatusFilter<"processing" | "shipped"> value={activeStatus} onChange={setActiveStatus} options={[
-              { value: "processing", label: "Processing", count: activeGroups.processing.length },
-              { value: "shipped", label: "Shipped", count: activeGroups.shipped.length },
+              { value: "processing", label: "Processing", count: counts.processing },
+              { value: "shipped", label: "Shipped", count: counts.shipped },
             ]} />
           )}
           {activeTab === "refunds" && (
             <OrderStatusFilter<RefundSubTab> value={refundSubTab} onChange={setRefundSubTab} options={[
-              { value: "requested", label: "Refund Requests", count: refundRequests.length },
-              { value: "refunded", label: "Refunded", count: refundedOrders.length },
-              { value: "rejected", label: "Rejected", count: rejectedRefunds.length },
+              { value: "requested", label: "Refund Requests", count: counts.refundRequested },
+              { value: "refunded", label: "Refunded", count: counts.refunded },
+              { value: "rejected", label: "Rejected", count: counts.refundRejected },
             ]} />
           )}
           {activeTab === "voids" && (
             <OrderStatusFilter<VoidSubTab> value={voidSubTab} onChange={setVoidSubTab} options={[
-              { value: "requested", label: "Void Requests", count: voidRequests.length },
-              { value: "voided", label: "Voided", count: voidedOrders.length },
-              { value: "rejected", label: "Rejected", count: rejectedVoids.length },
+              { value: "requested", label: "Void Requests", count: counts.voidRequested },
+              { value: "voided", label: "Voided", count: counts.voided },
+              { value: "rejected", label: "Rejected", count: counts.voidRejected },
             ]} />
           )}
         </div>
       {isLoading ? (
-        <OrderListSkeleton />
+        <OrderListSkeleton onRows={resizePage} />
       ) : (
         <div className="flex flex-col gap-4 w-full">
           <div ref={resultsRef} className="flex w-full flex-col gap-4">
-            {currentOrders.length > 0 && (
+            {pageOrders.length > 0 && (
               <div className="min-w-0">
                 <div className="overflow-x-auto">
                 <table className="w-full table-fixed text-left border-collapse min-w-[800px]">
@@ -1012,13 +1024,13 @@ export default function ViewOrderManagement() {
                 {paginationFooter}
               </div>
             )}
-            {currentOrders.length === 0 && (
+            {pageOrders.length === 0 && (
               <div className="col-span-full text-center py-12 text-muted-foreground">
                 {activeTab === "refunds" || activeTab === "voids" ? "No orders match this view." : `No ${activeTab} orders found.`}
               </div>
             )}
           </div>
-          {currentOrders.length === 0 && paginationFooter}
+          {pageOrders.length === 0 && paginationFooter}
         </div>
       )}
 

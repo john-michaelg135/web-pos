@@ -744,7 +744,7 @@ export const orderListColumns: SkeletonColumn[] = [
 ];
 
 /** Orders list content: the list table (default) or order cards (grid view / phones). */
-export function OrderListSkeleton({ viewMode = "list" }: { viewMode?: "grid" | "list" }) {
+export function OrderListSkeleton({ viewMode = "list", onRows }: { viewMode?: "grid" | "list"; onRows?: (rows: number) => void }) {
   return (
     <div role="status" aria-label="Loading orders">
       {viewMode === "grid" ? (
@@ -754,7 +754,7 @@ export function OrderListSkeleton({ viewMode = "list" }: { viewMode?: "grid" | "
           ))}
         </div>
       ) : (
-        <OrderTablePlaceholder columns={orderListColumns} />
+        <OrderTablePlaceholder columns={orderListColumns} onRows={onRows} />
       )}
       <div aria-hidden className="flex items-center justify-between gap-2 border-t border-border px-3 py-2">
         <Bone className="h-3 w-24 rounded-md" />
