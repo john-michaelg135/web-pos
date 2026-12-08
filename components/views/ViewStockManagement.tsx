@@ -12,6 +12,7 @@ import { useAuth } from "@/context/AuthContext";
 import { POS_MODULES } from "@/lib/permissions";
 import { useMyLocations } from "@/lib/useMyLocations";
 import { apiClient } from "@/components/module-pos/api";
+import { readBranches } from "@/lib/branch-list";
 import { StockLevelGrid, type ParsedStock } from "@/components/module-pos/StockLevelGrid";
 import { StockReceivingForm } from "@/components/module-pos/StockReceivingForm";
 import { StockMovementTable } from "@/components/module-pos/StockMovementTable";
@@ -299,7 +300,7 @@ export function ViewStockManagement() {
 
     const fetchLocations = async () => {
       try {
-        const { data: allLocations } = await apiClient.apiPos.locationsList();
+        const allLocations = await readBranches();
         // Switched-off branches drop out of the picker and the stock list.
         const data = allLocations.filter((l) => l.isActive !== false);
         setInactiveLocationIds(allLocations.filter((l) => l.isActive === false).map((l) => Number(l.locationId)));

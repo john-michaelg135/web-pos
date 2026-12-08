@@ -21,6 +21,7 @@ import {
   statusBody, statusTone, updatedLabel, type AnomalyFilter, type AnomalyRisk, type AnomalyStatus, type ProbeAnomalyAlert, type ProbeAnomalyDetail,
   type ProbeAnomalyPage, type ProbeConfidence, type ProbeEvidenceRecord, type ProbeInsight, type ProbeInsights, type ProbeScopeInfo, type ProbeStats, type ProbeTab,
 } from "@/lib/probe";
+import { isAbort, sharedRead } from "@/lib/shared-read";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
@@ -34,6 +35,13 @@ const json = async <T,>(response: Response): Promise<T> => {
   }
   return (await response.json()) as T;
 };
+
+/** A Probe read. Identical reads still waiting share one request (issue api-pos#78); `who` keeps people apart. */
+const read = <T,>(url: string, who: string, signal?: AbortSignal) =>
+  sharedRead(url, (s) => fetch(url, { cache: "no-store", credentials: "same-origin", signal: s }).then((r) => json<T>(r)), { scope: who, signal });
+
+const detailUrl = (alertId: string, locationId: number | null) =>
+  `/api-pos/probe/anomaly-alerts/${encodeURIComponent(alertId)}${locationId === null ? "" : `?locationId=${locationId}`}`;
 
 const post = (url: string, header: string, body: unknown) =>
   fetch(url, {
@@ -857,6 +865,7 @@ export function ProbeSkeleton() {
 export function ViewProbe() {
   const { user, can } = useAuth();
   const allowed = mayOpenProbe(user?.role);
+  const who = user?.username ?? "";
   // Copilot's links may only go to pages this person opens: Probe and their Modules (never the root Dashboard).
   const copilotPages = useMemo(
     () => [PROBE_PATH, ...MODULES.filter((m) => m.path !== "/" && can(m.name)).map((m) => m.path)],
@@ -887,6 +896,7 @@ export function ViewProbe() {
   const [modelReport, setModelReport] = useState<ProbeModelReport | null>(null);
   const [modelError, setModelError] = useState<string | null>(null);
   const [modelLoadedFor, setModelLoadedFor] = useState<string | null>(null);
+  const [modelFor, setModelFor] = useState<string | null>(null);
   const [modelReload, setModelReload] = useState(0);
   const [evidenceFor, setEvidenceFor] = useState<ProbeInsight | null>(null);
   const [records, setRecords] = useState<ProbeEvidenceRecord[] | null>(null);
@@ -897,31 +907,32 @@ export function ViewProbe() {
   const detailRequests = useRef(latestRequest());
   const modelRequests = useRef(latestRequest());
   const insightsKey = `${days}:${locationId}:${reload}`;
-  const alertsKey = `${locationId}:${alertFilter}:${alertPage}:${reload}:${alertsReload}`;
+  const alertsKeyOf = (page: number) => `${locationId}:${alertFilter}:${page}:${reload}:${alertsReload}`;
+  const alertsKey = alertsKeyOf(alertPage);
+  // The key of a page api-pos already answered in place of the one asked for, so moving to it doesn't ask again.
+  const answeredPage = useRef<string | null>(null);
   const loadingInsights = insightsLoadedFor !== insightsKey;
   const loadingAlerts = alertsLoadedFor !== alertsKey;
 
   // Which branches this person may pick. A Manager starts on their primary branch; others on All branches.
   useEffect(() => {
     if (!allowed) return;
-    let cancelled = false;
-    fetch("/api-pos/probe/scope", { cache: "no-store", credentials: "same-origin" })
-      .then((r) => json<ProbeScopeInfo>(r))
+    const controller = new AbortController();
+    read<ProbeScopeInfo>("/api-pos/probe/scope", who, controller.signal)
       .then((info) => {
-        if (cancelled) return;
         setScope(info);
         if (!info.seesAllBranches) setLocationId(info.locations[0]?.id ?? null);
       })
-      .catch((e: Error) => !cancelled && setError(e.message));
-    return () => { cancelled = true; };
-  }, [allowed]);
+      .catch((e: Error) => !isAbort(e) && setError(e.message));
+    return () => controller.abort();
+  }, [allowed, who]);
 
   // The stored morning run for the period and branch. Never asks a model.
   useEffect(() => {
     if (!scope) return;
     let cancelled = false;
-    fetch(`/api-pos/probe/insights?${scopeQuery(days, locationId)}`, { cache: "no-store", credentials: "same-origin" })
-      .then((r) => json<ProbeInsights>(r))
+    const controller = new AbortController();
+    read<ProbeInsights>(`/api-pos/probe/insights?${scopeQuery(days, locationId)}`, who, controller.signal)
       .then((result) => {
         if (cancelled) return;
         setData(result);
@@ -931,59 +942,91 @@ export function ViewProbe() {
       })
       .catch((e: Error) => !cancelled && setError(e.message))
       .finally(() => !cancelled && setInsightsLoadedFor(insightsKey));
-    return () => { cancelled = true; };
-  }, [scope, days, locationId, insightsKey]);
+    // A newer period or branch replaces this read: stop it rather than let it finish unseen.
+    return () => { cancelled = true; controller.abort(); };
+  }, [scope, days, locationId, insightsKey, who]);
 
   // Anomaly alerts: what api-pos's scheduled scans stored. Reading never starts a scan.
   useEffect(() => {
     if (!scope) return;
+    if (answeredPage.current === alertsKey) {
+      answeredPage.current = null;
+      return;
+    }
     const id = alertRequests.current.next();
-    fetch(`/api-pos/probe/anomaly-alerts?${anomalyQuery(locationId, alertPage, alertFilter)}`, { cache: "no-store", credentials: "same-origin" })
-      .then((r) => json<ProbeAnomalyPage>(r))
+    const controller = new AbortController();
+    read<ProbeAnomalyPage>(`/api-pos/probe/anomaly-alerts?${anomalyQuery(locationId, alertPage, alertFilter)}`, who, controller.signal)
       .then((result) => {
         if (!alertRequests.current.isCurrent(id)) return;
-        // Past the last page (the last alert on it was reviewed): go back to the last page.
+        // Past the last page (the last alert on it was reviewed). An older api-pos answers an empty page past the
+        // end: go back to the last page. api-pos#78 answers with the last page itself: show it without asking again.
         if (result.totalPages > 0 && result.page > result.totalPages) {
           setAlertPage(result.totalPages);
           return;
         }
+        if (result.page !== alertPage) {
+          answeredPage.current = alertsKeyOf(result.page);
+          setAlertPage(result.page);
+        }
         setAlerts(result);
         setAlertsError(null);
+        setAlertsLoadedFor(alertsKeyOf(result.page));
       })
-      .catch(() => alertRequests.current.isCurrent(id) && setAlertsError("Couldn't load anomaly alerts."))
-      .finally(() => alertRequests.current.isCurrent(id) && setAlertsLoadedFor(alertsKey));
-  }, [scope, locationId, alertFilter, alertPage, alertsKey]);
+      .catch((e) => {
+        if (isAbort(e) || !alertRequests.current.isCurrent(id)) return;
+        setAlertsError("Couldn't load anomaly alerts.");
+        setAlertsLoadedFor(alertsKey);
+      });
+    return () => controller.abort();
+    // alertsKeyOf follows the same values as alertsKey.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope, locationId, alertFilter, alertPage, alertsKey, who]);
 
   // The model accuracy report. Its review counts follow the branch and change when an alert's status does.
   const modelKey = `${locationId}:${reload}:${alertsReload}:${modelReload}`;
-  const loadingModel = modelLoadedFor !== modelKey && !modelReport;
+  // A reload for the same branch keeps the report on screen; another branch's report is never shown as this one's.
+  const loadingModel = modelLoadedFor !== modelKey && modelFor !== String(locationId);
   useEffect(() => {
     if (!scope) return;
     const id = modelRequests.current.next();
+    const controller = new AbortController();
     const query = locationId === null ? "" : `?locationId=${locationId}`;
-    fetch(`/api-pos/probe/anomaly-model${query}`, { cache: "no-store", credentials: "same-origin" })
-      .then((r) => json<ProbeModelReport>(r))
+    read<ProbeModelReport>(`/api-pos/probe/anomaly-model${query}`, who, controller.signal)
       .then((result) => {
         if (!modelRequests.current.isCurrent(id)) return;
         setModelReport(result);
+        setModelFor(String(locationId));
         setModelError(null);
+        setModelLoadedFor(modelKey);
       })
-      .catch(() => modelRequests.current.isCurrent(id) && setModelError("Couldn't load the model report."))
-      .finally(() => modelRequests.current.isCurrent(id) && setModelLoadedFor(modelKey));
-  }, [scope, locationId, modelKey]);
+      .catch((e) => {
+        if (isAbort(e) || !modelRequests.current.isCurrent(id)) return;
+        setModelError("Couldn't load the model report.");
+        setModelLoadedFor(modelKey);
+      });
+    return () => controller.abort();
+  }, [scope, locationId, modelKey, who]);
 
-  // The open alert's explanation and evidence.
+  // The open alert's explanation and evidence. This effect owns the detail read, keyed by branch and alert
+  // (issue api-pos#78): when a Copilot link already loaded that detail, the drawer shows it without asking again.
+  const heldDetail = useRef<string | null>(null);
   useEffect(() => {
     if (!openAlert) return;
+    const key = `${locationId}:${openAlert.alertId}`;
+    if (heldDetail.current === key) return;
     const id = detailRequests.current.next();
-    const query = locationId === null ? "" : `?locationId=${locationId}`;
-    fetch(`/api-pos/probe/anomaly-alerts/${encodeURIComponent(openAlert.alertId)}${query}`, { cache: "no-store", credentials: "same-origin" })
-      .then((r) => json<ProbeAnomalyDetail>(r))
-      .then((result) => detailRequests.current.isCurrent(id) && setAlertDetail(result))
-      .catch(() => detailRequests.current.isCurrent(id) && setAlertDetailError("Couldn't load this alert's evidence."));
+    const controller = new AbortController();
+    read<ProbeAnomalyDetail>(detailUrl(openAlert.alertId, locationId), who, controller.signal)
+      .then((result) => {
+        if (!detailRequests.current.isCurrent(id)) return;
+        heldDetail.current = key;
+        setAlertDetail(result);
+      })
+      .catch((e) => !isAbort(e) && detailRequests.current.isCurrent(id) && setAlertDetailError("Couldn't load this alert's evidence."));
+    return () => controller.abort();
     // Only the alert's ID matters: a status change updates the open alert without loading it again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openAlert?.alertId, locationId, detailReload]);
+  }, [openAlert?.alertId, locationId, detailReload, who]);
 
   // Copilot links to the alert it explains as /probe?alert=ALT-… (issue #55): it opens here once the branch is known.
   const router = useRouter();
@@ -993,25 +1036,30 @@ export function ViewProbe() {
     if (linkedAlert) router.replace(PROBE_PATH, { scroll: false });
   }, [linkedAlert, router]);
 
-  // Opened once per link: picking another branch afterwards doesn't look it up again.
+  // Opened once per link: picking another branch afterwards doesn't look it up again. The answer is handed to the
+  // drawer (heldDetail), so the alert opens with one detail read.
   const openedLink = useRef<string | null>(null);
   useEffect(() => {
     if (!scope || !linkedAlert || openedLink.current === linkedAlert) return;
-    openedLink.current = linkedAlert;
-    let cancelled = false;
-    const query = locationId === null ? "" : `?locationId=${locationId}`;
-    fetch(`/api-pos/probe/anomaly-alerts/${encodeURIComponent(linkedAlert)}${query}`, { cache: "no-store", credentials: "same-origin" })
-      .then((r) => json<ProbeAnomalyDetail>(r))
+    const controller = new AbortController();
+    const key = `${locationId}:${linkedAlert}`;
+    read<ProbeAnomalyDetail>(detailUrl(linkedAlert, locationId), who, controller.signal)
       .then((result) => {
-        if (cancelled) return;
+        openedLink.current = linkedAlert;
+        heldDetail.current = key;
+        detailRequests.current.next();
         setAlertDetailError(null);
         setAlertDetail(result);
         setOpenAlert(result.alert);
       })
       // Unknown, or at a branch this person can't see: api-pos answers both the same way.
-      .catch(() => !cancelled && toast.error("That alert isn't in this branch's anomaly alerts."));
-    return () => { cancelled = true; };
-  }, [scope, linkedAlert, locationId]);
+      .catch((e) => {
+        if (isAbort(e)) return;
+        openedLink.current = linkedAlert;
+        toast.error("That alert isn't in this branch's anomaly alerts.");
+      });
+    return () => controller.abort();
+  }, [scope, linkedAlert, locationId, who]);
 
   const pickBranch = useCallback((id: number | null) => {
     setLocationId(id);
@@ -1026,6 +1074,7 @@ export function ViewProbe() {
   }, []);
 
   const openAlertDetail = useCallback((alert: ProbeAnomalyAlert) => {
+    heldDetail.current = null;
     setAlertDetail(null);
     setAlertDetailError(null);
     setOpenAlert(alert);
@@ -1033,6 +1082,7 @@ export function ViewProbe() {
 
   const closeAlertDetail = useCallback(() => {
     detailRequests.current.next();
+    heldDetail.current = null;
     setOpenAlert(null);
     forgetLinkedAlert();
   }, [forgetLinkedAlert]);
@@ -1157,7 +1207,7 @@ export function ViewProbe() {
 
       <AlertDrawer alert={openAlert} detail={alertDetail} error={alertDetailError} saving={!!openAlert && saving.has(openAlert.alertId)}
         onClose={closeAlertDetail} onStatus={setAlertStatus}
-        onRetry={() => { setAlertDetailError(null); setDetailReload((n) => n + 1); }} />
+        onRetry={() => { heldDetail.current = null; setAlertDetailError(null); setDetailReload((n) => n + 1); }} />
 
       <EvidenceDrawer insight={evidenceFor} records={records} error={evidenceError} answer={evidenceFor ? answers[evidenceFor.key] : undefined}
         onClose={() => setEvidenceFor(null)}

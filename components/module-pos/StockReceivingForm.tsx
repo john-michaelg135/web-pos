@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { apiClient } from "@/components/module-pos/api";
+import { readBranches } from "@/lib/branch-list";
 import { ProductResponseDto } from "@/components/module-pos/api/api";
 import { toast } from "@/lib/toast";
 import { PlacePicker } from "./PlacePicker";
@@ -68,8 +69,7 @@ export function StockReceivingForm({ onSuccess, onReceived, initialSearch }: Sto
       setProducts(prodData);
 
       // Fetch POS locations
-      const { data: locData } = await apiClient.apiPos.locationsList();
-      setLocations(locData);
+      setLocations(await readBranches());
 
       // Deliveries SCMS sent to the caller's branches that haven't been received yet
       const { data: pending } = await apiClient.instance.get<PendingTransfer[]>("/api-pos/transfers/pending");

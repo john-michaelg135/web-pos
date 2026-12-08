@@ -57,9 +57,9 @@ export function HeaderNotifications() {
   }, []);
 
   // Refetch the first page the Staff member may see. Pages loaded with "Load more" are kept.
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (fresh = false) => {
     try {
-      const page = await listAlerts();
+      const page = await listAlerts(null, 20, { fresh });
       setItems((current) => (loadedMore.current ? mergeAlerts(current, page.items) : page.items));
       if (!loadedMore.current) setNextCursor(page.nextCursor);
       setUnread(page.unread);
@@ -122,7 +122,8 @@ export function HeaderNotifications() {
         setLive(true);
         void refresh();
       };
-      ws.onmessage = () => void refresh();
+      // A nudge means something changed since any read still waiting began: ask again.
+      ws.onmessage = () => void refresh(true);
       ws.onclose = () => {
         if (socket !== ws) return;
         socket = null;
@@ -168,7 +169,7 @@ export function HeaderNotifications() {
       setUnread((n) => Math.max(0, n - 1));
       markAlertRead(alert.id)
         .then((r) => setUnread(r.unread))
-        .catch(() => void refresh());
+        .catch(() => void refresh(true));
     }
     if (link) {
       start(new URL(link, window.location.href).pathname);
@@ -183,7 +184,7 @@ export function HeaderNotifications() {
       const r = await markAllAlertsRead();
       setUnread(r.unread);
     } catch {
-      void refresh();
+      void refresh(true);
     }
   };
 

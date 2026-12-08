@@ -495,6 +495,86 @@ describe("Anomaly alerts panel", () => {
     }
   });
 
+  it("opens a linked alert with one detail read, and reads it again after close and reopen (api-pos#78)", async () => {
+    nav.params = new URLSearchParams("alert=ALT-1d11e1f68c4b");
+    const detailCalls = () => calls.filter((c) => c.url.pathname === "/api-pos/probe/anomaly-alerts/ALT-1d11e1f68c4b");
+    try {
+      openPage();
+      const drawer = await screen.findByRole("dialog");
+      await within(drawer).findByText("Why Probe flagged it");
+      // Let any second read the open-alert effect might start come and go.
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+      expect(detailCalls()).toHaveLength(1);
+
+      fireEvent.keyDown(drawer, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      fireEvent.click(within(await within(panel()).findByRole("article", { name: "Sale alert ALT-1d11e1f68c4b" })).getByRole("button", { name: "See evidence" }));
+      await within(await screen.findByRole("dialog")).findByText("Why Probe flagged it");
+      expect(detailCalls()).toHaveLength(2);
+    } finally {
+      nav.params = new URLSearchParams();
+    }
+  });
+
+  it("shows the last page api-pos answers in place of one past the end, without asking again (api-pos#78)", async () => {
+    alertsHandler = (url) => {
+      const page = Number(url.searchParams.get("page"));
+      // The second page's only alert was just reviewed: api-pos answers page 1 when asked for page 2 again.
+      if (page === 2 && alertCalls().filter((c) => c.url.searchParams.get("page") === "2").length > 1)
+        return ok(alertPage([alertOf({ reason: "Back on page one" })], { page: 1, total: 1, totalPages: 1 }));
+      if (page === 2) return ok(alertPage([alertOf({ alertId: "ALT-page20000001", reason: "Page two alert" })], { page: 2, total: 11, totalPages: 2 }));
+      return ok(alertPage([alertOf()], { total: 11, totalPages: 2 }));
+    };
+    openPage();
+    await within(panel()).findByRole("article", { name: "Sale alert ALT-1d11e1f68c4b" });
+    fireEvent.click(within(panel()).getByRole("button", { name: "Next page" }));
+    const card = await within(panel()).findByRole("article", { name: "Sale alert ALT-page20000001" });
+    fireEvent.click(within(card).getByRole("button", { name: "Mark reviewed" }));
+
+    expect(await within(panel()).findByText("Back on page one")).toBeTruthy();
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(alertCalls().map((c) => c.url.searchParams.get("page"))).toEqual(["1", "2", "2"]);
+    expect(panel().textContent).toContain("Page 1 of 1");
+  });
+
+  it("keeps each panel to its own reads: the period leaves alerts alone, alert pages leave insights alone", async () => {
+    alertsHandler = () => ok(alertPage([alertOf()], { total: 11, totalPages: 2 }));
+    openPage();
+    await within(panel()).findByRole("article", { name: "Sale alert ALT-1d11e1f68c4b" });
+    const count = (path: string) => calls.filter((c) => c.url.pathname === path).length;
+    const insights = count("/api-pos/probe/insights");
+
+    fireEvent.click(within(panel()).getByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(alertCalls()).toHaveLength(2));
+    expect(count("/api-pos/probe/insights")).toBe(insights);
+
+    fireEvent.click(screen.getByRole("button", { name: "Period" }));
+    fireEvent.click(await screen.findByText("Last 7 days"));
+    await waitFor(() => expect(count("/api-pos/probe/insights")).toBe(insights + 1));
+    expect(calls.filter((c) => c.url.pathname === "/api-pos/probe/insights").at(-1)!.url.searchParams.get("days")).toBe("7");
+    expect(alertCalls()).toHaveLength(2);
+    expect(count("/api-pos/probe/anomaly-model")).toBe(1);
+    // Reads only: nothing was posted, so no run was generated and no scan started.
+    expect(calls.every((c) => !c.init?.method || c.init.method === "GET")).toBe(true);
+  });
+
+  it("never shows another branch's model report while this branch's loads", async () => {
+    let releaseCainta: (r: Response) => void = () => undefined;
+    modelHandler = (url) => url.searchParams.get("locationId") === "2"
+      ? new Promise<Response>((resolve) => { releaseCainta = resolve; })
+      : ok(MODEL_REPORT);
+    openPage();
+    const report = await screen.findByRole("region", { name: "Model accuracy report" });
+    await within(report).findByText("Precision");
+
+    fireEvent.click(screen.getByRole("button", { name: "Branch" }));
+    fireEvent.click(await screen.findByText("Cainta Branch"));
+    expect(await within(report).findByRole("status", { name: "Loading the model report" })).toBeTruthy();
+    expect(within(report).queryByText("Precision")).toBeNull();
+    await act(async () => { releaseCainta(ok(MODEL_REPORT)); });
+    expect(await within(report).findByText("Precision")).toBeTruthy();
+  });
+
   it("says so when a linked alert isn't in the branch's alerts", async () => {
     nav.params = new URLSearchParams("alert=ALT-000000000000");
     detailHandler = () => fail(404, "Alert not found.");
