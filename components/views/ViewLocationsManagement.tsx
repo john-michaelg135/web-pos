@@ -20,7 +20,8 @@ import { Switch } from "@/components/ui/switch";
 import { LocationManagementTabs } from "@/components/module-pos/LocationManagementTabs";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 
-import { BranchTableSkeleton, LocationManagementSkeleton, StaffTableSkeleton } from "@/components/shared/PageSkeleton";
+import { BranchStaffSkeleton, BranchTableSkeleton, LocationManagementSkeleton, StaffTableSkeleton } from "@/components/shared/PageSkeleton";
+import { cn } from "@/lib/utils";
 
 // Table look shared with the Order Management list view.
 const TABLE_CARD = "mt-4 bg-card border border-border rounded-xl shadow-sm overflow-hidden";
@@ -442,6 +443,30 @@ export default function ViewLocationsManagement() {
   const rosterOf = (locationId: number | string | undefined) =>
     users.filter((u) => u.locations.some((l) => l.locationId === Number(locationId)));
 
+  // The branch being managed: its staff by role, and (with the option switched off) the roles held by
+  // more than one of them, which must be resolved before the change can be saved. A 409 from api-pos
+  // (someone assigned in the meantime) adds its roles too.
+  const branchStaff = editingBranch
+    ? rosterOf(editingBranch.locationId).map((u) => ({
+        assignmentId: u.locations.find((l) => l.locationId === Number(editingBranch.locationId))?.id ?? 0,
+        name: u.fullName || u.username,
+        role: u.role || "No role",
+      }))
+    : [];
+  const staffByRole = Object.entries(
+    branchStaff.reduce<Record<string, typeof branchStaff>>((groups, member) => {
+      const key = Object.keys(groups).find((role) => sameRole(role, member.role)) ?? member.role;
+      (groups[key] ??= []).push(member);
+      return groups;
+    }, {})
+  ).sort(([a], [b]) => a.localeCompare(b));
+  const conflictRoles = allowMultiple
+    ? []
+    : staffByRole
+        .filter(([role, members]) => members.length > 1 || rosterConflicts.some((c) => sameRole(c.role, role)))
+        .map(([role]) => role);
+  const hasRosterConflict = conflictRoles.length > 0;
+
   // Same rule api-pos enforces: a branch without "Allow multiple employees" takes one employee per role.
   const assignLocation = locations.find((l) => String(l.locationId) === assignLocationId);
   const assignBlockedBy =
@@ -496,13 +521,12 @@ export default function ViewLocationsManagement() {
                 </p>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse min-w-[820px]">
+                  <table className="w-full text-left border-collapse min-w-[640px]">
                     <thead>
                       <tr className="border-b border-border bg-muted/30">
-                        <th className={`${TH} w-[24%]`}>Name</th>
-                        <th className={`${TH} w-[14%]`}>Type</th>
-                        <th className={`${TH} w-[28%]`}>Staff</th>
-                        <th className={`${TH} w-[18%]`}>Status</th>
+                        <th className={`${TH} w-[32%]`}>Name</th>
+                        <th className={`${TH} w-[22%]`}>Type</th>
+                        <th className={`${TH} w-[24%]`}>Status</th>
                         <th className={TH}>Actions</th>
                       </tr>
                     </thead>
@@ -514,24 +538,6 @@ export default function ViewLocationsManagement() {
                             <span className={PILL} style={pillStyle(LOCATION_TONE[(loc.locationType ?? "").toLowerCase()])}>
                               {loc.locationType}
                             </span>
-                          </td>
-                          <td className="px-5 py-4 align-middle">
-                            {loadingUsers ? (
-                              <span className="text-xs text-muted-foreground">…</span>
-                            ) : rosterOf(loc.locationId).length === 0 ? (
-                              <span className="text-xs text-muted-foreground">No one assigned</span>
-                            ) : (
-                              <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
-                                {rosterOf(loc.locationId).map((u) => (
-                                  <span key={u.authUserId}>
-                                    <span className="font-medium text-foreground">{u.fullName || u.username}</span> · {u.role}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                            <div className="mt-1 text-[11px] text-muted-foreground">
-                              {loc.allowMultipleEmployees ? "Multiple employees allowed" : "One employee per role"}
-                            </div>
                           </td>
                           <td className="px-5 py-4 align-middle">
                             <div className="flex items-center gap-2">
@@ -547,7 +553,7 @@ export default function ViewLocationsManagement() {
                           </td>
                           <td className="px-5 py-4 whitespace-nowrap align-middle">
                             <button type="button" onClick={() => openEditBranch(loc)} className={ACTION_BUTTON}>
-                              Edit
+                              Manage
                             </button>
                           </td>
                         </tr>
@@ -646,13 +652,13 @@ export default function ViewLocationsManagement() {
       <ModalShell
         open={branchDialogOpen}
         onClose={() => setBranchDialogOpen(false)}
-        title={editingBranch ? "Edit Branch" : "Add Branch"}
+        title={editingBranch ? "Manage Branch" : "Add Branch"}
         footer={
           <>
             <Button variant="outline" onClick={() => setBranchDialogOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={saveBranch} disabled={savingBranch}>
+            <Button onClick={saveBranch} disabled={savingBranch || hasRosterConflict}>
               {savingBranch && <Loader2 className="w-4 h-4 animate-spin mr-1.5" />}
               {editingBranch ? "Save" : "Create"}
             </Button>
@@ -701,28 +707,46 @@ export default function ViewLocationsManagement() {
             }}
           />
         </div>
-        {rosterConflicts.length > 0 && (
-          <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs space-y-2">
-            <p className="font-semibold text-destructive m-0">
-              These employees share a role. Remove or reassign them before turning this off. Nothing was saved.
+        {editingBranch && (
+          <div
+            className={cn(
+              "rounded-lg border p-3 text-xs space-y-2",
+              hasRosterConflict ? "border-destructive/30 bg-destructive/5" : "border-border bg-muted/30"
+            )}
+          >
+            <p className={cn("font-semibold m-0", hasRosterConflict ? "text-destructive" : "text-foreground")}>
+              {hasRosterConflict
+                ? "These employees share a role. Remove or reassign them before turning this off."
+                : `Staff at this branch${loadingUsers ? "" : ` (${branchStaff.length})`}`}
             </p>
-            {rosterConflicts.map((c) => (
-              <div key={c.role} className="space-y-1">
-                <p className="font-medium text-foreground m-0">{c.role}</p>
-                {c.employees.map((e) => (
-                  <div key={e.assignmentId} className="flex items-center justify-between gap-2">
-                    <span className="text-muted-foreground">{e.name}</span>
-                    <button
-                      type="button"
-                      onClick={() => removeAssignment(e.assignmentId, e.name)}
-                      className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-muted-foreground transition-colors hover:border-destructive/30 hover:bg-destructive/10 hover:text-destructive cursor-pointer"
-                    >
-                      <Trash2 className="w-3 h-3" /> Remove from branch
-                    </button>
+            {loadingUsers ? (
+              <BranchStaffSkeleton />
+            ) : staffByRole.length === 0 ? (
+              <p className="text-muted-foreground m-0">No one is assigned yet. Assign staff under the Staff Assignment tab.</p>
+            ) : (
+              staffByRole.map(([role, members]) => {
+                const inConflict = conflictRoles.includes(role);
+                return (
+                  <div key={role} className="space-y-1">
+                    <p className="font-medium text-foreground m-0">{role}</p>
+                    {members.map((member) => (
+                      <div key={member.assignmentId} className="flex min-h-6 items-center justify-between gap-2">
+                        <span className="text-muted-foreground">{member.name}</span>
+                        {inConflict && (
+                          <button
+                            type="button"
+                            onClick={() => removeAssignment(member.assignmentId, member.name)}
+                            className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-muted-foreground transition-colors hover:border-destructive/30 hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" /> Remove from branch
+                          </button>
+                        )}
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            ))}
+                );
+              })
+            )}
           </div>
         )}
       </ModalShell>
