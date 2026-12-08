@@ -275,28 +275,49 @@ export default function ViewLocationsManagement() {
     setBranchDialogOpen(true);
   };
 
-  // After a branch change, api-pos sends the branch list to SCMS and reports how it went
-  // in the X-Scms-Sync header. The change itself is saved either way.
-  const warnIfScmsSyncFailed = (response: { headers?: unknown }) => {
+  // After a branch change, api-pos sends the branch list to IMS (X-Scms-Sync: ok | failed) and
+  // tells HRMS about store/bazaar changes (X-Hrms-Sync: ok | failed | off | skipped). The change
+  // itself is saved either way; only a failure is worth a warning.
+  const warnIfSyncFailed = (response: { headers?: unknown }) => {
     const headers = response.headers as Record<string, string | undefined> | undefined;
-    if (headers?.["x-scms-sync"] === "failed") {
-      toast.warning("Saved, but IMS wasn't updated. Use \"Sync branches to IMS\" to send it again.");
+    const failed = [
+      headers?.["x-scms-sync"] === "failed" ? "IMS" : null,
+      headers?.["x-hrms-sync"] === "failed" ? "HRMS" : null,
+    ].filter(Boolean);
+    if (failed.length > 0) {
+      toast.warning(`Saved, but ${failed.join(" and ")} ${failed.length > 1 ? "weren't" : "wasn't"} updated. Use "Sync branches" to send it again.`);
     }
   };
 
-  const [syncingScms, setSyncingScms] = useState(false);
-  const syncBranchesToScms = async () => {
+  type SyncReport = {
+    scms?: { success?: boolean; locationCount?: number; message?: string };
+    hrms?: { status?: "ok" | "failed" | "off" | "skipped"; branchCount?: number; message?: string };
+  };
+
+  // One line per system, e.g. "IMS: sent 9 locations · HRMS: sent 7 branches".
+  const describeSync = (report: SyncReport) => {
+    const ims = report.scms?.success ? `IMS: sent ${report.scms.locationCount ?? "all"} locations` : "IMS: not updated";
+    const hrms =
+      report.hrms?.status === "ok" ? `HRMS: sent ${report.hrms.branchCount ?? "all"} stores and bazaars`
+      : report.hrms?.status === "off" ? "HRMS: not set up"
+      : "HRMS: not updated";
+    return `${ims} · ${hrms}`;
+  };
+
+  const [syncingBranches, setSyncingBranches] = useState(false);
+  const syncBranches = async () => {
     try {
-      setSyncingScms(true);
-      const { data } = await apiClient.instance.post<{ message?: string; locationCount?: number }>(
-        "/api-pos/locations/sync-to-scms"
-      );
-      toast.success(`Sent ${data.locationCount ?? "all"} locations to IMS.`);
+      setSyncingBranches(true);
+      const { data } = await apiClient.instance.post<SyncReport>("/api-pos/locations/sync");
+      const failed = data.scms?.success === false || data.hrms?.status === "failed";
+      if (failed) toast.warning(describeSync(data));
+      else toast.success(describeSync(data));
     } catch (err: unknown) {
-      console.error("Failed to sync branches to IMS:", err);
-      toast.error(errorMessage(err, "Couldn't reach IMS. Try again in a moment."));
+      console.error("Failed to sync branches:", err);
+      const report = (err as { response?: { data?: SyncReport } })?.response?.data;
+      toast.error(report?.scms || report?.hrms ? describeSync(report) : errorMessage(err, "Couldn't reach IMS or HRMS. Try again in a moment."));
     } finally {
-      setSyncingScms(false);
+      setSyncingBranches(false);
     }
   };
 
@@ -315,7 +336,7 @@ export default function ViewLocationsManagement() {
           allowMultipleEmployees: allowMultiple,
         });
         toast.success("Branch updated.");
-        warnIfScmsSyncFailed(response);
+        warnIfSyncFailed(response);
       } else {
         const response = await apiClient.apiPos.locationsCreate({
           locationName: name,
@@ -323,7 +344,7 @@ export default function ViewLocationsManagement() {
           allowMultipleEmployees: allowMultiple,
         });
         toast.success("Branch created.");
-        warnIfScmsSyncFailed(response);
+        warnIfSyncFailed(response);
       }
       setBranchDialogOpen(false);
       await loadLocations();
@@ -348,7 +369,7 @@ export default function ViewLocationsManagement() {
         isActive: !branch.isActive,
       });
       toast.success(branch.isActive ? "Branch deactivated." : "Branch activated.");
-      warnIfScmsSyncFailed(response);
+      warnIfSyncFailed(response);
       await loadLocations();
     } catch (err: unknown) {
       console.error("Failed to toggle branch:", err);
@@ -500,10 +521,11 @@ export default function ViewLocationsManagement() {
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
-                {/* Sends every location (Commissary included) to SCMS: for the first sync, or a retry. */}
-                <Button size="sm" variant="outline" onClick={syncBranchesToScms} disabled={syncingScms} className="gap-1.5">
-                  {syncingScms && <Loader2 className="w-4 h-4 animate-spin" />}
-                  Sync branches to IMS
+                {/* Sends every location (Commissary included) to IMS, and the stores and bazaars to HRMS:
+                    for the first sync, or a retry after a failed automatic one. */}
+                <Button size="sm" variant="outline" onClick={syncBranches} disabled={syncingBranches} className="gap-1.5">
+                  {syncingBranches && <Loader2 className="w-4 h-4 animate-spin" />}
+                  Sync branches
                 </Button>
                 <Button size="sm" onClick={openCreateBranch} className="gap-1.5">
                   <Plus className="w-4 h-4" /> Add Branch
