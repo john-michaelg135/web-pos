@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { accessFor } from "./access";
+import { accessFor, isFullPageLoad, ROLE_LOOKUP_ORDER } from "./access";
 import type { Staff, Validation } from "./client";
 import {
   LOGIN_PATH,
@@ -50,7 +50,10 @@ export async function guard(request: NextRequest): Promise<NextResponse> {
   const returnTo = encodeURIComponent(`${pathname}${search}`);
   const signIn = () => to(`${LOGIN_PATH}?returnTo=${returnTo}`);
   const unavailable = () => to(`${UNAVAILABLE_PATH}?returnTo=${returnTo}`);
-  const access = accessFor(request.cookies.get(SESSION_COOKIE)?.value);
+  // A browser refresh asks refused Modules again, so a newly granted Module shows up at once (issue #70).
+  const access = accessFor(request.cookies.get(SESSION_COOKIE)?.value, {
+    recheckDenied: isFullPageLoad(request.headers),
+  });
 
   const redirectFor = (decision: Validation["decision"]) =>
     decision === "unavailable" ? unavailable() : decision === "invalid" ? signIn() : null;
@@ -122,7 +125,8 @@ export async function guard(request: NextRequest): Promise<NextResponse> {
   if (stop) return stop;
 
   // Not granted this Module (Admin and CEO included): land on the first Module they do hold.
-  for (const candidate of MODULES) {
+  // The Dashboard is tried last, since only Admins and CEOs may open it (issue #70).
+  for (const candidate of ROLE_LOOKUP_ORDER) {
     if (candidate.name === module) continue;
 
     const found = await access.check(candidate.name);
