@@ -21,19 +21,23 @@ type AuthContextType = {
   /** Is `moduleName` one the Enterprise Portal allowed? The action never narrows it. */
   can: (moduleName: string, action?: PosAction) => boolean;
   canRead: (moduleName: string) => boolean;
+  /** Modules the Portal granted that this POS Role may not use: their tab shows, the page says "no permission". */
+  restricted: string[];
 };
 
-type Value = { staff: Staff | null; modules: string[] };
+type Value = { staff: Staff | null; modules: string[]; restricted?: string[] };
 
-const StaffContext = createContext<Value>({ staff: null, modules: [] });
+const NONE: string[] = [];
+const StaffContext = createContext<Value>({ staff: null, modules: [], restricted: NONE });
 
 /** Fed by the root layout with the Staff member and Modules the guard validated for this page. */
 export const StaffProvider = ({
   staff,
   modules,
+  restricted = NONE,
   children,
 }: Value & { children: React.ReactNode }) => {
-  const value = useMemo(() => ({ staff, modules }), [staff, modules]);
+  const value = useMemo(() => ({ staff, modules, restricted }), [staff, modules, restricted]);
 
   return <StaffContext.Provider value={value}>{children}</StaffContext.Provider>;
 };
@@ -49,7 +53,7 @@ const logout = () => {
 };
 
 export const useAuth = (): AuthContextType => {
-  const { staff, modules } = useContext(StaffContext);
+  const { staff, modules, restricted = NONE } = useContext(StaffContext);
 
   const user = useMemo<User | null>(
     () => (staff ? { ...staff, id: staff.username, isSuperUser: seesAllLocations(staff.role) } : null),
@@ -65,5 +69,5 @@ export const useAuth = (): AuthContextType => {
     [staff, modules],
   );
 
-  return { user, isLoading: false, logout, can, canRead: can };
+  return { user, isLoading: false, logout, can, canRead: can, restricted };
 };

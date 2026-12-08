@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { BrandLockup } from "@/components/brand/BrandLockup";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronsUpDown, Check, X } from "lucide-react";
+import { ChevronsUpDown, Check, Lock, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   SidebarHeader,
@@ -36,7 +36,7 @@ import { useNavClick, useNavigationPending } from "./NavigationPending";
 
 export function Sidebar() {
   const pathname = usePathname();
-  const { can, user } = useAuth();
+  const { can, user, restricted } = useAuth();
   const { open, openMobile, setOpenMobile, toggleSidebar, isMobile } =
     useSidebar();
   const [mounted, setMounted] = useState(false);
@@ -63,7 +63,11 @@ export function Sidebar() {
     return null;
   }
 
-  const visibleNavItems = sidebarItemsFor(MODULES.map((m) => m.name).filter((name) => can(name)), user?.role);
+  // Granted at the Portal but outside the Role: the tab shows with a lock and opens "no permission".
+  const visibleNavItems = sidebarItemsFor(
+    MODULES.map((m) => m.name).filter((name) => can(name) || restricted.includes(name)),
+    user?.role,
+  );
 
   return (
     <>
@@ -200,6 +204,12 @@ export function Sidebar() {
                             >
                               <Icon className="size-[18px] shrink-0" />
                               <span>{item.name}</span>
+                              {restricted.includes(item.name) && (
+                                <Lock
+                                  aria-label="No permission"
+                                  className="ml-auto size-3.5 shrink-0 text-muted-foreground"
+                                />
+                              )}
                             </Link>
                           </SidebarMenuButton>
                         </SidebarMenuItem>

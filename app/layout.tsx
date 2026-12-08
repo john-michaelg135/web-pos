@@ -43,7 +43,11 @@ const RootLayout = async ({
     >
       <body className="min-h-screen bg-background text-foreground font-sans antialiased">
         <TopLoadingBar />
-        <StaffProvider staff={validated?.staff ?? null} modules={validated?.modules ?? []}>
+        <StaffProvider
+          staff={validated?.staff ?? null}
+          modules={validated?.modules ?? []}
+          restricted={validated?.restricted ?? []}
+        >
           <LayoutProvider>{children}</LayoutProvider>
         </StaffProvider>
       </body>
