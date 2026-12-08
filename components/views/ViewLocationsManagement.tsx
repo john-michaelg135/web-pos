@@ -9,6 +9,7 @@ import { toast } from "@/lib/toast";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 
 import { apiClient } from "@/components/module-pos/api";
+import { readBranches } from "@/lib/branch-list";
 import { LocationResponseDto } from "@/components/module-pos/api/api";
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
 
@@ -215,11 +216,11 @@ export default function ViewLocationsManagement() {
     }
   }, [isSuperUser, router]);
 
-  const loadLocations = useCallback(async () => {
+  // After a change, the list is read fresh: one already on its way may predate it.
+  const loadLocations = useCallback(async (fresh = false) => {
     try {
       setLoadingLocations(true);
-      const { data } = await apiClient.apiPos.locationsList();
-      setLocations(data);
+      setLocations(await readBranches({ fresh }));
     } catch (err) {
       console.error("Failed to load locations:", err);
       toast.error("Failed to load branches.");
@@ -347,7 +348,7 @@ export default function ViewLocationsManagement() {
         warnIfSyncFailed(response);
       }
       setBranchDialogOpen(false);
-      await loadLocations();
+      await loadLocations(true);
     } catch (err: unknown) {
       // Turning the option off while two employees share a role: nothing was saved; list who to move.
       const conflict = rosterConflictOf(err);
@@ -370,7 +371,7 @@ export default function ViewLocationsManagement() {
       });
       toast.success(branch.isActive ? "Branch deactivated." : "Branch activated.");
       warnIfSyncFailed(response);
-      await loadLocations();
+      await loadLocations(true);
     } catch (err: unknown) {
       console.error("Failed to toggle branch:", err);
       toast.error("Failed to update branch status.");

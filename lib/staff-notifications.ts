@@ -1,6 +1,8 @@
 // The POS staff bell, through the same-origin proxy (/api/pos/notifications...). api-pos scopes
 // every read, count and mark to the signed-in Staff member's current Modules and branches.
 
+import { sharedRead } from "@/lib/shared-read";
+
 export type StaffAlertKind =
   | "pos.refund-requested"
   | "pos.void-requested"
@@ -36,24 +38,30 @@ export class BellUnavailableError extends Error {}
 
 const BASE = "/api/pos/notifications";
 
-async function call<T>(path: string, method: "GET" | "POST" = "GET"): Promise<T> {
+async function call<T>(path: string, method: "GET" | "POST" = "GET", signal?: AbortSignal): Promise<T> {
+  const timeout = AbortSignal.timeout(15_000);
   const response = await fetch(`${BASE}${path}`, {
     method,
     headers: method === "POST" ? { "content-type": "application/json" } : undefined,
     body: method === "POST" ? "{}" : undefined,
     cache: "no-store",
     credentials: "same-origin",
-    signal: AbortSignal.timeout(15_000),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
   if (response.status === 401 || response.status === 403) throw new BellUnavailableError();
   if (!response.ok) throw new Error(`Notifications request failed (${response.status}).`);
   return (await response.json()) as T;
 }
 
-export function listAlerts(cursor?: string | null, limit = 20): Promise<StaffAlertPage> {
+/**
+ * One page of the bell. Identical reads still waiting share one request (api-pos#78: the first load and the live
+ * connection's refresh used to ask twice). `fresh` starts a new read, for a nudge that something just changed.
+ */
+export function listAlerts(cursor?: string | null, limit = 20, options: { fresh?: boolean } = {}): Promise<StaffAlertPage> {
   const query = new URLSearchParams({ limit: String(limit) });
   if (cursor) query.set("cursor", cursor);
-  return call<StaffAlertPage>(`?${query}`);
+  const path = `?${query}`;
+  return sharedRead(`${BASE}${path}`, (signal) => call<StaffAlertPage>(path, "GET", signal), { fresh: options.fresh });
 }
 
 export const unreadCount = () => call<{ unread: number }>("/unread-count").then((r) => r.unread);
