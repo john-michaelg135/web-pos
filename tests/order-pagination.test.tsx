@@ -97,12 +97,51 @@ it("pages nine orders in both directions when only four rows fit, asking the ser
   expect(previous.hasAttribute("disabled")).toBe(true);
   fireEvent.click(next);
   expect(await screen.findByText("Order 5")).toBeTruthy();
-  expect(server.calls.at(-1)).toMatchObject({ Page: 2, PageSize: 4 });
+  expect(server.calls.some((call) => call.Page === 2 && call.PageSize === 4)).toBe(true);
   fireEvent.click(next);
   expect(await screen.findByText("Showing 9–9 of 9")).toBeTruthy();
   expect(next.hasAttribute("disabled")).toBe(true);
   fireEvent.click(previous);
   expect(await screen.findByText("Showing 5–8 of 9")).toBeTruthy();
+});
+
+it("reads the next page ahead and keeps pages already seen, so Next and Previous don't wait", async () => {
+  fourRowsFit();
+  render(<ViewOrderManagement />);
+  await screen.findByText("Showing 1–4 of 9");
+  // Page 2 is read ahead while page 1 is on screen.
+  await waitFor(() => expect(server.calls.some((call) => call.Page === 2)).toBe(true));
+  const reads = (page: number) => server.calls.filter((call) => call.Page === page).length;
+
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  expect(await screen.findByText("Showing 5–8 of 9")).toBeTruthy();
+  expect(reads(2)).toBe(1);
+  await waitFor(() => expect(reads(3)).toBe(1)); // and page 3 is read ahead in turn
+
+  fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+  expect(await screen.findByText("Showing 1–4 of 9")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+  expect(await screen.findByText("Showing 9–9 of 9")).toBeTruthy();
+  // Every page was asked for once.
+  expect([reads(1), reads(2), reads(3)]).toEqual([1, 1, 1]);
+});
+
+it("reads the page again after an action instead of showing the kept copy", async () => {
+  fourRowsFit();
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+  render(<ViewOrderManagement />);
+  await screen.findByText("Showing 1–4 of 9");
+  await waitFor(() => expect(server.calls.some((call) => call.Page === 2)).toBe(true));
+
+  server.rows = server.rows.map((o) => (o.orderId === 1 ? { ...o, orderStatus: "Completed" } : o));
+  fireEvent.click(screen.getByRole("button", { name: "Complete 1" }));
+  expect(await screen.findByText("Showing 1–4 of 8")).toBeTruthy();
+
+  // Page 2 read before the action is stale: it's read again, now starting at order 6.
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  expect(await screen.findByText("Order 6")).toBeTruthy();
+  expect(screen.queryByText("Order 5")).toBeNull();
 });
 
 it("badge counts come from the server and cover every page", async () => {
