@@ -4,7 +4,8 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { orderTablePageSize } from "@/lib/orderTablePageSize";
 import { SkeletonTable, type SkeletonColumn } from "./PageSkeleton";
 
-export function OrderTablePlaceholder({ columns }: { columns: SkeletonColumn[] }) {
+/** onRows: how many rows fit, so a paged list can ask the server for exactly one screen. */
+export function OrderTablePlaceholder({ columns, onRows }: { columns: SkeletonColumn[]; onRows?: (rows: number) => void }) {
   const tableRef = useRef<HTMLDivElement>(null);
   const [rows, setRows] = useState(5);
 
@@ -15,7 +16,14 @@ export function OrderTablePlaceholder({ columns }: { columns: SkeletonColumn[] }
     if (!table || !row || !(footer instanceof HTMLElement)) return;
 
     const measure = () => {
-      if (row.getBoundingClientRect().height > 0) setRows(orderTablePageSize(row, footer));
+      // A row with no height isn't laid out: keep the rows shown and report the default.
+      if (row.getBoundingClientRect().height === 0) {
+        onRows?.(5);
+        return;
+      }
+      const fit = orderTablePageSize(row, footer);
+      setRows(fit);
+      onRows?.(fit);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -28,7 +36,7 @@ export function OrderTablePlaceholder({ columns }: { columns: SkeletonColumn[] }
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, []);
+  }, [onRows]);
 
   return (
     <div ref={tableRef}>

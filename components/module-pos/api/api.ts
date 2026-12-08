@@ -542,6 +542,34 @@ export interface OrderManagementResponseDto {
   payments?: PaymentResponseDto[];
   items?: OrderItemResponseDto[];
 }
+/** api-pos issue #80: badge counts for the whole scope (branch, channel, search). */
+export interface OrderTabCountsDto {
+  active: number;
+  processing: number;
+  shipped: number;
+  paid: number;
+  completed: number;
+  refunds: number;
+  refundRequested: number;
+  refunded: number;
+  refundRejected: number;
+  voids: number;
+  voidRequested: number;
+  voided: number;
+  voidRejected: number;
+  cancelled: number;
+}
+
+/** api-pos issue #80: one page of Order Management. */
+export interface OrderPageResponseDto {
+  items: OrderManagementResponseDto[];
+  /** The page returned: the last page when the one asked for no longer exists. */
+  page: number;
+  pageSize: number;
+  /** Orders in the selected tab and status filter, across all pages. */
+  total: number;
+  counts: OrderTabCountsDto;
+}
 
 export interface OrderResponseDto {
   /**
@@ -1747,6 +1775,51 @@ export class Api<
         path: `/api-pos/order-management/orders`,
         method: "GET",
         query: query,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * One page of Order Management with every tab's count (api-pos issue #80).
+     *
+     * @tags OrderManagement
+     * @name OrderManagementOrdersPageList
+     * @request GET:/api-pos/order-management/orders/page
+     */
+    orderManagementOrdersPageList: (
+      query?: {
+        /** active, paid, completed, refunds, voids or cancelled. */
+        Tab?: string;
+        /** The tab's status filter, e.g. processing, shipped, requested, refunded, rejected, voided. */
+        Status?: string;
+        /** walk-in or institutional. */
+        Channel?: string;
+        Search?: string;
+        LocationId?: number | string;
+        Page?: number;
+        PageSize?: number;
+      },
+      params: RequestParams = {},
+    ) =>
+      this.request<OrderPageResponseDto, any>({
+        path: `/api-pos/order-management/orders/page`,
+        method: "GET",
+        query: query,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * One order in full, branch checked (api-pos issue #80).
+     *
+     * @tags OrderManagement
+     * @name OrderManagementOrdersDetail
+     * @request GET:/api-pos/order-management/orders/{orderId}
+     */
+    orderManagementOrdersDetail: (orderId: number, params: RequestParams = {}) =>
+      this.request<OrderManagementResponseDto, any>({
+        path: `/api-pos/order-management/orders/${orderId}`,
+        method: "GET",
         format: "json",
         ...params,
       }),
