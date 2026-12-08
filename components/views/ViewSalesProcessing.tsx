@@ -131,7 +131,14 @@ export default function ViewSalesProcessing() {
   // covering another branch's register does (issue #42). Super users ("all" scope) fall back to
   // the default branch since they aren't tied to a single location.
   const [registerBranchId, setRegisterBranchId] = useState<number | null>(null);
-  useEffect(() => setRegisterBranchId(readRegisterBranch()), []);
+  // Issue #79: the saved register is only readable after mount. Until it is read the page doesn't
+  // know its branch, so nothing branch-specific is fetched (it used to load the primary branch's
+  // grid first and then the register's).
+  const [registerRead, setRegisterRead] = useState(false);
+  useEffect(() => {
+    setRegisterBranchId(readRegisterBranch());
+    setRegisterRead(true);
+  }, []);
   const assignedLocation = useMemo(
     () => pickRegisterBranch(myLocations, registerBranchId),
     [myLocations, registerBranchId]
@@ -140,21 +147,32 @@ export default function ViewSalesProcessing() {
   const effectiveLocationId =
     scope === "assigned" && assignedLocation ? assignedLocation.locationId : 1;
 
+  // Wait for the location scope and the saved register so the first grid request is for the
+  // register's branch, not the fallback branch (id 1) or the primary branch.
+  const branchResolved = !locationsLoading && registerRead;
+  const canSell = !authLoading && !!authUser && canRead(POS_MODULES.SALES_PROCESSING);
+
   useEffect(() => {
-    if (authLoading || !authUser) return;
-    if (!canRead(POS_MODULES.SALES_PROCESSING)) return;
-    // Wait for the location scope so assigned staff load their own branch
-    // instead of momentarily hitting the fallback branch (id 1).
-    if (locationsLoading) return;
+    if (!canSell || !branchResolved) return;
     setIsMounted(true);
+    // Issue #79: a register change drops the previous branch's prices and stock straight away, and
+    // an answer that arrives after the branch changed again is ignored (and its request cancelled).
+    let current = true;
+    const request = new AbortController();
+    setProducts([]);
+    setProductsLoaded(false);
     const fetchProducts = async () => {
       try {
-        const locationIdVal = effectiveLocationId;
+        // Unpriced items are only shown to those who price them, so cashiers don't ask for them.
+        const params = new URLSearchParams({ locationId: String(effectiveLocationId) });
+        if (canSeeUnset) params.set("includeUnpriced", "true");
+        params.set("_t", String(Date.now()));
 
         // withCredentials omitted on purpose: api-pos uses Bearer auth, not the
         // NextAuth cookie. Sending the large session cookie here causes HTTP 431
         // for cashier accounts with big tokens.
-        const response = await axios.get(`/api-pos/order-entry/product-grid?locationId=${locationIdVal}&includeUnpriced=true&_t=${Date.now()}`);
+        const response = await axios.get(`/api-pos/order-entry/product-grid?${params}`, { signal: request.signal });
+        if (!current) return;
 
         if (response.data) {
           const data = response.data;
@@ -173,10 +191,10 @@ export default function ViewSalesProcessing() {
           setProducts([]);
         }
       } catch (err) {
-        console.error("Error fetching products, falling back to mock:", err);
-      } finally {
-        setProductsLoaded(true);
+        if (!current || axios.isCancel(err)) return;
+        console.error("Error fetching products:", err);
       }
+      setProductsLoaded(true);
     };
 
     const fetchLocationInfo = async () => {
@@ -190,7 +208,7 @@ export default function ViewSalesProcessing() {
       try {
         const { data } = await apiClient.apiPos.locationsList();
         const matched = data.find(l => Number(l.locationId) === Number(effectiveLocationId));
-        if (matched) {
+        if (current && matched) {
           setLocationName(matched.locationName || "");
           setLocationType(matched.locationType || "");
         }
@@ -201,7 +219,11 @@ export default function ViewSalesProcessing() {
 
     fetchProducts();
     fetchLocationInfo();
-  }, [authUser, authLoading, locationsLoading, scope, assignedLocation, effectiveLocationId]);
+    return () => {
+      current = false;
+      request.abort();
+    };
+  }, [canSell, branchResolved, scope, assignedLocation, effectiveLocationId, canSeeUnset]);
 
   const [cart, setCart] = useState<CartItem[]>([]);
   const [itemToRemove, setItemToRemove] = useState<{ id: string; name: string } | null>(null);
@@ -1168,7 +1190,7 @@ export default function ViewSalesProcessing() {
       {/* The owner doesn't run a cash drawer, so there's no starting cash to show them. */}
       {/* Wait for the branch: before it loads the page falls back to branch 1, and checking that one
           showed cashiers of other branches no starting cash (or an access error). */}
-      {!ownerOnly && !locationsLoading && <StartingCashGate locationId={effectiveLocationId} onChange={handleStartingCashChange} />}
+      {!ownerOnly && branchResolved && <StartingCashGate locationId={effectiveLocationId} onChange={handleStartingCashChange} />}
 
       <div
         inert={salesLocked}
