@@ -2,7 +2,7 @@ import nextConfig from "../next.config";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { guard } from "@/lib/portal/guard";
-import { MODULE_HEADER, STAFF_HEADER, staffFromHeaders } from "@/lib/portal/staff-header";
+import { MODULE_HEADER, RESTRICTED_HEADER, STAFF_HEADER, staffFromHeaders } from "@/lib/portal/staff-header";
 import { FAKE_PORTAL_URL, FAKE_SECRET, FAKE_SYSTEM, FakePortal, portalFetch } from "./fake-portal";
 
 const APP = "https://localhost:3002";
@@ -289,4 +289,56 @@ describe("module guard", () => {
       expect(await visit(path, false)).toBe("pass");
     },
   );
+
+  describe("a Module the Portal granted but the Role may not use", () => {
+    const forwardedFor = async (path: string, headers: Record<string, string> = {}) => {
+      const response = await guard(
+        new NextRequest(`${APP}${path}`, { headers: { cookie: `pos_session=${handle}`, ...headers } }),
+      );
+      const read = (name: string) => response.headers.get(`x-middleware-request-${name}`) ?? "";
+
+      return {
+        location: response.headers.get("location"),
+        seen: staffFromHeaders(
+          new Headers({
+            [STAFF_HEADER]: read(STAFF_HEADER),
+            [MODULE_HEADER]: read(MODULE_HEADER),
+            [RESTRICTED_HEADER]: read(RESTRICTED_HEADER),
+          }),
+        ),
+      };
+    };
+
+    it("shows its tab as restricted and opens the page frame, so the layout can say no permission", async () => {
+      await signInAda(["Sales Processing", "Location Management"], "Manager");
+
+      const { location, seen } = await forwardedFor("/location-management");
+
+      expect(location).toBeNull();
+      expect(seen?.modules).toEqual(["Sales Processing"]);
+      expect(seen?.restricted).toEqual(["Location Management"]);
+    });
+
+    it("lists it as restricted on every other page too", async () => {
+      await signInAda(["Sales Processing", "Location Management"], "Manager");
+
+      expect((await forwardedFor("/sales-processing")).seen?.restricted).toEqual(["Location Management"]);
+    });
+
+    it("still lands a full page load of / on the first Module the Role may use", async () => {
+      await signInAda(["Dashboard", "Sales Processing"], "Manager");
+
+      const { location } = await forwardedFor("/", { "sec-fetch-dest": "document" });
+
+      expect(new URL(location!).pathname).toBe("/sales-processing");
+    });
+
+    it("never trusts a restricted list sent by the browser", async () => {
+      await signInAda(["Sales Processing"], "Manager");
+
+      const { seen } = await forwardedFor("/sales-processing", { [RESTRICTED_HEADER]: "Dashboard" });
+
+      expect(seen?.restricted).toEqual([]);
+    });
+  });
 });
