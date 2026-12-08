@@ -66,6 +66,22 @@ interface PosUserRow {
   }[];
 }
 
+/** Employees sharing a role at a one-per-role branch, as api-pos returns them with a 409 (api-pos#72). */
+interface RosterConflict {
+  role: string;
+  employees: { assignmentId: number; authUserId: string; name: string }[];
+}
+
+/** The 409 api-pos sends when a branch would end up with two employees in one role. */
+function rosterConflictOf(err: unknown): { message: string; conflicts: RosterConflict[] } | null {
+  const response = (err as { response?: { status?: number; data?: { message?: string; conflicts?: RosterConflict[] } } })?.response;
+  if (response?.status !== 409 || !Array.isArray(response.data?.conflicts)) return null;
+  return { message: response.data?.message ?? "", conflicts: response.data.conflicts };
+}
+
+const sameRole = (a?: string | null, b?: string | null) =>
+  !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+
 /** Best-effort human message from an unknown thrown value / axios-ish error. */
 function errorMessage(err: unknown, fallback: string): string {
   if (typeof err === "string") return err;
@@ -179,6 +195,10 @@ export default function ViewLocationsManagement() {
   const [editingBranch, setEditingBranch] = useState<LocationResponseDto | null>(null);
   const [branchName, setBranchName] = useState("");
   const [branchType, setBranchType] = useState("Store");
+  // "Allow multiple employees": follows the type (on for bazaars) until it is switched by hand.
+  const [allowMultiple, setAllowMultiple] = useState(false);
+  const [allowMultipleTouched, setAllowMultipleTouched] = useState(false);
+  const [rosterConflicts, setRosterConflicts] = useState<RosterConflict[]>([]);
   const [savingBranch, setSavingBranch] = useState(false);
 
   // Assignment dialog state
@@ -238,6 +258,9 @@ export default function ViewLocationsManagement() {
     setEditingBranch(null);
     setBranchName("");
     setBranchType("Store");
+    setAllowMultiple(false);
+    setAllowMultipleTouched(false);
+    setRosterConflicts([]);
     setBranchDialogOpen(true);
   };
 
@@ -245,6 +268,9 @@ export default function ViewLocationsManagement() {
     setEditingBranch(branch);
     setBranchName(branch.locationName ?? "");
     setBranchType(branch.locationType ?? "Store");
+    setAllowMultiple(!!branch.allowMultipleEmployees);
+    setAllowMultipleTouched(true);
+    setRosterConflicts([]);
     setBranchDialogOpen(true);
   };
 
@@ -285,6 +311,7 @@ export default function ViewLocationsManagement() {
         const response = await apiClient.apiPos.locationsUpdate(Number(editingBranch.locationId), {
           locationName: name,
           locationType: branchType,
+          allowMultipleEmployees: allowMultiple,
         });
         toast.success("Branch updated.");
         warnIfScmsSyncFailed(response);
@@ -292,6 +319,7 @@ export default function ViewLocationsManagement() {
         const response = await apiClient.apiPos.locationsCreate({
           locationName: name,
           locationType: branchType,
+          allowMultipleEmployees: allowMultiple,
         });
         toast.success("Branch created.");
         warnIfScmsSyncFailed(response);
@@ -299,6 +327,13 @@ export default function ViewLocationsManagement() {
       setBranchDialogOpen(false);
       await loadLocations();
     } catch (err: unknown) {
+      // Turning the option off while two employees share a role: nothing was saved; list who to move.
+      const conflict = rosterConflictOf(err);
+      if (conflict) {
+        setRosterConflicts(conflict.conflicts);
+        toast.error(conflict.message || "Some assignments need attention first.");
+        return;
+      }
       console.error("Failed to save branch:", err);
       toast.error(errorMessage(err, "Failed to save branch."));
     } finally {
@@ -347,7 +382,12 @@ export default function ViewLocationsManagement() {
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(body.message || `Request failed (${res.status})`);
+        const names = (body.conflicts as RosterConflict[] | undefined)
+          ?.flatMap((c) => c.employees.map((e) => e.name))
+          .join(", ");
+        throw new Error(
+          `${body.message || `Request failed (${res.status})`}${res.status === 409 && names ? ` Assigned now: ${names}.` : ""}`
+        );
       }
       toast.success(
         wasReassign
@@ -374,6 +414,11 @@ export default function ViewLocationsManagement() {
         throw new Error(body.message || `Request failed (${res.status})`);
       }
       toast.success(`Removed a location from ${userName}.`);
+      setRosterConflicts((current) =>
+        current
+          .map((c) => ({ ...c, employees: c.employees.filter((e) => e.assignmentId !== assignmentId) }))
+          .filter((c) => c.employees.length > 1)
+      );
       await loadUsers();
     } catch (err: unknown) {
       console.error("Failed to remove assignment:", err);
@@ -392,6 +437,19 @@ export default function ViewLocationsManagement() {
     loc.locationName?.trim().toLowerCase() !== "commissary"
   );
   const activeBranches = locations.filter((l) => l.isActive);
+
+  // Who is assigned where, for the Branches roster and the one-per-role check.
+  const rosterOf = (locationId: number | string | undefined) =>
+    users.filter((u) => u.locations.some((l) => l.locationId === Number(locationId)));
+
+  // Same rule api-pos enforces: a branch without "Allow multiple employees" takes one employee per role.
+  const assignLocation = locations.find((l) => String(l.locationId) === assignLocationId);
+  const assignBlockedBy =
+    assignUser && assignLocation && !assignLocation.allowMultipleEmployees
+      ? rosterOf(assignLocation.locationId).filter(
+          (u) => u.authUserId !== assignUser.authUserId && sameRole(u.role, assignUser.role)
+        )
+      : [];
 
   return (
     <div className="w-full py-8 px-6 md:px-8 space-y-6">
@@ -438,12 +496,13 @@ export default function ViewLocationsManagement() {
                 </p>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse min-w-[640px]">
+                  <table className="w-full text-left border-collapse min-w-[820px]">
                     <thead>
                       <tr className="border-b border-border bg-muted/30">
-                        <th className={`${TH} w-[32%]`}>Name</th>
-                        <th className={`${TH} w-[22%]`}>Type</th>
-                        <th className={`${TH} w-[24%]`}>Status</th>
+                        <th className={`${TH} w-[24%]`}>Name</th>
+                        <th className={`${TH} w-[14%]`}>Type</th>
+                        <th className={`${TH} w-[28%]`}>Staff</th>
+                        <th className={`${TH} w-[18%]`}>Status</th>
                         <th className={TH}>Actions</th>
                       </tr>
                     </thead>
@@ -455,6 +514,24 @@ export default function ViewLocationsManagement() {
                             <span className={PILL} style={pillStyle(LOCATION_TONE[(loc.locationType ?? "").toLowerCase()])}>
                               {loc.locationType}
                             </span>
+                          </td>
+                          <td className="px-5 py-4 align-middle">
+                            {loadingUsers ? (
+                              <span className="text-xs text-muted-foreground">…</span>
+                            ) : rosterOf(loc.locationId).length === 0 ? (
+                              <span className="text-xs text-muted-foreground">No one assigned</span>
+                            ) : (
+                              <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+                                {rosterOf(loc.locationId).map((u) => (
+                                  <span key={u.authUserId}>
+                                    <span className="font-medium text-foreground">{u.fullName || u.username}</span> · {u.role}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            <div className="mt-1 text-[11px] text-muted-foreground">
+                              {loc.allowMultipleEmployees ? "Multiple employees allowed" : "One employee per role"}
+                            </div>
                           </td>
                           <td className="px-5 py-4 align-middle">
                             <div className="flex items-center gap-2">
@@ -490,6 +567,8 @@ export default function ViewLocationsManagement() {
               <p className="text-sm text-muted-foreground">
                 Assign each employee the branch they work at. Each employee works
                 at one branch, so reassigning replaces their current location.
+                A branch takes one employee per role unless &ldquo;Allow multiple
+                employees&rdquo; is on for it.
                 Staff without an assignment are limited until a location is set.
                 Super admins see all locations and don&apos;t need an assignment.
               </p>
@@ -594,13 +673,58 @@ export default function ViewLocationsManagement() {
           <Label>Type</Label>
           <CustomSelect
             value={branchType}
-            onChange={setBranchType}
+            onChange={(type) => {
+              setBranchType(type);
+              if (!allowMultipleTouched) setAllowMultiple(type === "Bazaar");
+            }}
             options={[
               { value: "Store", label: "Store" },
               { value: "Bazaar", label: "Bazaar" },
             ]}
           />
         </div>
+        <div className="flex items-start justify-between gap-4">
+          <div className="space-y-1 min-w-0">
+            <Label htmlFor="branch-allow-multiple">Allow multiple employees</Label>
+            <p className="text-xs text-muted-foreground">
+              Lets you assign two cashiers, two managers, or both to this branch. They share the branch&apos;s
+              one shift and drawer. When off, the branch takes one employee per role.
+            </p>
+          </div>
+          <Switch
+            id="branch-allow-multiple"
+            checked={allowMultiple}
+            onCheckedChange={(checked) => {
+              setAllowMultiple(checked);
+              setAllowMultipleTouched(true);
+              if (checked) setRosterConflicts([]);
+            }}
+          />
+        </div>
+        {rosterConflicts.length > 0 && (
+          <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs space-y-2">
+            <p className="font-semibold text-destructive m-0">
+              These employees share a role. Remove or reassign them before turning this off. Nothing was saved.
+            </p>
+            {rosterConflicts.map((c) => (
+              <div key={c.role} className="space-y-1">
+                <p className="font-medium text-foreground m-0">{c.role}</p>
+                {c.employees.map((e) => (
+                  <div key={e.assignmentId} className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">{e.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => removeAssignment(e.assignmentId, e.name)}
+                      className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-muted-foreground transition-colors hover:border-destructive/30 hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" /> Remove from branch
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
       </ModalShell>
 
       {/* ── Assignment dialog ── */}
@@ -613,7 +737,7 @@ export default function ViewLocationsManagement() {
             <Button variant="outline" onClick={() => setAssignDialogOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={saveAssignment} disabled={savingAssign || !assignLocationId}>
+            <Button onClick={saveAssignment} disabled={savingAssign || !assignLocationId || assignBlockedBy.length > 0}>
               {savingAssign && <Loader2 className="w-4 h-4 animate-spin mr-1.5" />}
               {assignUser && assignUser.locations.length > 0 ? "Reassign" : "Assign"}
             </Button>
@@ -638,6 +762,13 @@ export default function ViewLocationsManagement() {
                 {assignUser.locations[0].locationName}
               </span>
               . Choosing a different branch replaces it.
+            </p>
+          )}
+          {assignBlockedBy.length > 0 && assignUser && (
+            <p className="text-xs text-destructive">
+              {assignLocation?.locationName} takes one employee per role and already has a {assignUser.role}:{" "}
+              <span className="font-medium">{assignBlockedBy.map((u) => u.fullName || u.username).join(", ")}</span>.
+              Turn on &ldquo;Allow multiple employees&rdquo; for this branch, or move that employee first.
             </p>
           )}
           {activeBranches.length === 0 && (

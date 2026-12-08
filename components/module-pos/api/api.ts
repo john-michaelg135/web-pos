@@ -100,6 +100,8 @@ export interface CreateInstitutionalOrderDto {
 export interface CreateLocationDto {
   locationName?: string;
   locationType?: string;
+  /** Left out: on for a bazaar, off for any other branch. */
+  allowMultipleEmployees?: null | boolean;
 }
 
 export interface CreateOrderDto {
@@ -405,6 +407,8 @@ export interface LocationResponseDto {
   locationName?: string;
   locationType?: string;
   isActive?: boolean;
+  /** More than one employee of the same role may be assigned (api-pos#72). */
+  allowMultipleEmployees?: boolean;
   /** @format date-time */
   createdAt?: string;
 }
@@ -934,6 +938,7 @@ export interface UpdateLocationDto {
   locationName?: null | string;
   locationType?: null | string;
   isActive?: null | boolean;
+  allowMultipleEmployees?: null | boolean;
 }
 
 export interface UpdateProductDto {
