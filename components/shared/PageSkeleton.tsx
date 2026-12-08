@@ -859,6 +859,24 @@ export function BranchTableSkeleton() {
   );
 }
 
+/** The Manage Branch dialog's staff list while assignments load: role headings with names under them. */
+export function BranchStaffSkeleton() {
+  return (
+    <div aria-hidden className="space-y-2">
+      {[2, 1].map((names, group) => (
+        <div key={group} className="space-y-1">
+          <Bone className="h-3 w-16 rounded-md" />
+          {Array.from({ length: names }, (_, i) => (
+            <div key={i} className="flex min-h-6 items-center">
+              <Bone className={cn("h-3 rounded-md", i % 2 ? "w-24" : "w-32")} />
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Staff table body while it loads (inside the page's table card). */
 export function StaffTableSkeleton() {
   return (
