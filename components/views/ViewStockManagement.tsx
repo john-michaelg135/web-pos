@@ -14,6 +14,7 @@ import { useMyLocations } from "@/lib/useMyLocations";
 import { apiClient } from "@/components/module-pos/api";
 import { readBranches } from "@/lib/branch-list";
 import { isAbort } from "@/lib/shared-read";
+import { latestRead } from "@/lib/latest-read";
 import { invalidateRevisits, recallRevisit, rememberRevisit, revisitGeneration } from "@/lib/revisit-cache";
 import { useRevisitRead, useRevisitScope, type Freshness } from "@/lib/useRevisitRead";
 import { FreshnessNote } from "@/components/shared/FreshnessNote";
@@ -211,17 +212,30 @@ export function ViewStockManagement() {
         : linkLocationId && appliedLocationLink !== linkKey ? undefined : null;
   const scopeParams = scopeLocationId ? { locationId: String(scopeLocationId) } : {};
 
+  // api-pos#101: a newer read (another branch, a refresh) or leaving the page cancels the one under way. Only the
+  // current read shows its rows or reports a failure, so an answer for the branch before never replaces this one's.
+  const lossesRead = useRef(latestRead());
+  const branchRequestsRead = useRef(latestRead());
+  useEffect(() => {
+    const losses = lossesRead.current;
+    const requests = branchRequestsRead.current;
+    return () => { losses.stop(); requests.stop(); };
+  }, []);
+
   const fetchLosses = async () => {
     if (scopeLocationId === undefined) return;
+    const signal = lossesRead.current.start();
     try {
       setIsLossesLoading(true);
-      const { data } = await apiClient.instance.get<StockLossRecord[]>("/api-pos/inventory/adjustments/losses", { params: scopeParams });
+      const { data } = await apiClient.instance.get<StockLossRecord[]>("/api-pos/inventory/adjustments/losses", { params: scopeParams, signal });
+      if (!lossesRead.current.isCurrent(signal)) return;
       setLosses(Array.isArray(data) ? data : []);
     } catch (err) {
+      if (!lossesRead.current.isCurrent(signal) || isAbort(err)) return;
       console.error("Failed to fetch stock losses:", err);
       toast.error("Failed to load stock losses.");
     } finally {
-      setIsLossesLoading(false);
+      if (lossesRead.current.isCurrent(signal)) setIsLossesLoading(false);
     }
   };
 
@@ -352,9 +366,11 @@ export function ViewStockManagement() {
   // Every request at the selected branch (or all branches for owners), for the Requests tab.
   const fetchBranchRequests = async () => {
     if (scopeLocationId === undefined) return;
+    const signal = branchRequestsRead.current.start();
     try {
       setIsBranchRequestsLoading(true);
-      const { data } = await apiClient.instance.get<StockRequestRecord[]>("/api-pos/stock-requests", { params: scopeParams });
+      const { data } = await apiClient.instance.get<StockRequestRecord[]>("/api-pos/stock-requests", { params: scopeParams, signal });
+      if (!branchRequestsRead.current.isCurrent(signal)) return;
       const list = Array.isArray(data) ? data : [];
       setBranchRequests(list);
       const linked = pendingRequestLink;
@@ -371,11 +387,12 @@ export function ViewStockManagement() {
         }
       }
     } catch (err) {
+      if (!branchRequestsRead.current.isCurrent(signal) || isAbort(err)) return;
       console.error("Failed to fetch stock requests:", err);
       if (new URL(window.location.href).searchParams.toString() === linkKey) setPendingRequestLink(null);
       toast.error("Failed to load stock requests.");
     } finally {
-      setIsBranchRequestsLoading(false);
+      if (branchRequestsRead.current.isCurrent(signal)) setIsBranchRequestsLoading(false);
     }
   };
 

@@ -24,7 +24,7 @@ import { useMyLocations } from "@/lib/useMyLocations";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { orderTablePageSize } from "@/lib/orderTablePageSize";
+import { nextPageSize, orderTablePageSize, type PageSizeSource } from "@/lib/orderTablePageSize";
 import { cn } from "@/lib/utils";
 import type { CompletePaymentEvidence, CompletePaymentOutcome } from "@/components/module-pos/ViewOrderModal";
 import { paymentAttemptOutcome, posRequestError, type PaymentAttemptStatus, type PosRequestError } from "@/components/module-pos/posRequestError";
@@ -313,16 +313,17 @@ export default function ViewOrderManagement() {
   // Rows that fit on screen, measured from the loading skeleton and then from the real rows.
   const [pageSize, setPageSize] = useState<number | null>(lastPageSize);
   const pageSizeRef = useRef<number | null>(lastPageSize);
-  const resizePage = useCallback((rows: number) => {
-    const size = Math.min(MAX_PAGE_SIZE, Math.max(1, rows));
+  const resizePage = useCallback((rows: number, source: PageSizeSource = "rows") => {
     const previous = pageSizeRef.current;
-    if (previous === size) return;
+    const size = nextPageSize(previous, rows, source, MAX_PAGE_SIZE);
+    if (size === null) return;
     pageSizeRef.current = size;
     lastPageSize = size;
     setPageSize(size);
     // Keep the first row on screen in view.
     if (previous !== null) setPagination((p) => ({ ...p, page: Math.floor(((p.page - 1) * previous) / size) + 1 }));
   }, [setPagination]);
+  const placeholderRows = useCallback((rows: number) => resizePage(rows, "placeholder"), [resizePage]);
 
   const [refreshToken, setRefreshToken] = useState(0);
   const revisitScope = useRevisitScope();
@@ -1069,7 +1070,7 @@ export default function ViewOrderManagement() {
           {!isLoading && <FreshnessNote freshness={freshness} className="sm:ml-auto" />}
         </div>
       {isLoading ? (
-        <OrderListSkeleton onRows={resizePage} />
+        <OrderListSkeleton onRows={placeholderRows} />
       ) : (
         <div className="flex flex-col gap-4 w-full">
           <div ref={resultsRef} className="flex w-full flex-col gap-4">

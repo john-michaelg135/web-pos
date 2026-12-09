@@ -17,8 +17,16 @@ export type SharedReadOptions = {
 
 const abortError = () => new DOMException("The read was cancelled.", "AbortError");
 
-/** Is this the error a cancelled read rejects with? Callers usually ignore it. */
-export const isAbort = (error: unknown) => error instanceof DOMException && error.name === "AbortError";
+/**
+ * Is this the error a cancelled read rejects with? Callers usually ignore it. api-pos#101: axios rejects a request
+ * whose signal aborted with its own CanceledError, not a DOMException, so that counts too. A timeout
+ * (AbortSignal.timeout, axios ECONNABORTED) is a real failure and doesn't.
+ */
+export const isAbort = (error: unknown) => {
+  if (error instanceof DOMException) return error.name === "AbortError";
+  const e = error as { name?: unknown; code?: unknown; __CANCEL__?: unknown } | null;
+  return !!e && typeof e === "object" && (e.code === "ERR_CANCELED" || e.name === "CanceledError" || e.__CANCEL__ === true);
+};
 
 /**
  * Reads through `load`, sharing the request with any identical read still waiting. `key` names everything the
