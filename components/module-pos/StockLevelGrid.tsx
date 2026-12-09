@@ -53,6 +53,11 @@ interface StockLevelGridProps {
   /** Copilot's request link (issue #46): once the stock loads, open this item at this branch, or report that it isn't stocked there. */
   openOnLoad?: { locationId: number; variationId: number } | null;
   onOpenOnLoad?: (stock: ParsedStock | null) => void;
+  /**
+   * api-pos#92: the levels are read straight away, but rows wait (as loading) while this is true, e.g. until the
+   * branch directory says whether the branch is switched off, so a switched-off branch's stock never flashes.
+   */
+  holdRows?: boolean;
 }
 
 /** "2 open requests" on an item that has stock on its way from IMS; hidden when there are none. */
@@ -81,12 +86,12 @@ export interface ParsedStock extends Omit<StockResponseDto, 'productName' | 'qua
   quantity: number;
 }
 
-export function StockLevelGrid({ selectedLocation, locationId, readerId = "", searchQuery, viewMode, onAdjustStock, canSwitchLocation = true, hiddenLocationIds = [], focusVariationId = null, openRequestCounts = {}, onViewRequests, openOnLoad = null, onOpenOnLoad }: StockLevelGridProps) {
+export function StockLevelGrid({ selectedLocation, locationId, readerId = "", searchQuery, viewMode, onAdjustStock, canSwitchLocation = true, hiddenLocationIds = [], focusVariationId = null, openRequestCounts = {}, onViewRequests, openOnLoad = null, onOpenOnLoad, holdRows = false }: StockLevelGridProps) {
   const [stocks, setStocks] = useState<ParsedStock[]>([]);
   // The branch the shown levels were read for; loading until it matches the branch asked for.
   const readKey = locationId === undefined ? null : String(locationId);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
-  const isLoading = readKey === null || loadedKey !== readKey;
+  const isLoading = readKey === null || loadedKey !== readKey || holdRows;
   // Self-managed search state (mirrors ProductTable). Falls back to the controlled
   // `searchQuery` prop when one is provided by the parent.
   const [internalSearch, setInternalSearch] = useState("");

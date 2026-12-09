@@ -58,6 +58,7 @@ const HISTORY_PAGE_SIZE = 20;
 const HISTORY_FRESH_MS = 60_000;
 const MAX_HISTORY_PAGES = 12;
 type HistoryPage = { filterKey: string; page: number; total: number; rows: StockMovement[] };
+const NO_COUNTS: Record<string, number> = {};
 
 const historyRow = (item: StockReceipt): StockMovement => ({
   id: `M-${item.receivingId}`,
@@ -112,9 +113,13 @@ export function ViewStockManagement() {
   const canSwitchLocation = scope === "all";
   const assignedLocation = myLocations.find((l) => l.isPrimary) ?? myLocations[0] ?? null;
 
-  const [selectedLocation, setSelectedLocation] = useState("All");
+  const [pickedLocation, setSelectedLocation] = useState("All");
+  // Assigned staff are pinned to their branch, known from their scope before the branch directory arrives.
+  const selectedLocation = !canSwitchLocation && assignedLocation ? assignedLocation.locationName : pickedLocation;
   const [locations, setLocations] = useState<any[]>([]);
   const [inactiveLocationIds, setInactiveLocationIds] = useState<number[]>([]);
+  // api-pos#92: whether the branch directory (and so each branch's active status) has answered.
+  const [branchStatusKnown, setBranchStatusKnown] = useState(false);
   const [stockSearch, setStockSearch] = useState("");
   const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
   const isMobile = useMediaQuery("(max-width: 768px)");
@@ -135,7 +140,7 @@ export function ViewStockManagement() {
   const [requestItemFilter, setRequestItemFilter] = useState<{ variationId: number; label: string } | null>(null);
   const [detailRequest, setDetailRequest] = useState<StockRequestRecord | null>(null);
   const [cancelTarget, setCancelTarget] = useState<StockRequestRecord | null>(null);
-  const [openRequestCounts, setOpenRequestCounts] = useState<Record<string, number>>({});
+  const [openRequestCounts, setOpenRequestCounts] = useState<{ key: string | null; counts: Record<string, number> }>({ key: null, counts: NO_COUNTS });
 
   // The open item's movement history, read when the item opens (api-pos#82).
   const [itemMovements, setItemMovements] = useState<StockInventoryMovement[]>([]);
@@ -174,15 +179,16 @@ export function ViewStockManagement() {
   }
 
   // api-pos#82: the branch every read on this page is for. A number is one branch; null is every branch (owners
-  // on "All Locations"); undefined means it isn't known yet, so nothing is read. Assigned staff wait for their
-  // branch, and a notification link that names a branch waits until it has been applied.
+  // on "All Locations"); undefined means it isn't known yet, so nothing is read. A notification link that names a
+  // branch waits until it has been applied. api-pos#92: assigned staff read their primary assigned branch as soon
+  // as their scope answers, without waiting for the branch directory; unassigned staff read nothing.
   const pickedLocationId = selectedLocation !== "All"
     ? Number(locations.find((l) => l.locationName === selectedLocation)?.locationId) || undefined
     : undefined;
   const scopeLocationId: number | null | undefined = myLocationsLoading
     ? undefined
     : !canSwitchLocation
-      ? pickedLocationId
+      ? (assignedLocation ? Number(assignedLocation.locationId) || undefined : undefined)
       : selectedLocation !== "All"
         ? pickedLocationId
         : linkLocationId && appliedLocationLink !== linkKey ? undefined : null;
@@ -357,24 +363,35 @@ export function ViewStockManagement() {
   };
 
   // Open requests per item, for the chips on Stock Levels: counts only, grouped by the server (api-pos#82).
+  // api-pos#92: counts are kept with the branch and reader they were read for, and only the latest read may set
+  // them, so a slower answer for a previous branch or user never shows. Until they arrive no chip shows.
+  const countsKey = scopeLocationId === undefined ? null : JSON.stringify([scopeLocationId, readerId]);
+  const latestCountsRead = useRef(0);
   const fetchOpenRequestCounts = async (fresh = false) => {
-    if (scopeLocationId === undefined) return;
+    if (scopeLocationId === undefined || countsKey === null) return;
+    const read = ++latestCountsRead.current;
+    const key = countsKey;
     try {
       const data = await readOpenRequestCounts(scopeLocationId, { who: readerId, fresh });
+      if (read !== latestCountsRead.current) return;
       const counts: Record<string, number> = {};
       for (const r of data) counts[stockRequestKey(r.variationId, r.locationId)] = r.count;
-      setOpenRequestCounts(counts);
+      setOpenRequestCounts({ key, counts });
     } catch (err) {
       console.error("Failed to fetch open stock requests:", err);
     }
   };
+  const shownRequestCounts = openRequestCounts.key === countsKey ? openRequestCounts.counts : NO_COUNTS;
 
   useEffect(() => {
     setIsMounted(true);
 
+    // A newer run (scope answered, role changed) supersedes this one.
+    let cancelled = false;
     const fetchLocations = async () => {
       try {
         const allLocations = await readBranches();
+        if (cancelled) return;
         // Switched-off branches drop out of the picker and the stock list.
         const data = allLocations.filter((l) => l.isActive !== false);
         setInactiveLocationIds(allLocations.filter((l) => l.isActive === false).map((l) => Number(l.locationId)));
@@ -390,10 +407,14 @@ export function ViewStockManagement() {
           setLocations(data);
         }
       } catch (err) {
+        if (cancelled) return;
         console.error("Failed to fetch locations:", err);
       }
+      // Answered or failed: a branch's status won't arrive later. The server still checks every read.
+      setBranchStatusKnown(true);
     };
     fetchLocations();
+    return () => { cancelled = true; };
   }, [authUser, canSwitchLocation, assignedLocation]);
 
   // Each tab reads its own list once the branch is known (api-pos#82): Stock Levels only the open-request counts
@@ -687,7 +708,10 @@ export function ViewStockManagement() {
                   disabled={!canSwitchLocation}
                   options={[
                     ...(canSwitchLocation ? [{ value: "All", label: "All Locations" }] : []),
-                    ...locations.map(loc => ({ value: loc.locationName, label: loc.locationName })),
+                    ...(!canSwitchLocation && assignedLocation && locations.length === 0
+                      // The pinned branch, shown before the directory answers (or if it lists the branch as off).
+                      ? [{ value: assignedLocation.locationName, label: assignedLocation.locationName }]
+                      : locations.map(loc => ({ value: loc.locationName, label: loc.locationName }))),
                   ]}
                 />
               </div>
@@ -709,7 +733,8 @@ export function ViewStockManagement() {
               </Button>
             </div>
           )}
-          <StockLevelGrid key={refreshKey} locationId={scopeLocationId} readerId={readerId} searchQuery={stockSearch} selectedLocation={selectedLocation} viewMode={viewMode} onAdjustStock={handleAdjustStock} canSwitchLocation={canSwitchLocation} hiddenLocationIds={inactiveLocationIds} focusVariationId={focusVariationId} openRequestCounts={openRequestCounts} onViewRequests={handleViewItemRequests}
+          <StockLevelGrid key={refreshKey} locationId={scopeLocationId} readerId={readerId} searchQuery={stockSearch} selectedLocation={selectedLocation} viewMode={viewMode} onAdjustStock={handleAdjustStock} canSwitchLocation={canSwitchLocation} hiddenLocationIds={inactiveLocationIds} focusVariationId={focusVariationId} openRequestCounts={shownRequestCounts} onViewRequests={handleViewItemRequests}
+            holdRows={!canSwitchLocation && !branchStatusKnown}
             openOnLoad={copilotPending && copilotLink && !myLocationsLoading ? { locationId: copilotLink.locationId, variationId: copilotLink.variationId } : null}
             onOpenOnLoad={handleCopilotItem} />
           {canRequestStock && (
