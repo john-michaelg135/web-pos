@@ -4,6 +4,7 @@ import { Toaster as Sonner } from "sonner"
 
 type ToasterProps = React.ComponentProps<typeof Sonner>
 
+// Same toaster as CREOMS and HRMS (issue #143): rich colours, bottom-right, light theme.
 const Toaster = ({ ...props }: ToasterProps) => {
   return (
     <Sonner
@@ -14,7 +15,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
       toastOptions={{
         classNames: {
           toast:
-            "group toast data-[styled=true]:bg-background data-[styled=true]:text-foreground data-[styled=true]:border-border data-[styled=true]:shadow-lg",
+            "group toast group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg",
           description: "group-[.toast]:text-muted-foreground",
           actionButton:
             "group-[.toast]:bg-primary group-[.toast]:text-primary-foreground",
