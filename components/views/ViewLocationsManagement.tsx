@@ -304,6 +304,22 @@ export default function ViewLocationsManagement() {
     }
   };
 
+  // After an assignment, api-pos tells HRMS the person works at another store or bazaar
+  // (X-Hrms-Sync: ok | failed | off | skipped) and passes on what HRMS did (X-Hrms-Outcome).
+  // A move adds a note to the success toast; a failure, or a move HRMS couldn't make, gets a warning.
+  const hrmsStaffSync = (headers: Headers, name: string): { moved: boolean; warning: string | null } => {
+    const status = headers.get("x-hrms-sync");
+    const outcome = headers.get("x-hrms-outcome");
+    if (status === "failed") return { moved: false, warning: `Saved, but HRMS wasn't updated. Update ${name}'s branch in HRMS.` };
+    if (status !== "ok") return { moved: false, warning: null };
+    const warning =
+      outcome === "not-linked" ? `HRMS has no employee linked to ${name}'s POS account, so it wasn't updated.`
+      : outcome === "unknown-workplace" ? `HRMS doesn't have this branch yet. Use "Sync branches", then assign ${name} again.`
+      : outcome === "closed-workplace" ? "This branch is closed in HRMS, so HRMS wasn't updated."
+      : null;
+    return { moved: outcome === "moved", warning };
+  };
+
   type SyncReport = {
     scms?: { success?: boolean; locationCount?: number; message?: string };
     hrms?: { status?: "ok" | "failed" | "off" | "skipped"; branchCount?: number; message?: string };
@@ -427,11 +443,13 @@ export default function ViewLocationsManagement() {
           `${body.message || `Request failed (${res.status})`}${res.status === 409 && names ? ` Assigned now: ${names}.` : ""}`
         );
       }
+      const hrms = hrmsStaffSync(res.headers, assignUser.fullName);
       toast.success(
-        wasReassign
+        `${wasReassign
           ? `${assignUser.fullName} reassigned.`
-          : `Location assigned to ${assignUser.fullName}.`
+          : `Location assigned to ${assignUser.fullName}.`}${hrms.moved ? " HRMS updated too." : ""}`
       );
+      if (hrms.warning) toast.warning(hrms.warning);
       setAssignDialogOpen(false);
       await loadUsers(true);
     } catch (err: unknown) {

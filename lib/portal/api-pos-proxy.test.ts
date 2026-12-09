@@ -118,4 +118,18 @@ describe("proxyApiPos", () => {
 
     expect(response.headers.get("server-timing")).toBe(timing);
   });
+
+  it("passes on what HRMS did with a staff reassignment", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ id: 1 }, { status: 201, headers: { "x-hrms-sync": "ok", "x-hrms-outcome": "moved" } })));
+    const request = new NextRequest("https://localhost:3002/api/pos-users/assign", {
+      method: "POST",
+      headers: { cookie: "pos_session=opaque-handle", "content-type": "application/json" },
+      body: JSON.stringify({ authUserId: "portal-user", locationId: 5 }),
+    });
+
+    const response = await proxyApiPos(request, "/api-pos/locations/user-locations", "POST");
+
+    expect(response.headers.get("x-hrms-sync")).toBe("ok");
+    expect(response.headers.get("x-hrms-outcome")).toBe("moved");
+  });
 });
