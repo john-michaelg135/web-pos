@@ -1,7 +1,7 @@
 "use client";
 
 import { setUrlTab } from "@/lib/useUrlTab";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useRouter, useSearchParams } from "next/navigation";
 import { LayoutGrid, List } from "lucide-react";
@@ -13,6 +13,8 @@ import { POS_MODULES } from "@/lib/permissions";
 import { useMyLocations } from "@/lib/useMyLocations";
 import { apiClient } from "@/components/module-pos/api";
 import { readBranches } from "@/lib/branch-list";
+import { isAbort } from "@/lib/shared-read";
+import { readItemMovements, readOpenRequestCounts, readReceiptPage, type StockReceipt } from "@/lib/stock-reads";
 import { StockLevelGrid, type ParsedStock } from "@/components/module-pos/StockLevelGrid";
 import { StockReceivingForm } from "@/components/module-pos/StockReceivingForm";
 import { StockMovementTable } from "@/components/module-pos/StockMovementTable";
@@ -49,6 +51,26 @@ import { StockManagementSkeleton } from "@/components/shared/PageSkeleton";
 type StockTab = "levels" | "receive" | "requests" | "history" | "losses";
 const STOCK_TABS: readonly StockTab[] = ["levels", "receive", "requests", "history", "losses"];
 const isStockTab = (value: string | null): value is StockTab => !!value && (STOCK_TABS as readonly string[]).includes(value);
+
+// api-pos#82: the Stock History Log is paged by the server. Pages read before show again at once for a minute,
+// and the pages either side are read ahead, unless a receipt is recorded first.
+const HISTORY_PAGE_SIZE = 20;
+const HISTORY_FRESH_MS = 60_000;
+const MAX_HISTORY_PAGES = 12;
+type HistoryPage = { filterKey: string; page: number; total: number; rows: StockMovement[] };
+
+const historyRow = (item: StockReceipt): StockMovement => ({
+  id: `M-${item.receivingId}`,
+  variationId: item.variationId?.toString() || "",
+  productName: item.productName || "Unknown Product",
+  variationName: item.variationName || "Unknown Variation",
+  quantity: item.quantityReceived || 0,
+  type: "arrival",
+  date: item.receivedAt || new Date().toISOString(),
+  reference: item.transferId || "-",
+  notes: item.notes || "",
+  transferId: item.transferId || undefined,
+});
 
 export function ViewStockManagement() {
   const { user: authUser, isLoading: authLoading, canRead } = useAuth();
@@ -115,10 +137,10 @@ export function ViewStockManagement() {
   const [cancelTarget, setCancelTarget] = useState<StockRequestRecord | null>(null);
   const [openRequestCounts, setOpenRequestCounts] = useState<Record<string, number>>({});
 
-  const [movements, setMovements] = useState<StockMovement[]>([]);
-  const [isMovementsLoading, setIsMovementsLoading] = useState(true);
-  const [inventoryMovements, setInventoryMovements] = useState<StockInventoryMovement[]>([]);
-  const [isInventoryLoading, setIsInventoryLoading] = useState(false);
+  // The open item's movement history, read when the item opens (api-pos#82).
+  const [itemMovements, setItemMovements] = useState<StockInventoryMovement[]>([]);
+  const [isItemMovementsLoading, setIsItemMovementsLoading] = useState(false);
+  const itemMovementsRead = useRef<AbortController | null>(null);
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
   const [pendingArrivalData, setPendingArrivalData] = useState<{
     variationId: string;
@@ -140,13 +162,37 @@ export function ViewStockManagement() {
   // Managers (and the owner) record stock losses; the API enforces the same rule.
   const canRecordLoss = !!authUser && (authUser.isSuperUser || isManagerRole(authUser.role));
 
+  const readerId = authUser?.id ?? "";
+
+  // A low-stock link names the branch; owners switch to it once the branches have loaded
+  // (assigned staff are already pinned to theirs).
+  const [appliedLocationLink, setAppliedLocationLink] = useState<string | null>(null);
+  if (canSwitchLocation && linkLocationId && locations.length > 0 && linkKey !== appliedLocationLink) {
+    setAppliedLocationLink(linkKey);
+    const linked = locations.find((l) => Number(l.locationId) === linkLocationId);
+    if (linked) setSelectedLocation(linked.locationName);
+  }
+
+  // api-pos#82: the branch every read on this page is for. A number is one branch; null is every branch (owners
+  // on "All Locations"); undefined means it isn't known yet, so nothing is read. Assigned staff wait for their
+  // branch, and a notification link that names a branch waits until it has been applied.
+  const pickedLocationId = selectedLocation !== "All"
+    ? Number(locations.find((l) => l.locationName === selectedLocation)?.locationId) || undefined
+    : undefined;
+  const scopeLocationId: number | null | undefined = myLocationsLoading
+    ? undefined
+    : !canSwitchLocation
+      ? pickedLocationId
+      : selectedLocation !== "All"
+        ? pickedLocationId
+        : linkLocationId && appliedLocationLink !== linkKey ? undefined : null;
+  const scopeParams = scopeLocationId ? { locationId: String(scopeLocationId) } : {};
+
   const fetchLosses = async () => {
-    const selectedLocationId = locations.find((location) => location.locationName === selectedLocation)?.locationId;
-    if (!canSwitchLocation && !selectedLocationId) return;
+    if (scopeLocationId === undefined) return;
     try {
       setIsLossesLoading(true);
-      const params = selectedLocation !== "All" && selectedLocationId ? { locationId: String(selectedLocationId) } : {};
-      const { data } = await apiClient.instance.get<StockLossRecord[]>("/api-pos/inventory/adjustments/losses", { params });
+      const { data } = await apiClient.instance.get<StockLossRecord[]>("/api-pos/inventory/adjustments/losses", { params: scopeParams });
       setLosses(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error("Failed to fetch stock losses:", err);
@@ -170,8 +216,8 @@ export function ViewStockManagement() {
       });
       toast.success(`Recorded a stock loss of ${loss.quantity} unit${loss.quantity === 1 ? "" : "s"}.`);
       setSelectedStock({ ...selectedStock, quantity: selectedStock.quantity - loss.quantity });
-      fetchInventoryMovements();
-      fetchLosses();
+      // The item's history and the levels change; Stock Losses reads again when it is opened.
+      fetchItemMovements(selectedStock, true);
       setRefreshKey((prev) => prev + 1);
       return true;
     } catch (err) {
@@ -189,68 +235,103 @@ export function ViewStockManagement() {
     }
   };
 
-  const fetchMovements = async () => {
-    setIsMovementsLoading(true);
-    try {
-      const { data } = await apiClient.apiPos.inventoryStockReceivingList();
-      const mappedMovements: StockMovement[] = data.map((item) => ({
-        id: `M-${item.receivingId}`,
-        variationId: item.variationId?.toString() || "",
-        productName: item.productName || "Unknown Product",
-        variationName: item.variationName || "Unknown Variation",
-        quantity: item.quantityReceived || 0,
-        type: "arrival",
-        date: item.receivedAt || new Date().toISOString(),
-        reference: item.transferId || "-",
-        notes: item.notes || "",
-        transferId: item.transferId || undefined,
-      }));
-      setMovements(mappedMovements);
-    } catch (err) {
-      console.error("Failed to fetch stock receiving movements:", err);
-    } finally {
-      setIsMovementsLoading(false);
-    }
+  // One item's movements at its branch, for the item dialog. A newer read replaces one still on its way.
+  const fetchItemMovements = (stock: StockLevel, fresh = false) => {
+    itemMovementsRead.current?.abort();
+    const controller = new AbortController();
+    itemMovementsRead.current = controller;
+    setIsItemMovementsLoading(true);
+    readItemMovements(Number(stock.locationId), Number(stock.variationId), { who: readerId, signal: controller.signal, fresh })
+      .then((data) => {
+        setItemMovements(data);
+        setIsItemMovementsLoading(false);
+      })
+      .catch((err) => {
+        if (isAbort(err)) return;
+        console.error("Failed to fetch stock movements:", err);
+        toast.error("Failed to load this item's movement history.");
+        setIsItemMovementsLoading(false);
+      });
+  };
+  useEffect(() => () => itemMovementsRead.current?.abort(), []);
+
+  // ── Stock History Log: one page of receipts at a time, searched by the server (api-pos#82). ──
+  const [historySearch, setHistorySearch] = useState("");
+  const [debouncedHistorySearch, setDebouncedHistorySearch] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedHistorySearch(historySearch.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [historySearch]);
+  const historyFilterKey = JSON.stringify([scopeLocationId ?? null, debouncedHistorySearch, readerId]);
+  const [historyPaging, setHistoryPaging] = useState({ filterKey: historyFilterKey, page: 1 });
+  const historyPage = historyPaging.filterKey === historyFilterKey ? historyPaging.page : 1;
+  const [historyLoaded, setHistoryLoaded] = useState<HistoryPage | null>(null);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
+  // The request last answered (or failed); loading until it is the one asked for. Rows stay during a page turn.
+  const historyRequestKey = JSON.stringify([historyFilterKey, historyPage, historyRefresh]);
+  const [historySettledKey, setHistorySettledKey] = useState<string | null>(null);
+  const isHistoryLoading = historySettledKey !== historyRequestKey;
+  const historyCache = useRef(new Map<string, { at: number; page: Promise<HistoryPage> }>());
+
+  const readHistoryPage = (target: number): Promise<HistoryPage> => {
+    const filterKey = historyFilterKey;
+    const key = JSON.stringify([filterKey, target]);
+    const cached = historyCache.current.get(key);
+    if (cached && Date.now() - cached.at < HISTORY_FRESH_MS) return cached.page;
+    const page = readReceiptPage(
+      { locationId: scopeLocationId ?? null, search: debouncedHistorySearch, page: target, pageSize: HISTORY_PAGE_SIZE },
+      { who: readerId },
+    ).then((data): HistoryPage => {
+      const result = { filterKey, page: data.page, total: data.total, rows: (data.items ?? []).map(historyRow) };
+      // A page past the end comes back as the last page: keep it under that page too.
+      if (data.page !== target) historyCache.current.set(JSON.stringify([filterKey, data.page]), { at: Date.now(), page: Promise.resolve(result) });
+      return result;
+    });
+    historyCache.current.delete(key);
+    historyCache.current.set(key, { at: Date.now(), page });
+    page.catch(() => { if (historyCache.current.get(key)?.page === page) historyCache.current.delete(key); });
+    while (historyCache.current.size > MAX_HISTORY_PAGES) historyCache.current.delete(historyCache.current.keys().next().value!);
+    return page;
   };
 
-  const fetchInventoryMovements = async () => {
-    try {
-      setIsInventoryLoading(true);
-      const selectedLocationId = locations.find(
-        (location) => location.locationName === selectedLocation
-      )?.locationId;
+  const historyScopeKnown = scopeLocationId !== undefined;
+  useEffect(() => {
+    if (activeTab !== "history" || !historyScopeKnown) return;
+    let live = true;
+    const requestKey = historyRequestKey;
+    readHistoryPage(historyPage).then((result) => {
+      if (!live) return;
+      setHistoryLoaded(result);
+      if (result.page !== historyPage) setHistoryPaging({ filterKey: historyFilterKey, page: result.page });
+      else setHistorySettledKey(requestKey);
+      // Read the neighbours ahead; a failure there only means that page is read when opened.
+      const lastPage = Math.max(1, Math.ceil(result.total / HISTORY_PAGE_SIZE));
+      if (result.page < lastPage) readHistoryPage(result.page + 1).catch(() => {});
+      if (result.page > 1) readHistoryPage(result.page - 1).catch(() => {});
+    }).catch((err) => {
+      if (!live) return;
+      console.error("Failed to fetch stock receiving history:", err);
+      toast.error("Failed to load the stock history.");
+      setHistorySettledKey(requestKey);
+    });
+    return () => { live = false; };
+    // readHistoryPage is a plain helper; everything the read depends on is in historyRequestKey.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, historyRequestKey, historyScopeKnown]);
 
-      // Assigned users must wait until their branch has been resolved. Sending
-      // "All" without a branch causes the API to reject the request with 400.
-      if (!canSwitchLocation && !selectedLocationId) {
-        return;
-      }
-
-      const params = selectedLocation !== "All"
-        ? { locationId: String(selectedLocationId) }
-        : {};
-      const { data } = await apiClient.instance.get("/api-pos/inventory/stock/movements", { params });
-      setInventoryMovements(Array.isArray(data) ? data : []);
-    } catch (err) {
-      console.error("Failed to fetch stock inventory:", err);
-      toast.error("Failed to load stock inventory.");
-    } finally {
-      setIsInventoryLoading(false);
-    }
+  // After a receipt: levels and history change. Pages read before are out of date.
+  const refreshAfterReceipt = () => {
+    historyCache.current.clear();
+    setHistoryRefresh((n) => n + 1);
+    setRefreshKey((prev) => prev + 1);
   };
-
-  const selectedLocationId = () =>
-    selectedLocation !== "All" ? locations.find((l) => l.locationName === selectedLocation)?.locationId : undefined;
 
   // Every request at the selected branch (or all branches for owners), for the Requests tab.
   const fetchBranchRequests = async () => {
-    const locationId = selectedLocationId();
-    if (!canSwitchLocation && !locationId) return;
+    if (scopeLocationId === undefined) return;
     try {
       setIsBranchRequestsLoading(true);
-      const { data } = await apiClient.instance.get<StockRequestRecord[]>("/api-pos/stock-requests", {
-        params: locationId ? { locationId: String(locationId) } : {},
-      });
+      const { data } = await apiClient.instance.get<StockRequestRecord[]>("/api-pos/stock-requests", { params: scopeParams });
       const list = Array.isArray(data) ? data : [];
       setBranchRequests(list);
       const linked = pendingRequestLink;
@@ -275,19 +356,13 @@ export function ViewStockManagement() {
     }
   };
 
-  // Open requests per item, for the chips on Stock Levels.
-  const fetchOpenRequestCounts = async () => {
-    const locationId = selectedLocationId();
-    if (!canSwitchLocation && !locationId) return;
+  // Open requests per item, for the chips on Stock Levels: counts only, grouped by the server (api-pos#82).
+  const fetchOpenRequestCounts = async (fresh = false) => {
+    if (scopeLocationId === undefined) return;
     try {
-      const { data } = await apiClient.instance.get<StockRequestRecord[]>("/api-pos/stock-requests", {
-        params: { open: "true", ...(locationId ? { locationId: String(locationId) } : {}) },
-      });
+      const data = await readOpenRequestCounts(scopeLocationId, { who: readerId, fresh });
       const counts: Record<string, number> = {};
-      for (const r of Array.isArray(data) ? data : []) {
-        const key = stockRequestKey(r.variationId, r.locationId);
-        counts[key] = (counts[key] ?? 0) + 1;
-      }
+      for (const r of data) counts[stockRequestKey(r.variationId, r.locationId)] = r.count;
       setOpenRequestCounts(counts);
     } catch (err) {
       console.error("Failed to fetch open stock requests:", err);
@@ -296,7 +371,6 @@ export function ViewStockManagement() {
 
   useEffect(() => {
     setIsMounted(true);
-    fetchMovements();
 
     const fetchLocations = async () => {
       try {
@@ -322,23 +396,15 @@ export function ViewStockManagement() {
     fetchLocations();
   }, [authUser, canSwitchLocation, assignedLocation]);
 
+  // Each tab reads its own list once the branch is known (api-pos#82): Stock Levels only the open-request counts
+  // (the grid reads the levels), and nothing reads movement or receipt history until it is shown.
   useEffect(() => {
-    if (activeTab === "history") fetchMovements();
+    if (scopeLocationId === undefined) return;
     if (activeTab === "losses") fetchLosses();
     if (activeTab === "requests") fetchBranchRequests();
     if (activeTab === "levels") fetchOpenRequestCounts();
-    fetchInventoryMovements();
     // linkKey: a new notification link reloads even when its tab is already open.
-  }, [activeTab, selectedLocation, locations, linkKey]);
-
-  // A low-stock link names the branch; owners switch to it once the branches have loaded
-  // (assigned staff are already pinned to theirs).
-  const [appliedLocationLink, setAppliedLocationLink] = useState<string | null>(null);
-  if (canSwitchLocation && linkLocationId && locations.length > 0 && linkKey !== appliedLocationLink) {
-    setAppliedLocationLink(linkKey);
-    const linked = locations.find((l) => Number(l.locationId) === linkLocationId);
-    if (linked) setSelectedLocation(linked.locationName);
-  }
+  }, [activeTab, scopeLocationId, linkKey]);
 
   // This item's requests to IMS at this branch (newest first), for the Stock Inventory dialog.
   const fetchStockRequests = async (stock: StockLevel) => {
@@ -378,7 +444,7 @@ export function ViewStockManagement() {
 
   const refreshRequestViews = () => {
     if (selectedStock && showAdjustmentDialog) fetchStockRequests(selectedStock);
-    fetchOpenRequestCounts();
+    fetchOpenRequestCounts(true);
     if (activeTab === "requests") fetchBranchRequests();
   };
 
@@ -388,8 +454,10 @@ export function ViewStockManagement() {
     setAdjustmentReason(prefill?.note ?? "");
     setClientRequestId(newClientRequestId());
     setStockRequests([]);
+    setItemMovements([]);
     setShowAdjustmentDialog(true);
     fetchStockRequests(stock);
+    fetchItemMovements(stock);
   };
 
   // "View all requests for this item": the Requests tab, narrowed to that item.
@@ -513,9 +581,7 @@ export function ViewStockManagement() {
         transferId: pendingArrivalData.transferId,
       });
       toast.success("Stock received successfully!");
-      fetchMovements();
-      fetchInventoryMovements();
-      setRefreshKey((prev) => prev + 1);
+      refreshAfterReceipt();
     } catch (err) {
       console.error("Error posting arrival:", err);
       toast.error("Failed to record stock arrival.");
@@ -538,6 +604,23 @@ export function ViewStockManagement() {
   if (authLoading) return <StockManagementSkeleton tab={activeTab} showBranch={canSwitchLocation} />;
 
   if (!hasAccess) return null;
+
+  const historyTotal = historyLoaded?.total ?? 0;
+  const historyCurrent = historyLoaded?.page ?? 1;
+  const historyPages = Math.max(1, Math.ceil(historyTotal / HISTORY_PAGE_SIZE));
+  const historyOffset = (historyCurrent - 1) * HISTORY_PAGE_SIZE;
+  const goToHistoryPage = (target: number) => setHistoryPaging({ filterKey: historyFilterKey, page: target });
+  const historyPager = historyTotal > 0 ? (
+    <nav aria-label="Stock history pages" className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 dark:border-gray-700 px-4 py-3 sm:px-6">
+      <span className="text-xs text-muted-foreground">
+        Showing {(historyOffset + 1).toLocaleString()}–{(historyOffset + (historyLoaded?.rows.length ?? 0)).toLocaleString()} of {historyTotal.toLocaleString()}
+      </span>
+      <div className="flex items-center gap-2">
+        <Button variant="outline" size="sm" disabled={historyCurrent <= 1} onClick={() => goToHistoryPage(historyCurrent - 1)}>Previous</Button>
+        <Button variant="outline" size="sm" disabled={historyCurrent >= historyPages} onClick={() => goToHistoryPage(historyCurrent + 1)}>Next</Button>
+      </div>
+    </nav>
+  ) : null;
 
   return (
     <div className="w-full min-h-full py-8 px-6 md:px-8 space-y-6 animate-page-in">
@@ -626,13 +709,13 @@ export function ViewStockManagement() {
               </Button>
             </div>
           )}
-          <StockLevelGrid key={refreshKey} searchQuery={stockSearch} selectedLocation={selectedLocation} viewMode={viewMode} onAdjustStock={handleAdjustStock} canSwitchLocation={canSwitchLocation} hiddenLocationIds={inactiveLocationIds} focusVariationId={focusVariationId} openRequestCounts={openRequestCounts} onViewRequests={handleViewItemRequests}
+          <StockLevelGrid key={refreshKey} locationId={scopeLocationId} readerId={readerId} searchQuery={stockSearch} selectedLocation={selectedLocation} viewMode={viewMode} onAdjustStock={handleAdjustStock} canSwitchLocation={canSwitchLocation} hiddenLocationIds={inactiveLocationIds} focusVariationId={focusVariationId} openRequestCounts={openRequestCounts} onViewRequests={handleViewItemRequests}
             openOnLoad={copilotPending && copilotLink && !myLocationsLoading ? { locationId: copilotLink.locationId, variationId: copilotLink.variationId } : null}
             onOpenOnLoad={handleCopilotItem} />
           {canRequestStock && (
             <RequestStockLauncher
               branches={requestBranches}
-              fixedLocationId={selectedLocation !== "All" ? Number(selectedLocationId()) || null : null}
+              fixedLocationId={scopeLocationId ?? null}
               onSubmit={sendStockRequest}
             />
           )}
@@ -643,11 +726,7 @@ export function ViewStockManagement() {
           <StockReceivingForm
             initialSearch={linkTab === "receive" ? linkTransferId : undefined}
             onSuccess={handleRecordArrival}
-            onReceived={() => {
-              fetchMovements();
-              fetchInventoryMovements();
-              setRefreshKey((prev) => prev + 1);
-            }}
+            onReceived={refreshAfterReceipt}
           />
         </TabsContent>
 
@@ -666,7 +745,14 @@ export function ViewStockManagement() {
 
         {/* Stock History Log */}
         <TabsContent value="history" className="subtab-content space-y-4">
-          <StockMovementTable movements={movements} isLoading={isMovementsLoading} onOpenReceipt={setViewingReceipt} />
+          <StockMovementTable
+            movements={historyLoaded?.rows ?? []}
+            isLoading={isHistoryLoading || !historyLoaded}
+            onOpenReceipt={setViewingReceipt}
+            search={historySearch}
+            onSearchChange={setHistorySearch}
+            footer={historyPager}
+          />
           <TransferReceiptDialog transferId={viewingReceipt} onClose={() => setViewingReceipt(null)} />
         </TabsContent>
 
@@ -707,11 +793,8 @@ export function ViewStockManagement() {
         cardBg="#ffffff"
         inputBg="#ffffff"
         isMobile={isMobile}
-        movements={inventoryMovements.filter((movement) =>
-          movement.variationId === Number(selectedStock?.variationId) &&
-          movement.locationId === Number(selectedStock?.locationId)
-        )}
-        isMovementsLoading={isInventoryLoading}
+        movements={itemMovements}
+        isMovementsLoading={isItemMovementsLoading}
         onRecordLoss={canRecordLoss ? handleRecordLoss : undefined}
         requests={stockRequests}
         isRequestsLoading={isRequestsLoading}
