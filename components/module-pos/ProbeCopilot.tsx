@@ -243,7 +243,11 @@ export function ProbeCopilot({ locationId, scopeName, permittedPages }: { locati
         for (const e of list) {
           if (e.type === "restock") answer.restock = e;
           else if (e.type === "text") answer.text += e.delta;
-          else if (e.type === "done") setLeft(e.left);
+          else if (e.type === "done") {
+            setLeft(e.left);
+            // The cards this answer showed, for a follow-up about them (api-pos issue #96).
+            if (typeof e.restockRef === "number") answer.restockRef = e.restockRef;
+          }
           else if (e.type === "cutoff") answer.text += `\n\n_${CUT_OFF}_`;
           else if (e.type === "error") failed = { kind: "failed", reason: e.reason || UNAVAILABLE, retry: e.retry !== false };
         }
