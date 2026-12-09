@@ -44,6 +44,9 @@ type GcashPaymentDto = {
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { Bone, orderListColumns, OrderListSkeleton, OrderManagementSkeleton } from "@/components/shared/PageSkeleton";
+import { FreshnessNote } from "@/components/shared/FreshnessNote";
+import { REVISIT_POLICIES, clearRevisits, invalidateRevisits, noteWrite, recallRevisit, rememberRevisit, revisitGeneration } from "@/lib/revisit-cache";
+import { useRevalidation, useRevisitScope } from "@/lib/useRevisitRead";
 
 // Legacy color props for child components that haven't been rewritten yet
 const LEGACY_COLORS = {
@@ -61,8 +64,9 @@ type VoidSubTab = "requested" | "voided" | "rejected";
 
 // api-pos issue #80: the server filters, counts and pages; it accepts at most this many rows a page.
 const MAX_PAGE_SIZE = 100;
-// Pages read before are shown again without asking for up to this long, unless an action reloads first.
-const PAGE_FRESH_MS = 60_000;
+// Pages read before (and the read-ahead neighbours) are shown again without asking for up to this long, unless an
+// action reloads first. api-pos#94: the same 15 s display age as a revisit.
+const PAGE_FRESH_MS = REVISIT_POLICIES.orders.maxAgeMs;
 const MAX_CACHED_PAGES = 40;
 const NO_COUNTS: OrderTabCountsDto = {
   active: 0, processing: 0, shipped: 0, paid: 0, completed: 0,
@@ -71,7 +75,13 @@ const NO_COUNTS: OrderTabCountsDto = {
 };
 
 /** One page as the server answered it, and the request it answers. */
-type LoadedPage = { key: string; filterKey: string; items: Order[]; page: number; pageSize: number; total: number; counts: OrderTabCountsDto };
+/** `at`: when the server answered it. */
+type LoadedPage = { key: string; filterKey: string; items: Order[]; page: number; pageSize: number; total: number; counts: OrderTabCountsDto; at: number };
+
+// api-pos#94: rows that fit the screen, as last measured, so a revisit can ask for (and show) the same page at once.
+let lastPageSize: number | null = null;
+/** The revisit key for one page: everything the page depends on apart from the reader (the cache adds that). */
+const revisitKey = (filterKey: string, page: number, size: number) => JSON.stringify([filterKey, page, size]);
 
 const isWebOrder = (o: Order) =>
   o.type.toLowerCase() === "online" || o.source?.toLowerCase() === "e-commerce" || o.source?.toLowerCase() === "ecommerce";
@@ -301,22 +311,35 @@ export default function ViewOrderManagement() {
   }
 
   // Rows that fit on screen, measured from the loading skeleton and then from the real rows.
-  const [pageSize, setPageSize] = useState<number | null>(null);
-  const pageSizeRef = useRef<number | null>(null);
+  const [pageSize, setPageSize] = useState<number | null>(lastPageSize);
+  const pageSizeRef = useRef<number | null>(lastPageSize);
   const resizePage = useCallback((rows: number) => {
     const size = Math.min(MAX_PAGE_SIZE, Math.max(1, rows));
     const previous = pageSizeRef.current;
     if (previous === size) return;
     pageSizeRef.current = size;
+    lastPageSize = size;
     setPageSize(size);
     // Keep the first row on screen in view.
     if (previous !== null) setPagination((p) => ({ ...p, page: Math.floor(((p.page - 1) * previous) / size) + 1 }));
   }, [setPagination]);
 
   const [refreshToken, setRefreshToken] = useState(0);
-  const [loaded, setLoaded] = useState<LoadedPage | null>(null);
+  const revisitScope = useRevisitScope();
+  // api-pos#94: a revisit within 15 s shows the page kept for this reader, tab, filters, search and branch at once;
+  // the read below still goes to the server straight away and replaces it.
+  const [loaded, setLoaded] = useState<LoadedPage | null>(() => {
+    if (pageSize === null) return null;
+    const kept = recallRevisit<LoadedPage>("orders", revisitScope, revisitKey(filterKey, page, pageSize))?.value;
+    // Not the answer to any request of this visit: the read below still runs, and the page shows it's checking.
+    return kept ? { ...kept, key: "revisit" } : null;
+  });
   const loadedKey = useRef<string | null>(null);
   const requestKey = pageSize === null ? null : JSON.stringify([filterKey, page, pageSize, refreshToken]);
+  // The request whose read failed; the rows shown are then the last good ones, and say so.
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  // A timer, focus or reconnect check, as opposed to one the user asked for: its failure shows on the page, not as a toast.
+  const backgroundCheck = useRef(false);
 
   // Pages already read, or being read, by request. A page seen before shows at once, and the pages
   // either side of the one on screen are read ahead, so Next and Previous don't wait on the server.
@@ -340,7 +363,7 @@ export default function ViewOrderManagement() {
     ).then(({ data }): LoadedPage => ({
       // A page past the end (its last row just left) comes back as the last page.
       key: JSON.stringify([filterKey, data.page, size, refreshToken]),
-      filterKey, page: data.page, pageSize: size, total: data.total,
+      filterKey, page: data.page, pageSize: size, total: data.total, at: Date.now(),
       counts: data.counts ?? NO_COUNTS, items: (data.items ?? []).map(mapToFrontendOrder),
     }));
     pageCache.current.delete(key);
@@ -359,10 +382,16 @@ export default function ViewOrderManagement() {
     if (loadedKey.current === requestKey) return;
     let current = true;
     const requestedPage = page;
+    const generation = revisitGeneration("orders");
+    const background = backgroundCheck.current;
+    backgroundCheck.current = false;
     readPage(requestedPage, pageSize).then((result) => {
       if (!current) return;
       loadedKey.current = result.key;
       setLoaded(result);
+      setFailedKey(null);
+      // Kept for a revisit, unless an action changed orders after this read started.
+      rememberRevisit("orders", revisitScope, revisitKey(filterKey, result.page, pageSize), result, generation, result.at);
       if (result.page !== requestedPage) setPagination({ filterKey, page: result.page });
       // Read the neighbours ahead; a failure there only means that page is read when opened.
       const lastPage = Math.max(1, Math.ceil(result.total / pageSize));
@@ -371,11 +400,16 @@ export default function ViewOrderManagement() {
     }).catch((error) => {
       if (!current) return;
       console.error("Failed to fetch orders:", error);
-      toast.error("Failed to load orders.");
+      const status = (error as { response?: { status?: number }; status?: number })?.response?.status ?? (error as { status?: number })?.status;
+      // No longer signed in, or no longer allowed: nothing kept may stay on screen.
+      const refused = status === 401 || status === 403;
+      if (status === 401) clearRevisits({ broadcast: false, notify: false });
+      if (!background || refused) toast.error("Failed to load orders.");
       loadedKey.current = requestKey;
-      setLoaded((previous) => previous
+      setFailedKey(requestKey);
+      setLoaded((previous) => previous && !refused
         ? { ...previous, key: requestKey, filterKey }
-        : { key: requestKey, filterKey, items: [], page: 1, pageSize, total: 0, counts: NO_COUNTS });
+        : { key: requestKey, filterKey, items: [], page: 1, pageSize, total: 0, counts: NO_COUNTS, at: Date.now() });
     });
     // An answer for a page no longer wanted is kept for later but not shown.
     return () => { current = false; };
@@ -383,7 +417,31 @@ export default function ViewOrderManagement() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestKey, locationsLoading, noBranch, headers]);
 
+  // api-pos#94: check the page with the server every 15 s while visible, on focus and on reconnect (not while a read
+  // is already on its way), and at once after any order or payment change here or in another tab.
+  const reloadPages = (background: boolean) => {
+    backgroundCheck.current = background;
+    pageCache.current.clear();
+    setRefreshToken((token) => token + 1);
+  };
+  useRevalidation("orders", (invalidated, cleared) => {
+    if (cleared) {
+      // Signed out in another tab: the rows go.
+      loadedKey.current = null;
+      setLoaded(null);
+    }
+    if (!invalidated && loadedKey.current !== requestKey) return;
+    reloadPages(!invalidated);
+  }, !noBranch);
+
   const hasLoadedOrders = loaded !== null || noBranch;
+  const freshness = {
+    updatedAt: loaded && loaded.filterKey === filterKey ? loaded.at : null,
+    refreshing: !!loaded && loaded.key !== requestKey && failedKey !== requestKey,
+    failed: failedKey !== null && failedKey === requestKey,
+    staleAfterMs: REVISIT_POLICIES.orders.staleAfterMs,
+    retry: () => reloadPages(false),
+  };
   // The skeleton shows for a new tab, filter or search; a page turn or refresh keeps the rows until the answer.
   const isLoading = locationsLoading || (!noBranch && (loaded === null || loaded.filterKey !== filterKey));
 
@@ -421,13 +479,14 @@ export default function ViewOrderManagement() {
 
   /** After a change: reload this page and the counts (and the linked order, if one is open). */
   const fetchOrders = () => {
-    // Pages read before the change are out of date.
-    pageCache.current.clear();
-    setRefreshToken((token) => token + 1);
+    // Pages read before the change are out of date, here, on a revisit and in other tabs; stock may have moved
+    // too (refunds and voids restock). The invalidation reloads this page (see useRevalidation above).
+    invalidateRevisits(["orders", "stock-levels"]);
     if (focusOrder) void loadFocusedOrder(focusOrder.id, false);
   };
 
   const requestManagerEndpoint = async (path: string, body?: unknown, operationKey?: string) => {
+    const method = body === undefined ? "GET" : "PUT";
     let response: Response;
     try {
       response = await fetch(`/api/pos/${path}`, {
@@ -443,8 +502,10 @@ export default function ViewOrderManagement() {
       });
     } catch {
       // No answer at all: the server may or may not have recorded it.
+      noteWrite(method, path, undefined);
       throw posRequestError("The POS API didn't answer. Check the order before trying again.", 0, null, null);
     }
+    noteWrite(method, path, response.status);
     const responseBody = await response.text();
     let data: Record<string, unknown> | null = null;
     try {
@@ -1005,6 +1066,7 @@ export default function ViewOrderManagement() {
               { value: "rejected", label: "Rejected", count: counts.voidRejected },
             ]} />
           )}
+          {!isLoading && <FreshnessNote freshness={freshness} className="sm:ml-auto" />}
         </div>
       {isLoading ? (
         <OrderListSkeleton onRows={resizePage} />

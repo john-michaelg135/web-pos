@@ -16,6 +16,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { useAuth } from "@/context/AuthContext";
+import { clearRevisits } from "@/lib/revisit-cache";
 
 const LOGOUT_PATH = "/api/portal/logout";
 
@@ -52,7 +53,7 @@ export function SidebarProfileFooter() {
       </div>
 
       {/* The dialog's button submits this form; disabling a button in its own onClick would cancel the submission. */}
-      <form id="logout-form" action={LOGOUT_PATH} method="post" onSubmit={() => setLoggingOut(true)} />
+      <form id="logout-form" action={LOGOUT_PATH} method="post" onSubmit={() => { clearRevisits(); setLoggingOut(true); }} />
       <Dialog>
         <DialogTrigger asChild>
           <Button type="button" variant="outline" className="w-full">
