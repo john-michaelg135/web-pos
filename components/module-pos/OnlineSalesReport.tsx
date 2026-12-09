@@ -11,21 +11,23 @@ import { cn } from "@/lib/utils";
 export { centavosToPeso } from "./OnlineSalesReportBody";
 const count = (n: number) => n.toLocaleString("en-PH");
 
-type Loaded = { ok: true; data: OnlineSales } | { ok: false; message: string };
+export type Loaded = { ok: true; data: OnlineSales } | { ok: false; message: string };
 
 const UNAVAILABLE = "Online sales are unavailable right now.";
 
 /**
  * Online storefront sales from CREOMS for Philippine days `from` to `to`, or null while they load.
- * Read once per period; never on a timer.
+ * Read once per period; never on a timer. With `enabled` false nothing is read.
  */
-export function useOnlineSales(from: string, to: string): Loaded | null {
+export function useOnlineSales(from: string, to: string, enabled = true): Loaded | null {
   const requestKey = `${from}|${to}`;
   const [result, setResult] = useState<{ key: string; loaded: Loaded } | null>(null);
 
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
-    fetch(`/api/creoms/online-sales?${new URLSearchParams({ from, to })}`, { cache: "no-store" })
+    const controller = new AbortController();
+    fetch(`/api/creoms/online-sales?${new URLSearchParams({ from, to })}`, { cache: "no-store", signal: controller.signal })
       .then(async (response) => {
         const body = await response.json().catch(() => null);
         if (cancelled) return;
@@ -41,8 +43,9 @@ export function useOnlineSales(from: string, to: string): Loaded | null {
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [from, to, requestKey]);
+  }, [from, to, requestKey, enabled]);
 
   return result?.key === requestKey ? result.loaded : null;
 }
@@ -67,15 +70,21 @@ export function OnlineSalesReport({ from, to }: { from: string; to: string }) {
  * The main Sales Report's look at online sales: in-store net sales, online sales and, for all branches, both together.
  * Online sales are company-wide, so they are never added to a single branch's figure.
  */
-export function OnlineSalesSummary({ from, to, inStoreNetSales, branchLabel }: {
+export function OnlineSalesSummary({ from, to, loaded: given, inStoreNetSales, branchLabel }: {
   from: string;
   to: string;
+  /**
+   * Online sales already being read by the page (`useOnlineSales`), so the read starts with the
+   * in-store report's rather than after it. Left out, the summary reads them itself.
+   */
+  loaded?: Loaded | null;
   /** Pesos, or null while the in-store report loads. */
   inStoreNetSales: number | null;
   /** The branch the in-store figure is for, or null for every branch. */
   branchLabel: string | null;
 }) {
-  const loaded = useOnlineSales(from, to);
+  const own = useOnlineSales(from, to, given === undefined);
+  const loaded = given === undefined ? own : given;
   const onlinePesos = loaded?.ok ? loaded.data.sales / 100 : null;
   const figures: { label: string; value: string | null; loading: boolean; note: string }[] = [
     { label: "In-store net sales", value: inStoreNetSales === null ? null : peso(inStoreNetSales), loading: inStoreNetSales === null, note: branchLabel ?? "All branches" },

@@ -60,7 +60,7 @@ describe("Daily Sales drawer", () => {
     get.mockResolvedValue({ data: daily(790) });
     render(<DailySalesReport date="2026-12-07" locationId={8} preparedBy="Mira" />);
     expect(await screen.findByText("₱10.00 short")).toBeTruthy();
-    expect(get).toHaveBeenCalledWith("/api-pos/analytics/reports/daily-sales", { params: { date: "2026-12-07", locationId: 8 } });
+    expect(get).toHaveBeenCalledWith("/api-pos/analytics/reports/daily-sales", expect.objectContaining({ params: { date: "2026-12-07", locationId: 8 } }));
   });
 
   it("shows Awaiting count before the drawer is counted", async () => {
@@ -85,6 +85,20 @@ describe("Daily Sales drawer", () => {
     view.rerender(<DailySalesReport date="2026-12-07" locationId={9} preparedBy="Mira" />);
     expect(screen.queryByText("₱10.00 short")).toBeNull();
     expect(screen.getByRole("status", { name: "Loading Daily Sales" })).toBeTruthy();
+  });
+
+  it("drops the request for a selection the user has already left, then shows only the last one", async () => {
+    // api-pos#83: a quick switch cancels the earlier read, so the API stops working on it.
+    get.mockReturnValueOnce(new Promise(() => {}));
+    const view = render(<DailySalesReport date="2026-12-07" locationId={8} preparedBy="Mira" />);
+    const first = (get.mock.calls[0] as [string, { signal: AbortSignal }])[1].signal;
+    expect(first.aborted).toBe(false);
+
+    get.mockResolvedValueOnce({ data: daily(810) });
+    view.rerender(<DailySalesReport date="2026-12-07" locationId={9} preparedBy="Mira" />);
+    expect(first.aborted).toBe(true);
+    expect(await screen.findByText("₱10.00 over")).toBeTruthy();
+    expect((get.mock.calls[1] as [string, { params: { locationId: number } }])[1].params.locationId).toBe(9);
   });
 
   it("says why a report was refused", async () => {

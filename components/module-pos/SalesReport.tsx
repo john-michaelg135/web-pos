@@ -669,9 +669,12 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
 
   useEffect(() => {
     let cancelled = false;
+    // A newer selection drops this request, so the API stops working on figures nobody will see.
+    const controller = new AbortController();
     onData?.(null);
     apiClient.instance
       .get<SalesReportData>("/api-pos/analytics/sales-report", {
+        signal: controller.signal,
         params: {
           DateFrom: dateFrom || undefined,
           DateTo: dateTo || undefined,
@@ -694,6 +697,7 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestKey]);
