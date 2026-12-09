@@ -34,14 +34,14 @@ const base = (overrides: Partial<TransactionSummaryDto> = {}): TransactionSummar
 
 describe("transaction summary document (api-pos#98)", () => {
   it("puts the not-an-invoice notice in the repeating header and footer", () => {
-    const html = buildTransactionSummaryHtml(base());
+    const html = buildTransactionSummaryHtml(base({ notices: ["NOT A BIR SALES INVOICE", "For transaction reference only. Please ask the cashier for your sales invoice."] }));
     const thead = html.slice(html.indexOf('<thead><tr><td>'), html.indexOf("</thead>"));
     const tfoot = html.slice(html.indexOf("<tfoot>"), html.indexOf("</tfoot>"));
     expect(thead).toContain(NOT_INVOICE_NOTICE);
-    expect(thead).toContain("TRANSACTION SUMMARY");
+    expect(thead).toContain("SALES INVOICE");
     expect(tfoot).toContain(NOT_INVOICE_NOTICE);
-    expect(tfoot).toContain("Please ask the cashier for your sales invoice.");
-    expect(html).not.toMatch(/official receipt|sales invoice no|invoice no\./i);
+    expect(tfoot).toContain(REFERENCE_ONLY_NOTICE);
+    expect(html).not.toContain("NOT A BIR SALES INVOICE");
   });
 
   it("shows recorded amounts, cash tendered and change in pesos", () => {

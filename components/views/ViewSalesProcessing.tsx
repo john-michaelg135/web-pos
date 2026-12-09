@@ -824,7 +824,7 @@ export default function ViewSalesProcessing() {
               className="text-xs font-semibold text-primary underline underline-offset-2"
               onClick={() => setShowSummary(true)}
             >
-              View transaction summary
+              View sales invoice
             </button>
           ) : undefined,
         },
@@ -1135,7 +1135,7 @@ export default function ViewSalesProcessing() {
               onClick={() => setShowSummary(true)}
               className="shrink-0 text-xs font-semibold text-primary hover:underline"
             >
-              View transaction summary
+              View sales invoice
             </button>
           </div>
         )}
