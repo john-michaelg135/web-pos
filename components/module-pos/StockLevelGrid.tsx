@@ -30,6 +30,15 @@ const LOW_BUTTON = "bg-red-600";
 const BRAND_GLOW = "shadow-primary/25 hover:shadow-[0_6px_18px_-4px_color-mix(in_oklab,var(--primary)_55%,transparent)]";
 const LOW_GLOW = "shadow-red-500/25 hover:shadow-[0_6px_18px_-4px_rgba(220,38,38,0.55)]";
 
+// NEXT_PUBLIC_LOW_STOCK_THRESHOLD, shared with api-pos: an item under it is low stock (0 turns it off). The API
+// sends each row's own level (lowStockThreshold); this is the fallback for a row without one.
+const configuredLowStock = process.env.NEXT_PUBLIC_LOW_STOCK_THRESHOLD?.trim() ?? "";
+export const defaultLowStockThreshold =
+  /^\d+$/.test(configuredLowStock) && Number(configuredLowStock) <= 2147483647 ? Number(configuredLowStock) : 50;
+
+/** Low stock means under the level, as in api-pos (LowStockThreshold.IsLow). */
+export const isLowStock = (quantity: number, threshold: number) => threshold > 0 && quantity < threshold;
+
 interface StockLevelGridProps {
   /** How current the levels are, for the page to show in its toolbar (FreshnessNote). */
   onFreshness?: (freshness: Freshness) => void;
@@ -83,10 +92,17 @@ function OpenRequestsChip({ count, onClick }: { count: number; onClick?: () => v
   );
 }
 
+/** The row's level from the API, or the configured fallback for an API that does not send one. */
+function lowStockThresholdOf(s: StockResponseDto): number {
+  if (s.lowStockThreshold == null || s.lowStockThreshold === "") return defaultLowStockThreshold;
+  const level = Number(s.lowStockThreshold);
+  return Number.isFinite(level) && level >= 0 ? level : defaultLowStockThreshold;
+}
+
 // Extends StockResponseDto with parsed fields
-export interface ParsedStock extends Omit<StockResponseDto, 'productName' | 'quantity'> {
+export interface ParsedStock extends Omit<StockResponseDto, 'productName' | 'quantity' | 'lowStockThreshold'> {
   variationName: string;
-  lowStockThreshold: number; // mock threshold for now, or fetch from low-stock api
+  lowStockThreshold: number; // from api-pos, or NEXT_PUBLIC_LOW_STOCK_THRESHOLD
   productName: string;
   quantity: number;
 }
@@ -112,7 +128,7 @@ export function StockLevelGrid({ selectedLocation, locationId, readerId = "", se
     productName: s.productName || "Unknown",
     quantity: Number(s.quantity) || 0,
     variationName: s.variationName || "",
-    lowStockThreshold: 50, // default mock threshold as API doesn't return it in allStock
+    lowStockThreshold: lowStockThresholdOf(s),
   }) as ParsedStock), [levels.data]);
   // Loading until levels for the branch asked for have arrived (or failed); never another branch's levels.
   const isLoading = !levels.settled || holdRows;
@@ -210,13 +226,13 @@ export function StockLevelGrid({ selectedLocation, locationId, readerId = "", se
           <li className="py-12 text-center text-sm text-muted-foreground">No items found matching the selected filters.</li>
         ) : (
           filteredStocks.map((stock) => {
-            const isLowStock = stock.quantity <= stock.lowStockThreshold;
-            const stockPercent = Math.min((stock.quantity / (stock.lowStockThreshold * 2)) * 100, 100);
+            const lowStock = isLowStock(stock.quantity, stock.lowStockThreshold);
+            const stockPercent = stock.lowStockThreshold > 0 ? Math.min((stock.quantity / (stock.lowStockThreshold * 2)) * 100, 100) : 100;
             const isReadOnly = stock.locationId === 999 || stock.locationName === "Commissary";
             return (
               <li
                 key={stock.stockId}
-                className={`rounded-xl border bg-card p-3.5 flex flex-col gap-3 ${isLowStock ? "border-destructive/30" : "border-border"}`}
+                className={`rounded-xl border bg-card p-3.5 flex flex-col gap-3 ${lowStock ? "border-destructive/30" : "border-border"}`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -237,12 +253,12 @@ export function StockLevelGrid({ selectedLocation, locationId, readerId = "", se
                 <div className="flex items-center gap-3">
                   <div className="flex-1 min-w-0">
                     <div className="flex justify-between items-center gap-2 mb-1 text-[10px] font-medium text-muted-foreground">
-                      <span className={isLowStock ? "font-bold text-destructive" : ""}>{isLowStock ? "Low stock" : "In stock"}</span>
+                      <span className={lowStock ? "font-bold text-destructive" : ""}>{lowStock ? "Low stock" : "In stock"}</span>
                       <span>Threshold {stock.lowStockThreshold}</span>
                     </div>
                     <div className="w-full h-1.5 bg-secondary rounded-full overflow-hidden">
                       <div
-                        className={`h-full rounded-full ${isLowStock ? LOW_FILL : BRAND_BAR}`}
+                        className={`h-full rounded-full ${lowStock ? LOW_FILL : BRAND_BAR}`}
                         style={{ width: `${stockPercent}%` }}
                       />
                     </div>
@@ -253,7 +269,7 @@ export function StockLevelGrid({ selectedLocation, locationId, readerId = "", se
                     <button
                       onClick={() => openStock(stock)}
                       className={`shrink-0 h-9 px-4 text-xs font-semibold rounded-lg transition-all duration-200 hover:opacity-90 ${
-                        isLowStock ? `${LOW_BUTTON} text-white shadow-sm ${LOW_GLOW}` : `${BRAND_BUTTON} text-white shadow-sm ${BRAND_GLOW}`
+                        lowStock ? `${LOW_BUTTON} text-white shadow-sm ${LOW_GLOW}` : `${BRAND_BUTTON} text-white shadow-sm ${BRAND_GLOW}`
                       }`}
                     >
                       View Stock
@@ -290,7 +306,7 @@ export function StockLevelGrid({ selectedLocation, locationId, readerId = "", se
                 </tr>
               ) : (
                 filteredStocks.map((stock) => {
-                  const isLowStock = stock.quantity <= stock.lowStockThreshold;
+                  const lowStock = isLowStock(stock.quantity, stock.lowStockThreshold);
 
                   return (
                     <tr
@@ -317,7 +333,7 @@ export function StockLevelGrid({ selectedLocation, locationId, readerId = "", se
                       </td>
                       <td className="px-6 py-4">
                         <div className="flex justify-center">
-                          {isLowStock ? (
+                          {lowStock ? (
                             <span className="bg-error-50 dark:bg-error-500/10 text-error-600 dark:text-error-400 text-[10px] font-bold px-2.5 py-1 rounded-lg flex items-center gap-1.5">
                               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
                                 <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
@@ -341,7 +357,7 @@ export function StockLevelGrid({ selectedLocation, locationId, readerId = "", se
                             <button
                               onClick={() => openStock(stock)}
                               className={`px-3 py-1.5 text-white text-xs font-bold rounded-lg transition-all shadow-sm ${
-                                isLowStock
+                                lowStock
                                   ? `${LOW_BUTTON} hover:opacity-90 ${LOW_GLOW}`
                                   : `${BRAND_BUTTON} hover:opacity-90 ${BRAND_GLOW}`
                               }`}
@@ -366,20 +382,20 @@ export function StockLevelGrid({ selectedLocation, locationId, readerId = "", se
             </div>
           ) : (
             filteredStocks.map((stock) => {
-              const isLowStock = stock.quantity <= stock.lowStockThreshold;
-              const stockPercent = Math.min((stock.quantity / (stock.lowStockThreshold * 2)) * 100, 100);
+              const lowStock = isLowStock(stock.quantity, stock.lowStockThreshold);
+              const stockPercent = stock.lowStockThreshold > 0 ? Math.min((stock.quantity / (stock.lowStockThreshold * 2)) * 100, 100) : 100;
 
               return (
                 <div
                   key={stock.stockId}
                   className={`relative group rounded-xl border bg-card transition-all duration-300 flex flex-col overflow-hidden ${
-                    isLowStock
+                    lowStock
                       ? "border-destructive/20 shadow-[0_2px_0_0_rgba(239,68,68,0.15)]"
                       : "border-border shadow-[0_2px_0_0_rgba(0,0,0,0.04)] hover:shadow-[0_8px_24px_-8px_rgba(0,0,0,0.12)] hover:-translate-y-0.5"
                   }`}
                 >
                   {/* Top accent bar */}
-                  <div className={`h-1 w-full ${isLowStock ? LOW_FILL : BRAND_FILL}`} />
+                  <div className={`h-1 w-full ${lowStock ? LOW_FILL : BRAND_FILL}`} />
 
                   <div className="p-4 sm:p-5 flex flex-col h-full">
                     {/* Header */}
@@ -388,7 +404,7 @@ export function StockLevelGrid({ selectedLocation, locationId, readerId = "", se
                         <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                           {stock.locationName}
                         </span>
-                        {isLowStock && (
+                        {lowStock && (
                           <span className="flex h-2.5 w-2.5">
                             <span className="animate-ping absolute inline-flex h-2.5 w-2.5 rounded-full bg-destructive/60"></span>
                             <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-destructive"></span>
@@ -416,7 +432,7 @@ export function StockLevelGrid({ selectedLocation, locationId, readerId = "", se
                           </span>
                         </div>
 
-                        {isLowStock ? (
+                        {lowStock ? (
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-md bg-destructive/10 text-destructive">
                             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
                               <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
@@ -445,7 +461,7 @@ export function StockLevelGrid({ selectedLocation, locationId, readerId = "", se
                         <div className="w-full h-1.5 bg-secondary rounded-full overflow-hidden">
                           <div
                             className={`h-full rounded-full transition-all duration-500 ${
-                              isLowStock ? LOW_FILL : BRAND_BAR
+                              lowStock ? LOW_FILL : BRAND_BAR
                             }`}
                             style={{ width: `${stockPercent}%` }}
                           />
@@ -467,7 +483,7 @@ export function StockLevelGrid({ selectedLocation, locationId, readerId = "", se
                             openStock(stock);
                           }}
                           className={`w-full py-2.5 text-xs font-semibold rounded-lg transition-all duration-200 ${
-                            isLowStock
+                            lowStock
                               ? `${LOW_BUTTON} text-white hover:opacity-90 shadow-sm ${LOW_GLOW}`
                               : `${BRAND_BUTTON} text-white hover:opacity-90 shadow-sm ${BRAND_GLOW}`
                           }`}

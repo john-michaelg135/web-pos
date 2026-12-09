@@ -958,6 +958,12 @@ export interface StockResponseDto {
    * @pattern ^-?(?:0|[1-9]\d*)$
    */
   quantity?: number | string;
+  /**
+   * The level under which this item counts as low stock (NEXT_PUBLIC_LOW_STOCK_THRESHOLD unless the row sets its own); 0 = never low.
+   * @format int32
+   * @pattern ^-?(?:0|[1-9]\d*)$
+   */
+  lowStockThreshold?: number | string;
   /** @format date-time */
   updatedAt?: string;
 }
