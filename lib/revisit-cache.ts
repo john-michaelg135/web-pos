@@ -212,6 +212,8 @@ export const WRITE_EFFECTS: { pattern: RegExp; resources: RevisitResource[] }[] 
   { pattern: /^notifications(\/|$)/, resources: [] },
   { pattern: /^probe/, resources: [] },
   { pattern: /^manager-pin/, resources: [] },
+  // Issuing a transaction summary (api-pos#98) records a document version only; no sale, payment or stock changes.
+  { pattern: /^(order-entry|order-management)\/orders\/\d+\/transaction-summary(\/|$)/, resources: [] },
   // Requests to IMS: their counts (levels change only when a delivery is received).
   { pattern: /^stock-requests(\/|$)/, resources: ["stock-request-counts"] },
   // Losses, adjustments, receipts and transfers received move stock and may close requests.

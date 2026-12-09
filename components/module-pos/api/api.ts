@@ -479,6 +479,65 @@ export interface OrderItemResponseDto {
   subtotal?: number | string;
 }
 
+/** A provisional Transaction Summary version (api-pos#98). NOT a BIR sales invoice. */
+export interface TransactionSummaryDto {
+  documentTitle: string;
+  notices: string[];
+  /** @format int32 */
+  orderId: number;
+  /** The POS transaction reference (order number); not an invoice number. */
+  transactionReference: string;
+  orderType: string;
+  orderSource: string;
+  /** @format date-time */
+  saleDateUtc: string;
+  timeZone: string;
+  timeZoneLabel: string;
+  /** @format int32 */
+  version: number;
+  /** @format date-time */
+  generatedAtUtc: string;
+  generatedByName?: string | null;
+  /** @format date-time */
+  detailsCapturedAtUtc: string;
+  detailsCapturedAfterSale: boolean;
+  business: {
+    tradeName: string;
+    registeredName?: string | null;
+    tin?: string | null;
+    address?: string | null;
+    taxStatus?: string | null;
+  };
+  branch: { locationId?: number | null; name?: string | null; type?: string | null; address?: string | null };
+  customer: { kind: string; name?: string | null; address?: string | null };
+  discountBeneficiary?: { type?: string | null; idMasked?: string | null } | null;
+  items: {
+    description: string;
+    variation?: string | null;
+    quantity: number;
+    unitPrice: number;
+    grossAmount: number;
+    discount: number;
+    amount: number;
+  }[];
+  totals: {
+    itemsGross: number;
+    discounts: { label: string; amount: number }[];
+    adjustment?: { label: string; amount: number } | null;
+    totalDue: number;
+    amountPaid?: number | null;
+    balance?: number | null;
+    refunded: number;
+    currency: string;
+  };
+  payments: { channel: string; amount: number; status: string; paidAtUtc: string; referenceMasked?: string | null }[];
+  cash?: { tendered?: number | null; change?: number | null; keptChange?: number | null } | null;
+  status: { orderStatus: string; paymentState: string; notes: string[] };
+  unavailable: string[];
+  versions: { version: number; generatedAtUtc: string; paymentState: string }[];
+  isLatest: boolean;
+}
+
 export interface OrderManagementResponseDto {
   shipmentCourierReference?: string | null;
   /**
@@ -1822,6 +1881,40 @@ export class Api<
      * @name OrderManagementOrdersDetail
      * @request GET:/api-pos/order-management/orders/{orderId}
      */
+    /**
+     * Issue (or reuse) the provisional transaction summary of a confirmed sale (api-pos#98). Not a BIR invoice.
+     * `from` picks the page's Portal Module: "order-entry" at checkout, "order-management" in order history.
+     *
+     * @tags TransactionSummary
+     * @request POST:/api-pos/{from}/orders/{orderId}/transaction-summary
+     */
+    transactionSummaryIssue: (from: "order-entry" | "order-management", orderId: number, params: RequestParams = {}) =>
+      this.request<TransactionSummaryDto, any>({
+        path: `/api-pos/${from}/orders/${orderId}/transaction-summary`,
+        method: "POST",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * One stored version of a transaction summary, exactly as issued (api-pos#98).
+     *
+     * @tags TransactionSummary
+     * @request GET:/api-pos/{from}/orders/{orderId}/transaction-summary/versions/{version}
+     */
+    transactionSummaryVersion: (
+      from: "order-entry" | "order-management",
+      orderId: number,
+      version: number,
+      params: RequestParams = {},
+    ) =>
+      this.request<TransactionSummaryDto, any>({
+        path: `/api-pos/${from}/orders/${orderId}/transaction-summary/versions/${version}`,
+        method: "GET",
+        format: "json",
+        ...params,
+      }),
+
     orderManagementOrdersDetail: (orderId: number, params: RequestParams = {}) =>
       this.request<OrderManagementResponseDto, any>({
         path: `/api-pos/order-management/orders/${orderId}`,

@@ -9,6 +9,7 @@ import { CheckCircleIcon } from "@/icons/index";
 import { DeliveryConfirmationInput, SubmitOutcome, Order, STATUS_LABELS, OrderStatus, formatRefundDeadline, refundMethodOf, isVoidableToday, requestAttemptsLeft } from "@/components/module-pos/types";
 import { ConfirmDeliveryDialog, DeliveryConfirmationDetails, ProofPhoto } from "./ConfirmDeliveryDialog";
 import { CourierTrackingPanel } from "./CourierTrackingPanel";
+import { TransactionSummaryDialog } from "./TransactionSummaryDialog";
 import { renderVariationBadges } from "./utils";
 import { toast } from "@/lib/toast";
 import { useAuth } from "@/context/AuthContext";
@@ -87,6 +88,11 @@ onRejectVoid,
   };
 
   const [mounted, setMounted] = useState(false);
+  // api-pos#98: the transaction summary is offered once a sale is confirmed (the server checks branch and role).
+  const [showSummary, setShowSummary] = useState(false);
+  const summaryOrderId = Number(order?.id);
+  const canViewSummary = Number.isInteger(summaryOrderId) && summaryOrderId > 0
+    && !["pending", "awaiting_stock"].includes(order?.status ?? "pending");
   const [showShipment, setShowShipment] = useState(false);
   const [shipmentReference, setShipmentReference] = useState("");
   const shipmentLink = shipmentReference.trim();
@@ -892,6 +898,17 @@ onRejectVoid,
 
           {/* Actions Right: Waybill & Close */}
           <div className="flex items-center gap-2 sm:ml-auto [&>button]:flex-1 sm:[&>button]:flex-none">
+            {/* api-pos#98: provisional transaction summary of a confirmed sale; not a BIR sales invoice */}
+            {canViewSummary && (
+              <button
+                type="button"
+                onClick={() => setShowSummary(true)}
+                className="px-5 py-2 rounded-lg text-sm font-medium text-primary border transition-colors hover:bg-primary/5 cursor-pointer"
+                style={{ borderColor: border }}
+              >
+                Transaction Summary
+              </button>
+            )}
             {isWebOrder && (
               <button
                 onClick={() => window.print()}
@@ -1059,6 +1076,16 @@ onRejectVoid,
         `}</style>
         </div>
       </div>
+
+      {canViewSummary && (
+        <TransactionSummaryDialog
+          orderId={summaryOrderId}
+          orderNumber={order.orderNumber}
+          source="order-management"
+          open={showSummary}
+          onOpenChange={setShowSummary}
+        />
+      )}
 
       {onConfirmDelivery && (
         <ConfirmDeliveryDialog

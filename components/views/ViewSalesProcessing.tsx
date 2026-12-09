@@ -37,6 +37,7 @@ import { POS_MODULES } from "@/lib/permissions";
 import { useMyLocations } from "@/lib/useMyLocations";
 import { pickRegisterBranch, readRegisterBranch, saveRegisterBranch } from "@/lib/registerBranch";
 import { DeleteConfirmDialog } from "@/components/module-pos/DeleteConfirmDialog";
+import { TransactionSummaryDialog } from "@/components/module-pos/TransactionSummaryDialog";
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
 import { LocationSelects } from "@/components/module-pos/LocationSelects";
 import { useMediaQuery } from "@/components/module-pos/useMediaQuery";
@@ -324,7 +325,9 @@ export default function ViewSalesProcessing() {
   const [pwdCity, setPwdCity] = useState("");
   const [pwdProvince, setPwdProvince] = useState("");
   const [pwdZipCode, setPwdZipCode] = useState("");
-  const [isPrintingReceipt, setIsPrintingReceipt] = useState(true);
+  // api-pos#98: the last sale the server confirmed, for its provisional transaction summary (not a BIR invoice).
+  const [lastSale, setLastSale] = useState<{ orderId: number; orderNumber: string } | null>(null);
+  const [showSummary, setShowSummary] = useState(false);
 
   const isMobile = useMediaQuery("(max-width: 768px)");
   const [showMobileCart, setShowMobileCart] = useState(false);
@@ -711,6 +714,8 @@ export default function ViewSalesProcessing() {
       };
 
       let orderId = `ORD-${String(Math.floor(Math.random() * 9000) + 1000)}`;
+      // The server's id for the confirmed sale; the summary is offered only when it is known.
+      let confirmedOrderId: number | null = null;
       try {
         const items = cart.map(item => ({
           variationId: Number(item.id),
@@ -740,6 +745,7 @@ export default function ViewSalesProcessing() {
             changeAmount: paymentMethod === "cash" && amountPaid.trim() !== "" ? Math.max(0, parseFloat(amountPaid) - total) : null,
           });
           if (response && response.orderNumber) orderId = response.orderNumber;
+          if (response && Number.isInteger(Number(response.orderId))) confirmedOrderId = Number(response.orderId);
         } else {
           const { data: response } = await (apiClient.apiPos.orderEntryOrdersCreate as any)({
             orderType: "Store",
@@ -767,6 +773,7 @@ export default function ViewSalesProcessing() {
             seniorPwdZipCode: isSeniorPWD ? pwdZipCode : null
           });
           if (response && response.orderNumber) orderId = response.orderNumber;
+          if (response && Number.isInteger(Number(response.orderId))) confirmedOrderId = Number(response.orderId);
 
           if (isPreOrder && response) {
             await apiClient.apiPos.orderEntryOrdersPreorderUpdate(Number(response.orderId), { isPreorder: true });
@@ -797,9 +804,8 @@ export default function ViewSalesProcessing() {
         return { ok: false, refusal: refusal ?? undefined };
       }
 
-      if (isPrintingReceipt) {
-        console.log("Generating receipt for order:", orderId);
-      }
+      const confirmedSale = confirmedOrderId != null && confirmedOrderId > 0 ? { orderId: confirmedOrderId, orderNumber: orderId } : null;
+      setLastSale(confirmedSale);
       const peso = (n: number) => `₱${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
       const tendered = paymentMethod === "cash" && amountPaid.trim() !== "" ? parseFloat(amountPaid) : null;
       toast.success(
@@ -812,6 +818,15 @@ export default function ViewSalesProcessing() {
                 ? { label: "Change kept by the store", value: peso(cashChange), tone: "positive" as const }
                 : { label: "Change", value: peso(Math.max(0, tendered - total)), tone: "positive" as const }]
             : undefined,
+          note: confirmedSale ? (
+            <button
+              type="button"
+              className="text-xs font-semibold text-primary underline underline-offset-2"
+              onClick={() => setShowSummary(true)}
+            >
+              View transaction summary
+            </button>
+          ) : undefined,
         },
         { duration: 5000 },
       );
@@ -1110,6 +1125,20 @@ export default function ViewSalesProcessing() {
           </div>
         </div>
 
+        {lastSale && (
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-1.5">
+            <span className="min-w-0 truncate text-xs text-muted-foreground">
+              Last sale <span className="font-semibold text-foreground">{lastSale.orderNumber}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowSummary(true)}
+              className="shrink-0 text-xs font-semibold text-primary hover:underline"
+            >
+              View transaction summary
+            </button>
+          </div>
+        )}
         {isMobile && <Button variant="outline" onClick={() => setShowMobileCart(false)}>Cancel</Button>}
         <Button
           disabled={cart.length === 0 || salesLocked || (isInstitutional && institutionalWeightKg < minimumInstitutionalWeightKg)}
@@ -1427,19 +1456,6 @@ export default function ViewSalesProcessing() {
                       </button>
                     </div>
                   </div>
-
-                  {/* Print Receipt UI - hidden for now */}
-                  {/*
-                  <div className="flex items-center justify-between px-2 mt-2">
-                    <span className="text-sm font-bold text-foreground/80">Print Receipt</span>
-                    <input
-                      type="checkbox"
-                      checked={isPrintingReceipt}
-                      onChange={(e) => setIsPrintingReceipt(e.target.checked)}
-                      className="w-5 h-5 cursor-pointer accent-foreground rounded border-border"
-                    />
-                  </div>
-                  */}
 
                   {seniorApplies && (
                     <div className="flex flex-col gap-2 border-t border-border pt-4 mt-2">
@@ -1962,6 +1978,15 @@ export default function ViewSalesProcessing() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Provisional transaction summary of the last confirmed sale (api-pos#98); not a BIR sales invoice */}
+      <TransactionSummaryDialog
+        orderId={lastSale?.orderId ?? null}
+        orderNumber={lastSale?.orderNumber}
+        source="order-entry"
+        open={showSummary && lastSale != null}
+        onOpenChange={setShowSummary}
+      />
 
       {/* Senior/PWD Modal */}
       <PwdFormModal

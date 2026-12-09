@@ -134,6 +134,8 @@ describe("revisit cache (api-pos#94)", () => {
     expect(effectsOfWrite("/api-pos/transfers/T-1/receive")).toEqual(["stock-levels", "stock-request-counts"]);
     expect(effectsOfWrite("/api-pos/stock-requests/SR-1/cancel")).toEqual(["stock-request-counts"]);
     expect(effectsOfWrite("/api-pos/order-entry/orders")).toEqual(["orders", "stock-levels"]);
+    expect(effectsOfWrite("/api-pos/order-entry/orders/42/transaction-summary")).toEqual([]);
+    expect(effectsOfWrite("/api-pos/order-management/orders/42/transaction-summary")).toEqual([]);
     expect(effectsOfWrite("order-management/orders/5/void")).toEqual(["orders", "stock-levels"]);
     expect(effectsOfWrite("https://pos.example/api-pos/locations/3?x=1")).toEqual(["branches", "stock-levels"]);
     expect(effectsOfWrite("/api-pos/notifications/4/read")).toEqual([]);
