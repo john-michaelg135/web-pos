@@ -43,9 +43,10 @@ export async function proxyApiPos(
     });
     const contentType = response.headers.get("content-type");
     if (contentType) responseHeaders.set("content-type", contentType);
-    // How long a throttled request should wait, whether an answer is a recorded replay, and where
-    // api-pos spent its time (Server-Timing, issue #68: shown in DevTools → Network → Timing).
-    for (const name of ["retry-after", "idempotent-replayed", "server-timing"]) {
+    // How long a throttled request should wait, whether an answer is a recorded replay, where
+    // api-pos spent its time (Server-Timing, issue #68: shown in DevTools → Network → Timing), and
+    // what HRMS did with a staff reassignment (X-Hrms-Sync, X-Hrms-Outcome).
+    for (const name of ["retry-after", "idempotent-replayed", "server-timing", "x-hrms-sync", "x-hrms-outcome"]) {
       const value = response.headers.get(name);
       if (value) responseHeaders.set(name, value);
     }
