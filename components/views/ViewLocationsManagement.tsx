@@ -325,9 +325,14 @@ export default function ViewLocationsManagement() {
     hrms?: { status?: "ok" | "failed" | "off" | "skipped"; branchCount?: number; message?: string };
   };
 
-  // One line per system, e.g. "IMS: sent 9 locations · HRMS: sent 7 branches".
+  // One line per system, e.g. "IMS: sent 9 locations · HRMS: sent 9 stores and bazaars".
+  // IMS still receives the retired, hidden Commissary; leave it out of the count shown here so
+  // both numbers match the branches on this page.
   const describeSync = (report: SyncReport) => {
-    const ims = report.scms?.success ? `IMS: sent ${report.scms.locationCount ?? "all"} locations` : "IMS: not updated";
+    const imsCount = report.scms?.locationCount;
+    const ims = report.scms?.success
+      ? `IMS: sent ${imsCount === undefined ? "all" : Math.max(imsCount - 1, 0)} locations`
+      : "IMS: not updated";
     const hrms =
       report.hrms?.status === "ok" ? `HRMS: sent ${report.hrms.branchCount ?? "all"} stores and bazaars`
       : report.hrms?.status === "off" ? "HRMS: not set up"
