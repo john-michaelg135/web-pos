@@ -5,6 +5,7 @@ import type { PosAction } from "@/lib/permissions";
 import type { Staff } from "@/lib/portal/client";
 import { seesAllLocations } from "@/lib/portal/roles";
 import { mayPerformAction, roleMayUseModule } from "@/lib/portal/modules";
+import { clearRevisits } from "@/lib/revisit-cache";
 
 type User = Staff & {
   /** Kept so existing callers that read a user id keep compiling; the Enterprise Portal sends no numeric id. */
@@ -23,6 +24,8 @@ type AuthContextType = {
   canRead: (moduleName: string) => boolean;
   /** Modules the Portal granted that this POS Role may not use: their tab shows, the page says "no permission". */
   restricted: string[];
+  /** The granted and restricted Modules as one string: kept page data is keyed by it (api-pos#94). */
+  grants: string;
 };
 
 type Value = { staff: Staff | null; modules: string[]; restricted?: string[] };
@@ -44,6 +47,8 @@ export const StaffProvider = ({
 
 /** Signing out of POS signs the Staff member out of the Enterprise Portal. */
 const logout = () => {
+  // api-pos#94: kept page data goes now, in this tab and every other one.
+  clearRevisits();
   const form = document.createElement("form");
 
   form.method = "POST";
@@ -69,5 +74,7 @@ export const useAuth = (): AuthContextType => {
     [staff, modules],
   );
 
-  return { user, isLoading: false, logout, can, canRead: can, restricted };
+  const grants = useMemo(() => JSON.stringify([[...modules].sort(), [...restricted].sort()]), [modules, restricted]);
+
+  return { user, isLoading: false, logout, can, canRead: can, restricted, grants };
 };

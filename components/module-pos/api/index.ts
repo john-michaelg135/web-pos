@@ -1,4 +1,5 @@
 import { Api } from './api';
+import { noteWrite } from '@/lib/revisit-cache';
 
 const basePosUrl = process.env.NEXT_PUBLIC_API_URL || '';
 
@@ -12,3 +13,16 @@ export const apiClient = new Api({
   baseURL: basePosUrl,
   withCredentials: false,
 });
+
+// api-pos#94: every settled write invalidates the kept page data it can change (lib/revisit-cache.ts WRITE_EFFECTS),
+// in this tab and in other tabs, so a revisit never shows data from before the write as current.
+apiClient.instance.interceptors.response.use(
+  (response) => {
+    noteWrite(response.config?.method, response.config?.url, response.status);
+    return response;
+  },
+  (error) => {
+    noteWrite(error?.config?.method, error?.config?.url, error?.response?.status);
+    return Promise.reject(error);
+  },
+);

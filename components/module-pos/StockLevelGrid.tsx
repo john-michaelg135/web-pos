@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
-import { isAbort } from "@/lib/shared-read";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { readStockLevels } from "@/lib/stock-reads";
+import { useRevisitRead, useRevisitScope } from "@/lib/useRevisitRead";
+import { FreshnessNote } from "@/components/shared/FreshnessNote";
 import { StockResponseDto } from "@/components/module-pos/api/api";
 import { renderVariationBadges } from "@/components/module-pos/utils";
 import { stockRequestKey } from "@/components/module-pos/StockRequestHistory";
@@ -87,11 +88,26 @@ export interface ParsedStock extends Omit<StockResponseDto, 'productName' | 'qua
 }
 
 export function StockLevelGrid({ selectedLocation, locationId, readerId = "", searchQuery, viewMode, onAdjustStock, canSwitchLocation = true, hiddenLocationIds = [], focusVariationId = null, openRequestCounts = {}, onViewRequests, openOnLoad = null, onOpenOnLoad, holdRows = false }: StockLevelGridProps) {
-  const [stocks, setStocks] = useState<ParsedStock[]>([]);
-  // The branch the shown levels were read for; loading until it matches the branch asked for.
-  const readKey = locationId === undefined ? null : String(locationId);
-  const [loadedKey, setLoadedKey] = useState<string | null>(null);
-  const isLoading = readKey === null || loadedKey !== readKey || holdRows;
+  // api-pos#94: levels for exactly this branch and reader. A revisit within 15 s shows the kept levels at once and
+  // checks with the server straight away; the grid then re-checks every 15 s while visible, on focus and on
+  // reconnect, and after any stock write (a sale, receipt, loss, refund or void) here or in another tab.
+  const revisitScope = useRevisitScope();
+  const levels = useRevisitRead({
+    resource: "stock-levels",
+    scope: revisitScope || readerId,
+    requestKey: locationId === undefined ? null : JSON.stringify([locationId, readerId]),
+    // The shared cache already joins identical subscribers; this read must not join one from before a write.
+    load: (signal) => readStockLevels(locationId ?? null, { who: readerId, signal, fresh: true }),
+  });
+  const stocks = useMemo(() => (levels.data ?? []).map((s) => ({
+    ...s,
+    productName: s.productName || "Unknown",
+    quantity: Number(s.quantity) || 0,
+    variationName: s.variationName || "",
+    lowStockThreshold: 50, // default mock threshold as API doesn't return it in allStock
+  }) as ParsedStock), [levels.data]);
+  // Loading until levels for the branch asked for have arrived (or failed); never another branch's levels.
+  const isLoading = !levels.settled || holdRows;
   // Self-managed search state (mirrors ProductTable). Falls back to the controlled
   // `searchQuery` prop when one is provided by the parent.
   const [internalSearch, setInternalSearch] = useState("");
@@ -114,29 +130,6 @@ export function StockLevelGrid({ selectedLocation, locationId, readerId = "", se
     const found = stocks.find((s) => Number(s.locationId) === openOnLoad.locationId && Number(s.variationId) === openOnLoad.variationId) ?? null;
     onOpenOnLoadRef.current?.(found);
   }, [openKey, openOnLoad, isLoading, stocks]);
-
-  useEffect(() => {
-    if (locationId === undefined) return;
-    const controller = new AbortController();
-    const key = String(locationId);
-    readStockLevels(locationId, { who: readerId, signal: controller.signal })
-      .then((data) => {
-        setStocks(data.map((s) => ({
-          ...s,
-          productName: s.productName || "Unknown",
-          quantity: Number(s.quantity) || 0,
-          variationName: s.variationName || "",
-          lowStockThreshold: 50, // default mock threshold as API doesn't return it in allStock
-        }) as ParsedStock));
-        setLoadedKey(key);
-      })
-      .catch((err) => {
-        if (isAbort(err)) return;
-        console.error("Failed to fetch stock:", err);
-        setLoadedKey(key);
-      });
-    return () => controller.abort();
-  }, [locationId, readerId]);
 
   const filteredStocks = stocks.filter((stock) => {
     if (hiddenLocationIds.includes(Number(stock.locationId))) return false;
@@ -191,6 +184,7 @@ export function StockLevelGrid({ selectedLocation, locationId, readerId = "", se
 
   return (
     <div className="w-full min-w-0">
+      <FreshnessNote freshness={levels.freshness} className="mb-3" />
       {/* Self-managed search (used when parent does not control searchQuery) */}
       {searchQuery === undefined && (
         <div className="mb-5">
