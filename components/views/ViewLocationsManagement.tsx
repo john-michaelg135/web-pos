@@ -10,6 +10,7 @@ import { Loader2, Plus, Trash2 } from "lucide-react";
 
 import { apiClient } from "@/components/module-pos/api";
 import { readBranches } from "@/lib/branch-list";
+import { readStaffDirectory, type PosUserRow } from "@/lib/staff-directory";
 import { LocationResponseDto } from "@/components/module-pos/api/api";
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
 
@@ -52,21 +53,11 @@ function pillStyle(tone: PillTone = "brand"): CSSProperties {
 
 const LOCATION_TONE: Record<string, PillTone> = { store: "brand", bazaar: "indigo", commissary: "teal" };
 
-
-interface PosUserRow {
-  authUserId: string;
-  username: string;
-  fullName: string;
-  email: string;
-  role: string;
-  locations: {
-    id: number;
-    locationId: number;
-    locationName: string;
-    locationType: string;
-    isPrimary: boolean;
-  }[];
-}
+/**
+ * Where the staff directory stands (api-pos#84). It is read only once Staff or a branch roster needs it: "idle"
+ * until then. "error" is not an empty directory: nothing is known, so no staffing rule may be relaxed on it.
+ */
+type DirectoryStatus = "idle" | "loading" | "ready" | "error";
 
 /** Employees sharing a role at a one-per-role branch, as api-pos returns them with a 409 (api-pos#72). */
 interface RosterConflict {
@@ -180,6 +171,18 @@ function ModalShell({
   );
 }
 
+/** The staff directory couldn't be read: not the same as no staff. */
+function DirectoryError({ message, onRetry, className }: { message: string; onRetry: () => void; className?: string }) {
+  return (
+    <div className={cn("flex flex-col items-center gap-2 text-center", className)}>
+      <p className="text-sm text-destructive m-0">{message || "Couldn't load the staff list."}</p>
+      <Button size="sm" variant="outline" onClick={onRetry}>
+        Retry
+      </Button>
+    </div>
+  );
+}
+
 export default function ViewLocationsManagement() {
   const activeTab = useUrlTab(["branches", "staff"], "branches");
   const { user } = useAuth();
@@ -190,7 +193,10 @@ export default function ViewLocationsManagement() {
   const [locations, setLocations] = useState<LocationResponseDto[]>([]);
   const [users, setUsers] = useState<PosUserRow[]>([]);
   const [loadingLocations, setLoadingLocations] = useState(true);
-  const [loadingUsers, setLoadingUsers] = useState(true);
+  const [usersStatus, setUsersStatus] = useState<DirectoryStatus>("idle");
+  const [usersError, setUsersError] = useState("");
+  const loadingUsers = usersStatus === "idle" || usersStatus === "loading";
+  const who = user?.username ?? "";
 
   // Branch dialog state
   const [branchDialogOpen, setBranchDialogOpen] = useState(false);
@@ -229,31 +235,39 @@ export default function ViewLocationsManagement() {
     }
   }, []);
 
-  const loadUsers = useCallback(async () => {
+  // The staff directory (api-pos#84). A refresh after a change keeps the rows on screen until the new ones arrive;
+  // `fresh` skips a read already on its way, which may predate the change.
+  const loadUsers = useCallback(async (fresh = false) => {
+    setUsersStatus((status) => (status === "ready" ? "ready" : "loading"));
     try {
-      setLoadingUsers(true);
-      const res = await fetch("/api/pos-users", { cache: "no-store" });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.message || `Request failed (${res.status})`);
-      }
-      const body = await res.json();
-      setUsers(body.users ?? []);
+      setUsers(await readStaffDirectory({ who, fresh }));
+      setUsersError("");
+      setUsersStatus("ready");
     } catch (err: unknown) {
       console.error("Failed to load POS users:", err);
-      toast.error(errorMessage(err, "Failed to load POS users."));
-    } finally {
-      setLoadingUsers(false);
+      setUsersError(errorMessage(err, "Failed to load POS users."));
+      setUsersStatus("error");
     }
-  }, []);
+  }, [who]);
 
+  // Branch rows come first, on their own. The directory waits until something shows it.
   useEffect(() => {
     if (!isSuperUser) return;
     const load = async () => {
-      await Promise.all([loadLocations(), loadUsers()]);
+      await loadLocations();
     };
     void load();
-  }, [isSuperUser, loadLocations, loadUsers]);
+  }, [isSuperUser, loadLocations]);
+
+  // Staff tab, or a dialog that shows or checks a branch's roster. A failed read waits for Retry.
+  const needsUsers = activeTab === "staff" || (branchDialogOpen && !!editingBranch) || assignDialogOpen;
+  useEffect(() => {
+    if (!isSuperUser || !needsUsers || usersStatus !== "idle") return;
+    const load = async () => {
+      await loadUsers();
+    };
+    void load();
+  }, [isSuperUser, needsUsers, usersStatus, loadUsers]);
 
   // ── Branch handlers ──
   const openCreateBranch = () => {
@@ -348,7 +362,8 @@ export default function ViewLocationsManagement() {
         warnIfSyncFailed(response);
       }
       setBranchDialogOpen(false);
-      await loadLocations(true);
+      // A renamed branch shows its new name in Staff once the directory is read again.
+      await Promise.all([loadLocations(true), editingBranch && usersStatus !== "idle" ? loadUsers(true) : null]);
     } catch (err: unknown) {
       // Turning the option off while two employees share a role: nothing was saved; list who to move.
       const conflict = rosterConflictOf(err);
@@ -418,7 +433,7 @@ export default function ViewLocationsManagement() {
           : `Location assigned to ${assignUser.fullName}.`
       );
       setAssignDialogOpen(false);
-      await loadUsers();
+      await loadUsers(true);
     } catch (err: unknown) {
       console.error("Failed to assign location:", err);
       toast.error(errorMessage(err, "Failed to assign location."));
@@ -442,7 +457,7 @@ export default function ViewLocationsManagement() {
           .map((c) => ({ ...c, employees: c.employees.filter((e) => e.assignmentId !== assignmentId) }))
           .filter((c) => c.employees.length > 1)
       );
-      await loadUsers();
+      await loadUsers(true);
     } catch (err: unknown) {
       console.error("Failed to remove assignment:", err);
       toast.error(errorMessage(err, "Failed to remove assignment."));
@@ -488,11 +503,16 @@ export default function ViewLocationsManagement() {
         .filter(([role, members]) => members.length > 1 || rosterConflicts.some((c) => sameRole(c.role, role)))
         .map(([role]) => role);
   const hasRosterConflict = conflictRoles.length > 0;
+  // Switching "Allow multiple employees" off needs the roster to check; until it is read (or when it can't be),
+  // the change waits. api-pos checks again on save either way.
+  const rosterUnknown = usersStatus !== "ready";
+  const needsRosterCheck = !!editingBranch && !!editingBranch.allowMultipleEmployees && !allowMultiple;
+  const blockedOnRoster = needsRosterCheck && rosterUnknown;
 
   // Same rule api-pos enforces: a branch without "Allow multiple employees" takes one employee per role.
   const assignLocation = locations.find((l) => String(l.locationId) === assignLocationId);
   const assignBlockedBy =
-    assignUser && assignLocation && !assignLocation.allowMultipleEmployees
+    assignUser && assignLocation && !assignLocation.allowMultipleEmployees && usersStatus === "ready"
       ? rosterOf(assignLocation.locationId).filter(
           (u) => u.authUserId !== assignUser.authUserId && sameRole(u.role, assignUser.role)
         )
@@ -605,7 +625,9 @@ export default function ViewLocationsManagement() {
           </Card>
 
           <div className={TABLE_CARD}>
-              {loadingUsers ? (
+              {usersStatus === "error" ? (
+                <DirectoryError message={usersError} onRetry={() => void loadUsers(true)} className="py-8" />
+              ) : loadingUsers ? (
                 <StaffTableSkeleton />
               ) : users.length === 0 ? (
                 <p className="text-sm text-muted-foreground py-8 text-center">
@@ -681,7 +703,7 @@ export default function ViewLocationsManagement() {
             <Button variant="outline" onClick={() => setBranchDialogOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={saveBranch} disabled={savingBranch || hasRosterConflict}>
+            <Button onClick={saveBranch} disabled={savingBranch || hasRosterConflict || blockedOnRoster}>
               {savingBranch && <Loader2 className="w-4 h-4 animate-spin mr-1.5" />}
               {editingBranch ? "Save" : "Create"}
             </Button>
@@ -740,9 +762,18 @@ export default function ViewLocationsManagement() {
             <p className={cn("font-semibold m-0", hasRosterConflict ? "text-destructive" : "text-foreground")}>
               {hasRosterConflict
                 ? "These employees share a role. Remove or reassign them before turning this off."
-                : `Staff at this branch${loadingUsers ? "" : ` (${branchStaff.length})`}`}
+                : `Staff at this branch${rosterUnknown ? "" : ` (${branchStaff.length})`}`}
             </p>
-            {loadingUsers ? (
+            {usersStatus === "error" ? (
+              <DirectoryError
+                message={
+                  needsRosterCheck
+                    ? "Couldn't load who works here, so switching this off can't be checked yet."
+                    : usersError
+                }
+                onRetry={() => void loadUsers(true)}
+              />
+            ) : loadingUsers ? (
               <BranchStaffSkeleton />
             ) : staffByRole.length === 0 ? (
               <p className="text-muted-foreground m-0">No one is assigned yet. Assign staff under the Staff Assignment tab.</p>
@@ -784,7 +815,7 @@ export default function ViewLocationsManagement() {
             <Button variant="outline" onClick={() => setAssignDialogOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={saveAssignment} disabled={savingAssign || !assignLocationId || assignBlockedBy.length > 0}>
+            <Button onClick={saveAssignment} disabled={savingAssign || !assignLocationId || assignBlockedBy.length > 0 || usersStatus !== "ready"}>
               {savingAssign && <Loader2 className="w-4 h-4 animate-spin mr-1.5" />}
               {assignUser && assignUser.locations.length > 0 ? "Reassign" : "Assign"}
             </Button>
