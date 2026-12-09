@@ -43,6 +43,25 @@ describe("Copilot stream", () => {
     expect(askBody(turns, 3, true)).toEqual({ messages: [{ role: "user", text: RESTOCK_PICK }], locationId: 3, intent: "restock" });
     expect(askBody(turns, null, false).intent).toBeUndefined();
   });
+
+  it("sends back the latest cards shown, and keeps an answer that was only cards (api-pos issue #96)", () => {
+    const turns = [
+      { role: "user" as const, text: RESTOCK_PICK },
+      { role: "assistant" as const, text: "", restock: list([item()]), restockRef: 7 },
+      { role: "user" as const, text: "Show the list again" },
+      { role: "assistant" as const, text: "Here it is.", restock: list([item()]), restockRef: 9 },
+      { role: "user" as const, text: "How did you work out the suggested request?" },
+    ];
+    const body = askBody(turns, 3, false);
+    expect(body.restockRef).toBe(9);
+    expect(body.messages.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant", "user"]);
+    expect(body.messages[1].text).toBe("");
+  });
+
+  it("sends no reference when no cards were shown in this chat", () => {
+    expect(askBody([{ role: "user", text: "Best seller?" }], 3, false).restockRef).toBeUndefined();
+    expect(askBody([{ role: "user", text: "a" }, { role: "assistant", text: "" }, { role: "user", text: "b" }], 3, false).messages).toHaveLength(2);
+  });
 });
 
 describe("Copilot links", () => {

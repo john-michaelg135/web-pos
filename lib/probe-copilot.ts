@@ -68,7 +68,7 @@ export interface RestockList {
 export type CopilotEvent =
   | ({ type: "restock" } & RestockList)
   | { type: "text"; delta: string }
-  | { type: "done"; left: number; model: string | null }
+  | { type: "done"; left: number; model: string | null; restockRef?: number | null }
   | { type: "cutoff" }
   | { type: "error"; reason: string; retry?: boolean };
 
@@ -79,6 +79,8 @@ export interface Turn {
   restock?: RestockList;
   /** This answer came from the Predictive restocking pick (offers "Refresh restock list"). */
   restockPick?: boolean;
+  /** api-pos's reference to the cards this answer showed, so a follow-up is answered about them (api-pos issue #96). */
+  restockRef?: number;
 }
 
 /**
@@ -133,12 +135,18 @@ export function restockHref(item: RestockItem): string | null {
   return item.href === expected ? item.href : null;
 }
 
-/** The body to send: the conversation without empty answers, plus the branch and whether this is the restock pick. */
+/**
+ * The body to send: the conversation without empty answers (an answer that showed only cards is kept, so the server
+ * knows cards came between the questions), the branch, whether this is the restock pick, and the latest cards shown
+ * (api-pos issue #96). The chat is this branch's and this visit's only, so the reference never crosses either.
+ */
 export function askBody(turns: readonly Turn[], locationId: number | null, restock: boolean) {
+  const restockRef = turns.findLast((t) => t.role === "assistant" && t.restockRef !== undefined)?.restockRef;
   return {
-    messages: turns.filter((t) => t.text.trim()).map((t) => ({ role: t.role, text: t.text })),
+    messages: turns.filter((t) => t.text.trim() || (t.role === "assistant" && t.restock)).map((t) => ({ role: t.role, text: t.text })),
     locationId,
     intent: restock ? RESTOCK_INTENT : undefined,
+    restockRef,
   };
 }
 
