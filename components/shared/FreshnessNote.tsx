@@ -55,17 +55,20 @@ export function FreshnessNote({
   if (outOfDate) {
     const Icon = online ? AlertTriangle : WifiOff;
     const reason = !online ? "You're offline." : failed ? "Couldn't check for changes." : refreshing ? "Still checking for changes." : "Not checked recently.";
+    const full = `${reason} This may be out of date: last updated ${time(updatedAt)}.`;
+    // Compact, one line and about as tall as "Updated …", so it takes that spot in a toolbar without
+    // wrapping it or pushing the page down. The full sentence is on hover and for screen readers.
     return (
       <div
         role="status"
         data-testid="freshness-note"
         data-state="stale"
-        className={`flex flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-800 dark:text-amber-200 ${className}`}
+        title={full}
+        className={`inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-amber-500/40 bg-amber-500/10 pl-2 pr-1 text-xs font-medium text-amber-800 dark:text-amber-200 ${className}`}
       >
         <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
-        <span>
-          {reason} This may be out of date: last updated {time(updatedAt)}.
-        </span>
+        <span aria-hidden>{!online ? "Offline" : "May be out of date"} · {time(updatedAt)}</span>
+        <span className="sr-only">{full}</span>
         <button
           type="button"
           onClick={retry}
@@ -86,7 +89,7 @@ export function FreshnessNote({
       role="status"
       data-testid="freshness-note"
       data-state={refreshing ? "refreshing" : "current"}
-      className={`flex items-center gap-1.5 text-xs text-muted-foreground ${className}`}
+      className={`flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground ${className}`}
     >
       <RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin" : "opacity-60"}`} aria-hidden />
       <span>{refreshing ? `Checking for changes… (showing ${time(updatedAt)})` : `Updated ${time(updatedAt)}`}</span>

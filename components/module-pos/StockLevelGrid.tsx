@@ -2,8 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef } from "react";
 import { readStockLevels } from "@/lib/stock-reads";
-import { useRevisitRead, useRevisitScope } from "@/lib/useRevisitRead";
-import { FreshnessNote } from "@/components/shared/FreshnessNote";
+import { useRevisitRead, useRevisitScope, type Freshness } from "@/lib/useRevisitRead";
 import { StockResponseDto } from "@/components/module-pos/api/api";
 import { renderVariationBadges } from "@/components/module-pos/utils";
 import { stockRequestKey } from "@/components/module-pos/StockRequestHistory";
@@ -32,6 +31,8 @@ const BRAND_GLOW = "shadow-primary/25 hover:shadow-[0_6px_18px_-4px_color-mix(in
 const LOW_GLOW = "shadow-red-500/25 hover:shadow-[0_6px_18px_-4px_rgba(220,38,38,0.55)]";
 
 interface StockLevelGridProps {
+  /** How current the levels are, for the page to show in its toolbar (FreshnessNote). */
+  onFreshness?: (freshness: Freshness) => void;
   selectedLocation: string;
   /**
    * api-pos#82: the branch to read levels for, or null for every branch this person may see. Undefined while the
@@ -90,7 +91,7 @@ export interface ParsedStock extends Omit<StockResponseDto, 'productName' | 'qua
   quantity: number;
 }
 
-export function StockLevelGrid({ selectedLocation, locationId, readerId = "", searchQuery, viewMode, onAdjustStock, canSwitchLocation = true, hiddenLocationIds = [], focusVariationId = null, openRequestCounts = {}, onViewRequests, openOnLoad = null, onOpenOnLoad, holdRows = false }: StockLevelGridProps) {
+export function StockLevelGrid({ selectedLocation, locationId, readerId = "", searchQuery, viewMode, onAdjustStock, canSwitchLocation = true, hiddenLocationIds = [], focusVariationId = null, openRequestCounts = {}, onViewRequests, openOnLoad = null, onOpenOnLoad, holdRows = false, onFreshness }: StockLevelGridProps) {
   // api-pos#94: levels for exactly this branch and reader. A revisit within 15 s shows the kept levels at once and
   // checks with the server straight away; the grid then re-checks every 15 s while visible, on focus and on
   // reconnect, and after any stock write (a sale, receipt, loss, refund or void) here or in another tab.
@@ -102,6 +103,10 @@ export function StockLevelGrid({ selectedLocation, locationId, readerId = "", se
     // The shared cache already joins identical subscribers; this read must not join one from before a write.
     load: (signal) => readStockLevels(locationId ?? null, { who: readerId, signal, fresh: true }),
   });
+  const { updatedAt, refreshing, failed, staleAfterMs, retry } = levels.freshness;
+  useEffect(() => {
+    onFreshness?.({ updatedAt, refreshing, failed, staleAfterMs, retry });
+  }, [onFreshness, updatedAt, refreshing, failed, staleAfterMs, retry]);
   const stocks = useMemo(() => (levels.data ?? []).map((s) => ({
     ...s,
     productName: s.productName || "Unknown",
@@ -187,7 +192,6 @@ export function StockLevelGrid({ selectedLocation, locationId, readerId = "", se
 
   return (
     <div className="w-full min-w-0">
-      <FreshnessNote freshness={levels.freshness} className="mb-3" warningOnly />
       {/* Self-managed search (used when parent does not control searchQuery) */}
       {searchQuery === undefined && (
         <div className="mb-5">

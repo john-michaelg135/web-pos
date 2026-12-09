@@ -154,6 +154,13 @@ export interface UnattributedSales {
   transactions: number;
 }
 
+/**
+ * True when some sales or returns have no employee recorded on them. api-pos always sends the
+ * Unattributed line, even all zeros; a zero line adds nothing, so it isn't shown.
+ */
+const hasUnattributed = (u?: UnattributedSales | null): u is UnattributedSales =>
+  !!u && (u.sales !== 0 || u.returns !== 0 || u.netSales !== 0 || u.transactions !== 0);
+
 export interface StaffActivity {
   detail: "summary" | "employee";
   staffWithSales: number;
@@ -633,7 +640,7 @@ function EmployeeTable({ rows, unattributed, total }: { rows: EmployeeRow[]; una
             <td className={cn(TD, NUM)}>{r.hoursWorked == null ? <Unavailable title="No shift this employee both opened and counted" /> : r.hoursWorked.toFixed(1)}</td>
           </tr>
         ))}
-        {unattributed && (
+        {hasUnattributed(unattributed) && (
           <tr className={TR}>
             <td className={cn(TD, NUM, "text-muted-foreground")}>—</td>
             <td className={cn(TD, "italic text-muted-foreground")} colSpan={2}>Unattributed (no employee recorded on the sale)</td>
@@ -1298,7 +1305,7 @@ export function specializedReportXlsx(report: SpecializedReportData, preparedBy:
     es.forEach((e) =>
       rows.push([e.rank, e.employee, e.branch, money(e.sales), money(-e.returns), money(e.netSales), e.transactions, money(e.averageTransaction), e.hoursWorked ?? UNAVAILABLE]),
     );
-    if (un) rows.push(["", "Unattributed", "", money(un.sales), money(-un.returns), money(un.netSales), un.transactions]);
+    if (hasUnattributed(un)) rows.push(["", "Unattributed", "", money(un.sales), money(-un.returns), money(un.netSales), un.transactions]);
   };
   const drawer = (dr: DrawerSection) => {
     section("Cash drawer", 9);

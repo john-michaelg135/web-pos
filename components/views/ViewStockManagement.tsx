@@ -15,7 +15,8 @@ import { apiClient } from "@/components/module-pos/api";
 import { readBranches } from "@/lib/branch-list";
 import { isAbort } from "@/lib/shared-read";
 import { invalidateRevisits, recallRevisit, rememberRevisit, revisitGeneration } from "@/lib/revisit-cache";
-import { useRevisitRead, useRevisitScope } from "@/lib/useRevisitRead";
+import { useRevisitRead, useRevisitScope, type Freshness } from "@/lib/useRevisitRead";
+import { FreshnessNote } from "@/components/shared/FreshnessNote";
 import { readItemMovements, readOpenRequestCounts, readReceiptPage, type StockReceipt } from "@/lib/stock-reads";
 import { StockLevelGrid, type ParsedStock } from "@/components/module-pos/StockLevelGrid";
 import { StockReceivingForm } from "@/components/module-pos/StockReceivingForm";
@@ -81,6 +82,8 @@ export function ViewStockManagement() {
   const { scope, locations: myLocations, isLoading: myLocationsLoading } = useMyLocations();
   const router = useRouter();
   const [isMounted, setIsMounted] = useState(false);
+  // How current the Stock Levels are, reported by the grid for the toolbar's out-of-date warning.
+  const [levelsFreshness, setLevelsFreshness] = useState<Freshness | null>(null);
 
   // Notification links: ?tab=receive&transferId=…, ?tab=levels&locationId=…&variationId=…
   // or ?tab=requests&locationId=…&requestId=…
@@ -701,6 +704,8 @@ export function ViewStockManagement() {
               className="min-w-0 md:max-w-[320px]"
             />
             <div className="flex flex-wrap items-center gap-4 max-md:w-full">
+              {/* Only when the levels may be out of date; it takes this spot so nothing below moves. */}
+              {levelsFreshness && <FreshnessNote freshness={levelsFreshness} warningOnly />}
               <div className="flex items-center gap-2 max-md:w-full">
                 <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider max-md:sr-only">Location:</span>
                 <CustomSelect
@@ -736,7 +741,7 @@ export function ViewStockManagement() {
               </Button>
             </div>
           )}
-          <StockLevelGrid locationId={scopeLocationId} readerId={readerId} searchQuery={stockSearch} selectedLocation={selectedLocation} viewMode={viewMode} onAdjustStock={handleAdjustStock} canSwitchLocation={canSwitchLocation} hiddenLocationIds={inactiveLocationIds} focusVariationId={focusVariationId} openRequestCounts={shownRequestCounts} onViewRequests={handleViewItemRequests}
+          <StockLevelGrid onFreshness={setLevelsFreshness} locationId={scopeLocationId} readerId={readerId} searchQuery={stockSearch} selectedLocation={selectedLocation} viewMode={viewMode} onAdjustStock={handleAdjustStock} canSwitchLocation={canSwitchLocation} hiddenLocationIds={inactiveLocationIds} focusVariationId={focusVariationId} openRequestCounts={shownRequestCounts} onViewRequests={handleViewItemRequests}
             holdRows={!canSwitchLocation && !branchStatusKnown}
             openOnLoad={copilotPending && copilotLink && !myLocationsLoading ? { locationId: copilotLink.locationId, variationId: copilotLink.variationId } : null}
             onOpenOnLoad={handleCopilotItem} />
