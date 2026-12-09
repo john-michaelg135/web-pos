@@ -107,12 +107,15 @@ function sameUrl(url: string) {
 /**
  * A navigation started (from `onRouterTransitionStart`). It stays pending until the new URL is on
  * screen (`navigationArrived`); the destination's skeleton keeps the bar on while the page streams in.
- * A link to the page already shown changes nothing, so it does not start the bar. On back/forward the
- * URL has already changed when this runs, so that check is skipped there.
+ * A link to the page already shown does not start the bar, but it is still the latest navigation: the
+ * router drops any request still loading, so that one ends too, or the bar would run on until its
+ * cap with nothing coming (issue #147). On back/forward the URL has already changed when this runs,
+ * so that check is skipped there.
  */
 export function navigationStarted(url: string, navigationType: "push" | "replace" | "traverse") {
-  if (navigationType !== "traverse" && sameUrl(url)) return;
   endNavigation?.();
+  endNavigation = null;
+  if (navigationType !== "traverse" && sameUrl(url)) return;
   endNavigation = beginLoading();
 }
 
