@@ -60,12 +60,7 @@ export default function RejectVoidDialog({
         
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-3 sm:px-6 sm:py-4 border-b border-gray-200 dark:border-gray-700 sticky top-0 bg-white dark:bg-gray-900 z-10 rounded-t-3xl sm:rounded-t-2xl">
-          <h2 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
-            <svg viewBox="0 0 24 24" className="w-5 h-5 text-red-650" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="12" cy="12" r="10"></circle>
-              <line x1="15" y1="9" x2="9" y2="15"></line>
-              <line x1="9" y1="9" x2="15" y2="15"></line>
-            </svg>
+          <h2 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white">
             Reject Void Request
           </h2>
         </div>

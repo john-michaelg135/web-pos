@@ -1,8 +1,9 @@
 import { OnlineSalesReportBody } from "@/components/module-pos/OnlineSalesReportBody";
 import { useUrlParam, useUrlTab } from "@/lib/useUrlTab";
 import { useAuth } from "@/context/AuthContext";
+import { POS_MODULES } from "@/lib/permissions";
 import { useMyLocations } from "@/lib/useMyLocations";
-import { isGeneralManager, isManager, isSuperUser } from "@/lib/portal/roles";
+import { isGeneralManager, isManager, isSuperUser, startingCashRule } from "@/lib/portal/roles";
 import { VariationTableSkeleton } from "@/components/module-pos/VariationTable";
 import { Tabs } from "@/components/ui/tabs";
 import { LocationManagementTabs } from "@/components/module-pos/LocationManagementTabs";
@@ -769,13 +770,18 @@ export function OrderListSkeleton({ viewMode = "list", onRows }: { viewMode?: "g
 }
 
 export function OrderManagementSkeleton() {
+  // Manager PIN is only for those who approve refunds and voids, as on the live page; never for cashiers.
+  const { can } = useAuth();
+  const showManagerPin = can(POS_MODULES.ORDER_MANAGEMENT, "approve");
   return (
     <Shell label="Loading orders" className="space-y-3 px-4 pt-8 pb-4 md:px-5">
       <div className="mx-2 flex flex-col lg:flex-row lg:items-center justify-between gap-5 pb-3 md:mx-3">
         <PageTitle title="Order Management" subtitle="Track and manage all orders" />
-        <div className="flex items-center gap-3">
-          <Bone className="h-10 w-36 rounded-xl" />
-        </div>
+        {showManagerPin && (
+          <div className="flex items-center gap-3">
+            <Bone className="h-10 w-36 rounded-xl" />
+          </div>
+        )}
       </div>
       <div className="flex flex-wrap gap-1.5 rounded-xl border border-border bg-card p-3 md:p-4">
         {ORDER_TABS.map((label, i) => (
@@ -970,6 +976,11 @@ export function ProductCatalogSkeleton({ view = "grid", isMobile = false }: { vi
 }
 
 export function SalesProcessingSkeleton() {
+  const { user } = useAuth();
+  // As on the live page: roles exempt from starting cash (owner, General Manager) show nothing
+  // top-right; managers show the summary only; only cashiers get End Shift.
+  const showStartingCash = startingCashRule(user?.role) !== "exempt";
+  const showEndShift = user?.role === "Cashier";
   return (
     <Shell label="Loading sales processing" className="pb-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -981,13 +992,15 @@ export function SalesProcessingSkeleton() {
           </div>
         </div>
         {/* Starting cash summary, then End Shift, as in the live header. */}
-        <div className="flex items-center gap-3">
-          <div className="flex flex-col items-end gap-1">
-            <Bone className="h-3 w-20 rounded-md" />
-            <Bone className="h-4 w-28 rounded-md" />
+        {showStartingCash && (
+          <div className="flex items-center gap-3">
+            <div className="flex flex-col items-end gap-1">
+              <Bone className="h-3 w-20 rounded-md" />
+              <Bone className="h-4 w-28 rounded-md" />
+            </div>
+            {showEndShift && <Bone className="h-9 w-[7.5rem] rounded-xl" />}
           </div>
-          <Bone className="h-9 w-[7.5rem] rounded-xl" />
-        </div>
+        )}
       </div>
       <div className="grid gap-6 grid-cols-1 md:grid-cols-[1fr_420px]">
         <div className="rounded-2xl border border-border bg-card overflow-hidden">

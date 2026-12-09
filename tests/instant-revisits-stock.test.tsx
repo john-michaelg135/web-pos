@@ -92,11 +92,12 @@ describe("Stock Levels revisits (api-pos#94)", () => {
     expect(screen.getAllByText("2 open requests").length).toBeGreaterThan(0);
     expect(screen.getAllByText("70").length).toBeGreaterThan(0);
     await waitFor(() => expect(levelReads()).toBe(2));
-    expect(screen.getByTestId("freshness-note").getAttribute("data-state")).toBe("refreshing");
+    // Stock Management shows no "Updated …" / "Checking…" line, only the out-of-date warning.
+    expect(screen.queryByTestId("freshness-note")).toBeNull();
 
     await act(async () => answerLevels([{ ...stockRow, quantity: 64 }]));
     expect(screen.getAllByText("64").length).toBeGreaterThan(0);
-    expect(screen.getByTestId("freshness-note").getAttribute("data-state")).toBe("current");
+    expect(screen.queryByTestId("freshness-note")).toBeNull();
   });
 
   it("reads the levels again after a stock write, keeping the rows on screen", async () => {

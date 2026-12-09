@@ -36,7 +36,15 @@ function usePastAge(updatedAt: number | null, ageMs: number) {
   return updatedAt !== null && now - updatedAt > ageMs;
 }
 
-export function FreshnessNote({ freshness, className = "" }: { freshness: Freshness; className?: string }) {
+/**
+ * `warningOnly`: skip the quiet "Updated …" / "Checking for changes…" line and show only the out-of-date
+ * warning (Stock Management).
+ */
+export function FreshnessNote({
+  freshness,
+  className = "",
+  warningOnly = false,
+}: { freshness: Freshness; className?: string; warningOnly?: boolean }) {
   const { updatedAt, refreshing, failed, staleAfterMs, retry } = freshness;
   const online = useOnline();
   const pastAge = usePastAge(updatedAt, staleAfterMs);
@@ -70,6 +78,8 @@ export function FreshnessNote({ freshness, className = "" }: { freshness: Freshn
       </div>
     );
   }
+
+  if (warningOnly) return null;
 
   return (
     <div

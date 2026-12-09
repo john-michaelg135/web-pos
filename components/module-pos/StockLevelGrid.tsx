@@ -187,7 +187,7 @@ export function StockLevelGrid({ selectedLocation, locationId, readerId = "", se
 
   return (
     <div className="w-full min-w-0">
-      <FreshnessNote freshness={levels.freshness} className="mb-3" />
+      <FreshnessNote freshness={levels.freshness} className="mb-3" warningOnly />
       {/* Self-managed search (used when parent does not control searchQuery) */}
       {searchQuery === undefined && (
         <div className="mb-5">
