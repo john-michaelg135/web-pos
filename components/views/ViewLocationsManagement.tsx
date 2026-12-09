@@ -1,7 +1,7 @@
 "use client";
 
 import { setUrlTab, useUrlTab } from "@/lib/useUrlTab";
-import { useEffect, useState, useCallback, type CSSProperties } from "react";
+import { useEffect, useState, useCallback, useRef, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
@@ -193,6 +193,10 @@ export default function ViewLocationsManagement() {
   const [locations, setLocations] = useState<LocationResponseDto[]>([]);
   const [users, setUsers] = useState<PosUserRow[]>([]);
   const [loadingLocations, setLoadingLocations] = useState(true);
+  const [pendingBranches, setPendingBranches] = useState<Set<number>>(new Set());
+  const pendingBranchesRef = useRef(new Set<number>());
+  const locationsRevision = useRef(0);
+  const locationsRead = useRef(0);
   const [usersStatus, setUsersStatus] = useState<DirectoryStatus>("idle");
   const [usersError, setUsersError] = useState("");
   const loadingUsers = usersStatus === "idle" || usersStatus === "loading";
@@ -224,14 +228,23 @@ export default function ViewLocationsManagement() {
 
   // After a change, the list is read fresh: one already on its way may predate it.
   const loadLocations = useCallback(async (fresh = false) => {
+    const revision = locationsRevision.current;
+    const read = ++locationsRead.current;
     try {
-      setLoadingLocations(true);
-      setLocations(await readBranches({ fresh }));
+      if (!fresh) setLoadingLocations(true);
+      const result = await readBranches({ fresh });
+      if (revision !== locationsRevision.current || read !== locationsRead.current) return;
+      setLocations((current) => result.map((branch) => {
+        const pending = current.find((item) => item.locationId === branch.locationId);
+        return pending && pendingBranchesRef.current.has(Number(branch.locationId))
+          ? { ...branch, isActive: pending.isActive }
+          : branch;
+      }));
     } catch (err) {
       console.error("Failed to load locations:", err);
       toast.error("Failed to load branches.");
     } finally {
-      setLoadingLocations(false);
+      if (!fresh) setLoadingLocations(false);
     }
   }, []);
 
@@ -401,17 +414,30 @@ export default function ViewLocationsManagement() {
   };
 
   const toggleBranchActive = async (branch: LocationResponseDto) => {
+    const id = Number(branch.locationId);
+    if (pendingBranchesRef.current.has(id)) return;
+    pendingBranchesRef.current.add(id);
+    setPendingBranches(new Set(pendingBranchesRef.current));
+    locationsRevision.current++;
+    setLocations((current) => current.map((item) => item.locationId === branch.locationId
+      ? { ...item, isActive: !branch.isActive } : item));
     try {
-      const response = await apiClient.apiPos.locationsUpdate(Number(branch.locationId), {
+      const response = await apiClient.apiPos.locationsUpdate(id, {
         isActive: !branch.isActive,
       });
       toast.success(branch.isActive ? "Branch deactivated." : "Branch activated.");
       warnIfSyncFailed(response);
-      await loadLocations(true);
     } catch (err: unknown) {
+      setLocations((current) => current.map((item) => item.locationId === branch.locationId
+        ? { ...item, isActive: branch.isActive } : item));
       console.error("Failed to toggle branch:", err);
       toast.error("Failed to update branch status.");
+    } finally {
+      locationsRevision.current++;
+      pendingBranchesRef.current.delete(id);
+      setPendingBranches(new Set(pendingBranchesRef.current));
     }
+    await loadLocations(true);
   };
 
   // ── Assignment handlers ──
@@ -610,6 +636,7 @@ export default function ViewLocationsManagement() {
                               <Switch
                                 aria-label={`Active status for ${loc.locationName}`}
                                 checked={!!loc.isActive}
+                                disabled={pendingBranches.has(Number(loc.locationId))}
                                 onCheckedChange={() => toggleBranchActive(loc)}
                               />
                               <span className="text-xs text-muted-foreground">
