@@ -420,12 +420,29 @@ const PIE_COLORS = [
   "oklch(0.60 0.02 280)",
 ];
 
+// Payment methods keep one colour each, so a filtered report (e.g. GCash only) still shows GCash in blue.
+const PAYMENT_COLORS: Record<string, string> = {
+  cash: PIE_COLORS[0],
+  gcash: PIE_COLORS[1],
+  "bank transfer": PIE_COLORS[2],
+  "cash on delivery": PIE_COLORS[3],
+};
+
+/** Fixed colours for known labels; anything else takes the next palette colour not already used. */
+function sliceColors(lines: SalesLine[], fixed?: Record<string, string>): string[] {
+  const pinned = lines.map((l) => fixed?.[l.label.trim().toLowerCase()]);
+  const free = PIE_COLORS.filter((c) => !pinned.includes(c));
+  let next = 0;
+  return pinned.map((c) => c ?? (free.length ? free[next++ % free.length] : PIE_COLORS[next++ % PIE_COLORS.length]));
+}
+
 /** Pie of each line's share of net sales, with a legend of the figures behind it. */
-function SharePie({ lines, total }: { lines: SalesLine[]; total: SalesTotals }) {
+function SharePie({ lines, total, colors }: { lines: SalesLine[]; total: SalesTotals; colors?: Record<string, string> }) {
   const [hovered, setHovered] = useState<number | null>(null);
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
   // A line with negative net sales (only refunds this period) can't be a slice; it stays in the legend.
-  const slices = lines.map((l, i) => ({ ...l, color: PIE_COLORS[i % PIE_COLORS.length], value: Math.max(l.netSales, 0) }));
+  const palette = sliceColors(lines, colors);
+  const slices = lines.map((l, i) => ({ ...l, color: palette[i], value: Math.max(l.netSales, 0) }));
   const sum = slices.reduce((s, l) => s + l.value, 0);
   if (lines.length === 0 || sum <= 0) return <Empty>No sales in this period.</Empty>;
 
@@ -944,7 +961,7 @@ export function SalesReport({ dateFrom, dateTo, locationId, periodLabel, branchL
                 </div>
               </Section>
               <Section number={next()} title="Sales by payment method" subtitle="How customers paid">
-                <div className="print:hidden"><SharePie lines={data.byPaymentMethod} total={cur} /></div>
+                <div className="print:hidden"><SharePie lines={data.byPaymentMethod} total={cur} colors={PAYMENT_COLORS} /></div>
                 <div className="hidden print:block">
                   <BreakdownTable heading="Payment method" lines={data.byPaymentMethod} total={cur} detailed={false} />
                 </div>

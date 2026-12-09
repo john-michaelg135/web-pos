@@ -980,9 +980,15 @@ export function SalesProcessingSkeleton() {
             <Bone className="h-5 w-40 rounded-md" />
           </div>
         </div>
-        <Bone className="h-9 w-32 rounded-xl" />
+        {/* Starting cash summary, then End Shift, as in the live header. */}
+        <div className="flex items-center gap-3">
+          <div className="flex flex-col items-end gap-1">
+            <Bone className="h-3 w-20 rounded-md" />
+            <Bone className="h-4 w-28 rounded-md" />
+          </div>
+          <Bone className="h-9 w-[7.5rem] rounded-xl" />
+        </div>
       </div>
-      <Bone className="h-[54px] rounded-xl" />
       <div className="grid gap-6 grid-cols-1 md:grid-cols-[1fr_420px]">
         <div className="rounded-2xl border border-border bg-card overflow-hidden">
           <div className="px-5 py-4 border-b border-border flex items-center justify-between">

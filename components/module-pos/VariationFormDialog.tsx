@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
+import { Loader2 } from "lucide-react";
 import type { Variation, Product } from "@/components/module-pos/types";
 
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
@@ -457,16 +458,19 @@ export function VariationFormDialog({
         <div style={{ padding: "12px 24px", borderTop: "1px solid #e4e4e7", display: "flex", justifyContent: "flex-end", gap: 8, backgroundColor: "#fafafa", borderRadius: "0 0 var(--modal-bottom-radius, 1rem) var(--modal-bottom-radius, 1rem)", flexShrink: 0 }}>
           <button
             onClick={saving ? undefined : onClose}
-            className="px-4 py-2 rounded-lg text-sm font-medium text-foreground hover:bg-accent border border-border transition-colors"
+            disabled={saving}
+            className="px-4 py-2 rounded-lg text-sm font-medium text-foreground hover:bg-accent border border-border transition-colors disabled:opacity-50 disabled:pointer-events-none"
           >
             Cancel
           </button>
           <button
             disabled={saving}
+            aria-busy={saving}
             onClick={handleSubmit}
-            className="px-5 py-2 rounded-lg text-sm font-medium text-white bg-primary hover:bg-primary/90 transition-colors shadow-sm"
+            className="inline-flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-medium text-white bg-primary hover:bg-primary/90 transition-colors shadow-sm disabled:opacity-60 disabled:cursor-wait"
           >
-            {isEdit ? "Update" : "Add Variation"}
+            {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+            {saving ? (isEdit ? "Updating…" : "Adding…") : isEdit ? "Update" : "Add Variation"}
           </button>
         </div>
       </div>

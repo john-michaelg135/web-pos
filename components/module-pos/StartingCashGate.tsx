@@ -5,11 +5,12 @@ import { useSingleFlight } from "@/hooks/use-single-flight";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
-import { Loader2 } from "lucide-react";
+import { Loader2, LogOut } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { startingCashRule } from "@/lib/portal/roles";
 import { apiClient } from "@/components/module-pos/api";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 
 interface StartingCashEntry {
   id: number;
@@ -59,7 +60,7 @@ const errorMessage = (err: any, fallback: string) => {
 /**
  * Before a cashier sells, they declare the cash in the drawer. This component
  * blocks the page with a prompt until today's starting cash is recorded, then
- * shows a slim status bar.
+ * shows a short summary (and End Shift) in the page header.
  *
  * Rules:
  * The Role the Enterprise Portal returns decides (see startingCashRule):
@@ -373,9 +374,10 @@ export default function StartingCashGate({ locationId, onChange }: StartingCashG
   return (
     <>
       {loadError && !entry && !isExempt && !(isOptional && isDismissed) && (
+        // Sits in the page header; basis-full gives the alert a row of its own under the title.
         <div
           role="alert"
-          className="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-1 min-h-[54px] rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm"
+          className="basis-full order-last flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm"
         >
           <span className="font-bold text-destructive">Couldn&apos;t check today&apos;s starting cash</span>
           <span className="text-muted-foreground">{loadError}</span>
@@ -385,40 +387,50 @@ export default function StartingCashGate({ locationId, onChange }: StartingCashG
           </Button>
         </div>
       )}
+      {!entry && loading && !loadError && !isExempt && (
+        <div className="shrink-0 flex items-center gap-3" aria-hidden>
+          <div className="flex flex-col items-end gap-1">
+            <Skeleton className="h-3 w-20" />
+            <Skeleton className="h-4 w-28" />
+          </div>
+          {authUser?.role === "Cashier" && <Skeleton className="h-9 w-[7.5rem] rounded-xl" />}
+        </div>
+      )}
       {entry && (
+        // In the page header's top-right: a short summary, then End Shift (cashiers) beside it.
         <div
           role={entry.endShiftAt ? "status" : undefined}
           aria-live={entry.endShiftAt ? "polite" : undefined}
-          // min-h keeps every role's bar the height of the cashier's, whose End Shift button (h-8) sets it.
-          className={`shrink-0 flex flex-wrap items-center content-center gap-x-4 gap-y-1 min-h-[54px] rounded-xl px-4 py-2.5 text-sm text-foreground ${
-            entry.endShiftAt ? "bg-destructive/10" : "bg-primary/10"
-          }`}
+          className="shrink-0 flex items-center gap-3"
         >
-          <span className="font-bold">
-            {entry.endShiftAt ? "Shift ended" : "Starting cash recorded"}
-          </span>
-          <span className="text-muted-foreground">
-            Amount: <strong className="text-foreground">{peso(entry.amount)}</strong>
-          </span>
-          <span className="text-muted-foreground">
-            At {new Date(entry.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-          </span>
+          <div className="text-right leading-tight">
+            <p className={`m-0 text-[11px] font-semibold uppercase tracking-wider ${entry.endShiftAt ? "text-destructive" : "text-muted-foreground"}`}>
+              {entry.endShiftAt ? "Shift ended" : "Starting cash"}
+            </p>
+            <p className="m-0 mt-0.5 text-sm font-bold text-foreground tabular-nums">
+              {peso(entry.amount)}
+              {entry.endShiftAt ? (
+                <span className="font-normal text-muted-foreground"> → {peso(entry.endShiftAmount ?? 0)}</span>
+              ) : (
+                <span className="font-normal text-muted-foreground">
+                  {" · "}
+                  {new Date(entry.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                </span>
+              )}
+            </p>
+          </div>
           {authUser?.role === "Cashier" && !entry.endShiftAt && (
-            <Button
-              className="ml-auto"
-              size="sm"
+            <button
+              type="button"
               onClick={() => {
                 setEndShiftAmount("");
                 setShowEndShiftModal(true);
               }}
+              className="px-3 py-2 shrink-0 bg-primary/10 text-primary hover:bg-primary/20 rounded-xl text-sm font-semibold transition-colors flex items-center gap-2"
             >
+              <LogOut className="w-4 h-4" aria-hidden />
               End Shift
-            </Button>
-          )}
-          {entry.endShiftAt && (
-            <span className="ml-auto text-muted-foreground">
-              End shift recorded: <strong className="text-foreground">{peso(entry.endShiftAmount ?? 0)}</strong>
-            </span>
+            </button>
           )}
         </div>
       )}

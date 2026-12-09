@@ -37,6 +37,7 @@ import { POS_MODULES } from "@/lib/permissions";
 import { useMyLocations } from "@/lib/useMyLocations";
 import { pickRegisterBranch, readRegisterBranch, saveRegisterBranch } from "@/lib/registerBranch";
 import { DeleteConfirmDialog } from "@/components/module-pos/DeleteConfirmDialog";
+import { CustomSelect } from "@/components/module-pos/CustomSelect";
 import { LocationSelects } from "@/components/module-pos/LocationSelects";
 import { useMediaQuery } from "@/components/module-pos/useMediaQuery";
 import PwdFormModal from "@/components/module-pos/PwdFormModal";
@@ -1079,20 +1080,21 @@ export default function ViewSalesProcessing() {
         )}
 
         {seniorApplies && cart.length > 1 && (
-          <label className="flex items-center justify-between gap-2 px-3 text-xs">
-            <span className="font-semibold text-muted-foreground shrink-0">Discount one</span>
-            <select
+          <div className="flex items-center justify-between gap-2 px-3 text-xs">
+            <span id="senior-pwd-item-label" className="font-semibold text-muted-foreground shrink-0">Discount one</span>
+            <CustomSelect
               aria-label="Item that gets the Senior/PWD discount"
-              value={seniorQuote?.variationId ?? pwdVariationId ?? ""}
-              onChange={(e) => setPwdVariationId(Number(e.target.value))}
+              value={String(seniorQuote?.variationId ?? pwdVariationId ?? "")}
+              onChange={(v) => setPwdVariationId(Number(v))}
               disabled={salesLocked}
-              className="h-7 min-w-0 flex-1 rounded-md border border-border bg-card px-2 text-xs"
-            >
-              {cart.map((item) => (
-                <option key={item.id} value={Number(item.id)}>{item.name}{item.variation?.includes("|") ? ` · ${item.variation.split("|").slice(1).join(" ")}` : ""} ({peso2(item.price)})</option>
-              ))}
-            </select>
-          </label>
+              placeholder="Choose an item"
+              style={{ flex: 1, minWidth: 0 }}
+              options={cart.map((item) => ({
+                value: String(Number(item.id)),
+                label: `${item.name}${item.variation?.includes("|") ? ` · ${item.variation.split("|").slice(1).join(" ")}` : ""} (${peso2(item.price)})`,
+              }))}
+            />
+          </div>
         )}
 
         {/* Totals */}
@@ -1178,6 +1180,10 @@ export default function ViewSalesProcessing() {
           )}
         </div>
         </div>
+        {/* Starting cash summary and End Shift, top-right. The owner doesn't run a cash drawer, so
+            there's none for them. Wait for the branch: before it loads the page falls back to
+            branch 1, and checking that one showed cashiers of other branches no starting cash. */}
+        {!ownerOnly && branchResolved && <StartingCashGate locationId={effectiveLocationId} onChange={handleStartingCashChange} />}
       </div>
 
       {ownerOnly && (
@@ -1186,11 +1192,6 @@ export default function ViewSalesProcessing() {
           <Link href="/probe" className="font-semibold text-primary hover:underline">Probe</Link> for sales and stock insights.
         </div>
       )}
-
-      {/* The owner doesn't run a cash drawer, so there's no starting cash to show them. */}
-      {/* Wait for the branch: before it loads the page falls back to branch 1, and checking that one
-          showed cashiers of other branches no starting cash (or an access error). */}
-      {!ownerOnly && branchResolved && <StartingCashGate locationId={effectiveLocationId} onChange={handleStartingCashChange} />}
 
       <div
         inert={salesLocked}

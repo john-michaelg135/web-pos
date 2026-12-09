@@ -139,8 +139,6 @@ export function RequestStockLauncher({
   };
 
   const fixedBranch = branches.find((b) => String(b.locationId) === fixed);
-  const selectClass =
-    "mt-1.5 w-full h-11 px-3 text-sm bg-card border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60";
 
   return (
     <>
@@ -185,12 +183,15 @@ export function RequestStockLauncher({
               {fixedBranch ? (
                 <p id="launcher-branch" className="m-0 mt-1.5 text-sm font-semibold">{fixedBranch.locationName}</p>
               ) : (
-                <select id="launcher-branch" required value={branchId} onChange={(e) => chooseBranch(e.target.value)} disabled={submitting} className={selectClass}>
-                  <option value="" disabled>Choose a branch</option>
-                  {branches.map((b) => (
-                    <option key={b.locationId} value={String(b.locationId)}>{b.locationName}</option>
-                  ))}
-                </select>
+                <CustomSelect
+                  id="launcher-branch"
+                  className="mt-1.5"
+                  value={branchId}
+                  onChange={chooseBranch}
+                  disabled={submitting}
+                  placeholder="Choose a branch"
+                  options={branches.map((b) => ({ value: String(b.locationId), label: b.locationName }))}
+                />
               )}
             </div>
 

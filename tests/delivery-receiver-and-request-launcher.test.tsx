@@ -231,6 +231,12 @@ function serveStock() {
 const launcher = () => screen.getByRole("button", { name: "Request stock" });
 const variantSelect = () => screen.getByLabelText(/Product variant/) as HTMLButtonElement;
 /** Opens the themed variant dropdown and picks the option whose text matches. */
+const branchSelect = () => screen.getByLabelText(/^Branch/) as HTMLButtonElement;
+/** Opens the themed branch dropdown and picks the named branch. */
+function chooseBranch(name: string) {
+  fireEvent.click(branchSelect());
+  fireEvent.pointerDown(screen.getByRole("button", { name }));
+}
 function chooseVariant(name: RegExp) {
   fireEvent.click(variantSelect());
   fireEvent.pointerDown(screen.getByRole("button", { name }));
@@ -260,24 +266,23 @@ describe("Request stock launcher", () => {
     expect(launcher().getAttribute("title")).toBe("Request stock");
     fireEvent.click(launcher());
 
-    const branch = screen.getByLabelText(/Branch/) as HTMLSelectElement;
-    expect(branch.value).toBe(""); // never the first branch by default
+    expect(branchSelect().textContent).toBe("Choose a branch"); // never the first branch by default
     expect(variantSelect().disabled).toBe(true);
     expect(api.get).not.toHaveBeenCalled();
 
-    fireEvent.change(branch, { target: { value: "8" } });
+    chooseBranch("Branch A");
     await waitFor(() => expect(variantSelect().disabled).toBe(false));
     expect(variantSelect().textContent).toBe("Choose an item");
     chooseVariant(/SKU UBE-250B/);
     expect(variantSelect().textContent).toBe("Ube Halaya — Pouch · 250g · SKU UBE-250B");
     expect(screen.getByRole("dialog")).toBeTruthy(); // picking from the menu isn't a click outside
 
-    fireEvent.change(branch, { target: { value: "9" } });
+    chooseBranch("Branch B");
     await waitFor(() => expect(variantSelect().disabled).toBe(false));
     expect(variantOptions()).toEqual(["Polvoron — Box of 12 · SKU Classic"]);
     expect(variantSelect().textContent).toBe("Choose an item");
 
-    fireEvent.change(branch, { target: { value: "8" } });
+    chooseBranch("Branch A");
     await waitFor(() => expect(variantSelect().disabled).toBe(false));
     chooseVariant(/SKU UBE-250B/);
     fireEvent.change(screen.getByLabelText(/Quantity to request/), { target: { value: "2" } });

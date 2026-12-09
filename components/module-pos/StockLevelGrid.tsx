@@ -27,6 +27,9 @@ const BRAND_BAR = "bg-[linear-gradient(90deg,var(--primary),#9d5fd6,#c9a3f0)]";
 // View Stock buttons are solid: brand purple, or red for low stock.
 const BRAND_BUTTON = "bg-primary";
 const LOW_BUTTON = "bg-red-600";
+// Hover glow, the same for both colors: a soft halo in the button's own hue.
+const BRAND_GLOW = "shadow-primary/25 hover:shadow-[0_6px_18px_-4px_color-mix(in_oklab,var(--primary)_55%,transparent)]";
+const LOW_GLOW = "shadow-red-500/25 hover:shadow-[0_6px_18px_-4px_rgba(220,38,38,0.55)]";
 
 interface StockLevelGridProps {
   selectedLocation: string;
@@ -245,8 +248,8 @@ export function StockLevelGrid({ selectedLocation, locationId, readerId = "", se
                   ) : (
                     <button
                       onClick={() => openStock(stock)}
-                      className={`shrink-0 h-9 px-4 text-xs font-semibold rounded-lg transition-colors ${
-                        isLowStock ? `${LOW_BUTTON} text-white shadow-sm shadow-red-500/25` : `${BRAND_BUTTON} text-white shadow-sm shadow-primary/25`
+                      className={`shrink-0 h-9 px-4 text-xs font-semibold rounded-lg transition-all duration-200 hover:opacity-90 ${
+                        isLowStock ? `${LOW_BUTTON} text-white shadow-sm ${LOW_GLOW}` : `${BRAND_BUTTON} text-white shadow-sm ${BRAND_GLOW}`
                       }`}
                     >
                       View Stock
@@ -335,8 +338,8 @@ export function StockLevelGrid({ selectedLocation, locationId, readerId = "", se
                               onClick={() => openStock(stock)}
                               className={`px-3 py-1.5 text-white text-xs font-bold rounded-lg transition-all shadow-sm ${
                                 isLowStock
-                                  ? `${LOW_BUTTON} hover:opacity-90 shadow-red-500/20`
-                                  : `${BRAND_BUTTON} hover:opacity-90 shadow-primary/25`
+                                  ? `${LOW_BUTTON} hover:opacity-90 ${LOW_GLOW}`
+                                  : `${BRAND_BUTTON} hover:opacity-90 ${BRAND_GLOW}`
                               }`}
                             >
                               View Stock
@@ -461,8 +464,8 @@ export function StockLevelGrid({ selectedLocation, locationId, readerId = "", se
                           }}
                           className={`w-full py-2.5 text-xs font-semibold rounded-lg transition-all duration-200 ${
                             isLowStock
-                              ? `${LOW_BUTTON} text-white hover:opacity-90 shadow-sm shadow-red-500/25`
-                              : `${BRAND_BUTTON} text-white hover:opacity-90 shadow-sm shadow-primary/25`
+                              ? `${LOW_BUTTON} text-white hover:opacity-90 shadow-sm ${LOW_GLOW}`
+                              : `${BRAND_BUTTON} text-white hover:opacity-90 shadow-sm ${BRAND_GLOW}`
                           }`}
                         >
                           View Stock
