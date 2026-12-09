@@ -361,9 +361,11 @@ export function useReport<T>(path: string, params: Record<string, string | numbe
 
   useEffect(() => {
     let cancelled = false;
+    // A newer selection drops this request, so the API stops working on figures nobody will see.
+    const controller = new AbortController();
     onData?.(null);
     apiClient.instance
-      .get<T>(path, { params })
+      .get<T>(path, { params, signal: controller.signal })
       .then(({ data }) => {
         if (cancelled) return;
         setResult({ key, load: { state: "ready", data } });
@@ -379,6 +381,7 @@ export function useReport<T>(path: string, params: Record<string, string | numbe
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
@@ -391,12 +394,14 @@ export function useReportOptions(locationId: number | undefined) {
   const [options, setOptions] = useState<ReportOptions | null>(null);
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
     apiClient.instance
-      .get<ReportOptions>("/api-pos/analytics/reports/options", { params: { locationId } })
+      .get<ReportOptions>("/api-pos/analytics/reports/options", { params: { locationId }, signal: controller.signal })
       .then(({ data }) => !cancelled && setOptions(data))
       .catch(() => !cancelled && setOptions(null));
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [locationId]);
   return options;

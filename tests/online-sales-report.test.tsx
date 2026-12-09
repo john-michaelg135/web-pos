@@ -51,6 +51,17 @@ describe("Online sales report", () => {
 });
 
 describe("Online sales summary on the Sales Report", () => {
+  it("uses online sales the page is already reading, without a second request", async () => {
+    // api-pos#83: the page starts this read with the in-store report's, so neither waits on the other.
+    const fetcher = vi.fn();
+    vi.stubGlobal("fetch", fetcher);
+    const view = render(<OnlineSalesSummary from="2026-11-01" to="2026-11-30" loaded={null} inStoreNetSales={null} branchLabel={null} />);
+    expect(screen.getAllByText("Loading").length).toBeGreaterThan(0);
+    view.rerender(<OnlineSalesSummary from="2026-11-01" to="2026-11-30" loaded={{ ok: true, data }} inStoreNetSales={null} branchLabel={null} />);
+    expect(screen.getAllByText("₱25,595.50").length).toBeGreaterThan(0);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it("shows in-store, online and both together for all branches", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json(data)));
     render(<OnlineSalesSummary from="2026-11-01" to="2026-11-30" inStoreNetSales={10000} branchLabel={null} />);

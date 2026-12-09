@@ -46,7 +46,7 @@ import {
 import { MONEY_AUDIT_NOTES, MoneyAuditPrint, moneyAuditXlsx } from "@/components/module-pos/MoneyAuditReport";
 import { PrintSignDialog } from "@/components/module-pos/PrintSignDialog";
 import { useSalesReportSubmission, type SubmissionTarget } from "@/components/module-pos/salesReportSubmission";
-import { OnlineSalesReport, OnlineSalesSummary } from "@/components/module-pos/OnlineSalesReport";
+import { OnlineSalesReport, OnlineSalesSummary, useOnlineSales } from "@/components/module-pos/OnlineSalesReport";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -114,6 +114,13 @@ export function ViewSalesAnalytics() {
   const [summaryFilters, setSummaryFilters] = useState<SalesSummaryFilters>({});
   const [specialData, setSpecialData] = useState<SpecializedReportData | null>(null);
   const isSummary = activeReport === "sales-summary";
+  // "All dates" has no bounds; CREOMS needs both, so it reads from the first day with sales to today.
+  const onlineFrom = dateFrom || MIN_REPORT_DATE;
+  const onlineTo = dateTo || presetRange("this-month").to;
+  const summaryFiltered = hasSummaryFilters(summaryFilters);
+  const showOnlineSummary = canOnlineSales && activeTab === "analytics" && isSummary && !summaryFiltered;
+  // Read alongside the in-store figures, not after them: the in-store report never waits for it.
+  const onlineSummary = useOnlineSales(onlineFrom, onlineTo, showOnlineSummary);
   const openReport = (target: DrillDown) => {
     setSpecialData(null);
     if (target.businessDate) setDailyDate(target.businessDate);
@@ -240,10 +247,6 @@ export function ViewSalesAnalytics() {
         ? `Store - ${branchName}`
         : "All Locations";
 
-  // "All dates" has no bounds; CREOMS needs both, so it reads from the first day with sales to today.
-  const onlineFrom = dateFrom || MIN_REPORT_DATE;
-  const onlineTo = dateTo || presetRange("this-month").to;
-
   const reportMeta = {
     periodLabel: formatPeriod(getStartOfDay(dateFrom) ?? null, getEndOfDay(dateTo) ?? null),
     branchLabel: branchName ?? "All branches",
@@ -289,7 +292,6 @@ export function ViewSalesAnalytics() {
   const keep = <K extends SpecializedReportData["key"]>(key: K) =>
     (data: Extract<SpecializedReportData, { key: K }>["data"] | null) =>
       setSpecialData(data ? ({ key, data } as SpecializedReportData) : null);
-  const summaryFiltered = hasSummaryFilters(summaryFilters);
 
   // Every report but the Retail Overview can be signed and emailed to the owner.
   const submittable = activeReport !== "overview";
@@ -617,10 +619,11 @@ export function ViewSalesAnalytics() {
             reloadKey={reportReload}
             filters={summaryFilters}
             afterKeyFigures={
-              canOnlineSales && activeTab === "analytics" && !summaryFiltered ? (
+              showOnlineSummary ? (
                 <OnlineSalesSummary
                   from={onlineFrom}
                   to={onlineTo}
+                  loaded={onlineSummary}
                   inStoreNetSales={reportData ? reportData.current.netSales : null}
                   branchLabel={branchName}
                 />
