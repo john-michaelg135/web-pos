@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { SearchInput } from "./SearchInput";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -24,6 +24,13 @@ interface StockMovementTableProps {
   isLoading?: boolean;
   /** Opens an IMS delivery's receipt from its transfer reference. */
   onOpenReceipt?: (transferId: string) => void;
+  /**
+   * api-pos#82: the server searches and pages. With these, `movements` is one page already searched, and the
+   * table shows `footer` (the pager) under it.
+   */
+  search?: string;
+  onSearchChange?: (search: string) => void;
+  footer?: ReactNode;
 }
 
 /** Opens the IMS delivery receipt; disabled when the row didn't come from a transfer. */
@@ -70,15 +77,20 @@ function searchableDate(value: string) {
   ].join(" ");
 }
 
-export function StockMovementTable({ movements, isLoading = false, onOpenReceipt }: StockMovementTableProps) {
-  const [search, setSearch] = useState("");
-  const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+export function StockMovementTable({ movements, isLoading = false, onOpenReceipt, search: serverSearch, onSearchChange, footer }: StockMovementTableProps) {
+  const [localSearch, setLocalSearch] = useState("");
+  const serverSide = onSearchChange !== undefined;
+  const search = serverSide ? serverSearch ?? "" : localSearch;
+  const setSearch = serverSide ? onSearchChange : setLocalSearch;
+  const terms = serverSide ? [] : search.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const visible = terms.length ? movements.filter(m => {
     const { pName, vName } = movementNames(m);
     const text = [pName, vName, m.reference, m.notes, searchableDate(m.date)].join(" ").toLowerCase();
     return terms.every(term => text.includes(term));
   }) : movements;
-  const emptyMessage = movements.length ? "No stock movements match your search." : "No movements recorded yet.";
+  const emptyMessage = movements.length || (serverSide && search.trim())
+    ? "No stock movements match your search."
+    : "No movements recorded yet.";
   const loadingRows = isLoading && movements.length === 0;
   const { theme } = useTheme();
   const dark = theme === "dark";
@@ -98,6 +110,7 @@ export function StockMovementTable({ movements, isLoading = false, onOpenReceipt
             onChange={event => setSearch(event.target.value)}
             placeholder="Search by date, product or reference…"
             aria-label="Search stock history"
+            maxLength={100}
             className="sm:max-w-[320px]"
           />
         </div>
@@ -214,6 +227,7 @@ export function StockMovementTable({ movements, isLoading = false, onOpenReceipt
             </tbody>
           </table>
         </div>
+        {footer}
       </div>
     </div>
   );

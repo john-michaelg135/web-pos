@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { apiClient } from "@/components/module-pos/api";
+import { isAbort } from "@/lib/shared-read";
+import { readStockLevels } from "@/lib/stock-reads";
 import { StockResponseDto } from "@/components/module-pos/api/api";
 import { renderVariationBadges } from "@/components/module-pos/utils";
 import { stockRequestKey } from "@/components/module-pos/StockRequestHistory";
@@ -28,6 +29,13 @@ const LOW_BUTTON = "bg-red-600";
 
 interface StockLevelGridProps {
   selectedLocation: string;
+  /**
+   * api-pos#82: the branch to read levels for, or null for every branch this person may see. Undefined while the
+   * branch is still being worked out: nothing is read until it is known.
+   */
+  locationId?: number | null;
+  /** Who is reading (the signed-in user), so identical reads share one request only within one person's session. */
+  readerId?: string;
   /** Optional externally-controlled search. When omitted, the grid manages its own search state. */
   searchQuery?:     string;
   viewMode:         "grid" | "table";
@@ -73,9 +81,12 @@ export interface ParsedStock extends Omit<StockResponseDto, 'productName' | 'qua
   quantity: number;
 }
 
-export function StockLevelGrid({ selectedLocation, searchQuery, viewMode, onAdjustStock, canSwitchLocation = true, hiddenLocationIds = [], focusVariationId = null, openRequestCounts = {}, onViewRequests, openOnLoad = null, onOpenOnLoad }: StockLevelGridProps) {
+export function StockLevelGrid({ selectedLocation, locationId, readerId = "", searchQuery, viewMode, onAdjustStock, canSwitchLocation = true, hiddenLocationIds = [], focusVariationId = null, openRequestCounts = {}, onViewRequests, openOnLoad = null, onOpenOnLoad }: StockLevelGridProps) {
   const [stocks, setStocks] = useState<ParsedStock[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  // The branch the shown levels were read for; loading until it matches the branch asked for.
+  const readKey = locationId === undefined ? null : String(locationId);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const isLoading = readKey === null || loadedKey !== readKey;
   // Self-managed search state (mirrors ProductTable). Falls back to the controlled
   // `searchQuery` prop when one is provided by the parent.
   const [internalSearch, setInternalSearch] = useState("");
@@ -100,31 +111,27 @@ export function StockLevelGrid({ selectedLocation, searchQuery, viewMode, onAdju
   }, [openKey, openOnLoad, isLoading, stocks]);
 
   useEffect(() => {
-    const fetchStock = async () => {
-      try {
-        setIsLoading(true);
-        const { data } = await apiClient.apiPos.inventoryStockAllList();
-
-        const parsed = data.map(s => {
-          return {
-            ...s,
-            productName: s.productName || "Unknown",
-            quantity: Number(s.quantity) || 0,
-            variationName: s.variationName || "",
-            lowStockThreshold: 50 // default mock threshold as API doesn't return it in allStock
-          } as ParsedStock;
-        });
-
-        setStocks(parsed);
-      } catch (err) {
+    if (locationId === undefined) return;
+    const controller = new AbortController();
+    const key = String(locationId);
+    readStockLevels(locationId, { who: readerId, signal: controller.signal })
+      .then((data) => {
+        setStocks(data.map((s) => ({
+          ...s,
+          productName: s.productName || "Unknown",
+          quantity: Number(s.quantity) || 0,
+          variationName: s.variationName || "",
+          lowStockThreshold: 50, // default mock threshold as API doesn't return it in allStock
+        }) as ParsedStock));
+        setLoadedKey(key);
+      })
+      .catch((err) => {
+        if (isAbort(err)) return;
         console.error("Failed to fetch stock:", err);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    fetchStock();
-  }, []);
+        setLoadedKey(key);
+      });
+    return () => controller.abort();
+  }, [locationId, readerId]);
 
   const filteredStocks = stocks.filter((stock) => {
     if (hiddenLocationIds.includes(Number(stock.locationId))) return false;
