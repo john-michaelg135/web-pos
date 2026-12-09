@@ -95,6 +95,25 @@ describe("navigations", () => {
     expect(getLoadingSnapshot().pending).toBe(1);
   });
 
+  it("going back to the page already shown ends a navigation still loading (issue #147)", () => {
+    navigationStarted("/tickets", "push");
+    expect(getLoadingSnapshot().pending).toBe(1);
+    navigationStarted("/orders", "push");
+    expect(getLoadingSnapshot().pending).toBe(0);
+    navigationArrived();
+    expect(getLoadingSnapshot().pending).toBe(0);
+  });
+
+  it("Sales → Orders → Sales: the bar finishes instead of running on with nothing coming", () => {
+    render(<TopLoadingBar />);
+    act(() => onRouterTransitionStart("/tickets", "push"));
+    advance(SHOW_DELAY_MS);
+    expect(bar()).not.toBeNull();
+    act(() => onRouterTransitionStart("/orders", "push"));
+    finish();
+    expect(bar()).toBeNull();
+  });
+
   it("a second navigation replaces the first instead of stacking", () => {
     navigationStarted("/tickets", "push");
     navigationStarted("/returns", "push");
