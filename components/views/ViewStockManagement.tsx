@@ -97,13 +97,14 @@ export function ViewStockManagement() {
   const linkRequestId = linkTab === "requests" ? searchParams?.get("requestId")?.trim() ?? "" : "";
   // The linked request opens once the Requests list reloads, so the dialog shows IMS's decision.
   const [pendingRequestLink, setPendingRequestLink] = useState<string | null>(null);
-  const focusVariationId = linkTab === "levels" ? linkVariationId : null;
+  const [focusVariationId, setFocusVariationId] = useState<number | null>(linkTab === "levels" ? linkVariationId : null);
   // Applied while rendering when the link changes (not in an effect), so a new link opens its tab.
   const linkKey = searchParams?.toString() ?? "";
   const [appliedLink, setAppliedLink] = useState<string | null>(null);
   if (linkKey !== appliedLink) {
     setAppliedLink(linkKey);
     setPendingRequestLink(linkRequestId || null);
+    if (linkTab === "levels" && linkVariationId) setFocusVariationId(linkVariationId);
   }
 
   // Copilot's "Open a Stock Request" (issue #46): ?tab=levels&locationId=…&variationId=…&request=N opens that item's
@@ -211,6 +212,22 @@ export function ViewStockManagement() {
         ? pickedLocationId
         : linkLocationId && appliedLocationLink !== linkKey ? undefined : null;
   const scopeParams = scopeLocationId ? { locationId: String(scopeLocationId) } : {};
+
+  useEffect(() => {
+    if (activeTab !== "levels") setFocusVariationId(null);
+  }, [activeTab]);
+
+  // Preserve the highlighted item for this visit, but do not restore the notification filter on reload.
+  // Wait for a linked branch and any Copilot request to be handled before consuming their parameters.
+  useEffect(() => {
+    if (linkTab !== "levels" || !linkVariationId || searchParams?.get("request")) return;
+    if (canSwitchLocation && linkLocationId && appliedLocationLink !== linkKey) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("variationId") !== String(linkVariationId)) return;
+    url.searchParams.delete("variationId");
+    url.searchParams.delete("locationId");
+    window.history.replaceState(null, "", url);
+  }, [linkTab, linkVariationId, linkLocationId, linkKey, appliedLocationLink, canSwitchLocation, searchParams]);
 
   // api-pos#101: a newer read (another branch, a refresh) or leaving the page cancels the one under way. Only the
   // current read shows its rows or reports a failure, so an answer for the branch before never replaces this one's.
@@ -689,7 +706,7 @@ export function ViewStockManagement() {
       </div>
 
       {/* Tabs */}
-      <Tabs value={activeTab} onValueChange={setUrlTab} className="space-y-6">
+      <Tabs value={activeTab} onValueChange={(tab) => { setFocusVariationId(null); setUrlTab(tab); }} className="space-y-6">
         <TabsList className={subtabListClass}>
           {[
             { value: "levels", label: "Stock Levels", short: "Levels" },
@@ -753,7 +770,7 @@ export function ViewStockManagement() {
           {focusVariationId != null && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 px-4 py-2.5 text-sm">
               <span className="text-foreground">{fromCopilot ? "Showing the item Copilot suggested." : "Showing the item from your notification."}</span>
-              <Button variant="outline" size="sm" onClick={() => router.replace("/stock-management?tab=levels")}>
+              <Button variant="outline" size="sm" onClick={() => { setFocusVariationId(null); setSelectedLocation("All"); router.replace("/stock-management?tab=levels"); }}>
                 Show all items
               </Button>
             </div>

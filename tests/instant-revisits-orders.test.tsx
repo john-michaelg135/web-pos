@@ -142,8 +142,12 @@ it("opens a Delivered by courier notification's order with Confirm Delivery", as
   window.history.replaceState(null, "", "/order-management?orderId=9&action=confirm-delivery&other=kept#details");
   const first = render(<ViewOrderManagement />);
   expect(await screen.findByText("Opened 9 for confirm-delivery")).toBeTruthy();
-  expect(window.location.search).toBe("?orderId=9&other=kept");
+  expect(window.location.search).toBe("?other=kept");
   expect(window.location.hash).toBe("#details");
+  server.linkedOrderId = null;
+  server.linkedAction = null;
+  first.rerender(<ViewOrderManagement />);
+  expect(screen.getByText(/Showing the order from your notification/)).toBeTruthy();
 
   fireEvent.click(screen.getByRole("tab", { name: /paid/i }));
   fireEvent.click(screen.getByRole("tab", { name: /active/i }));
@@ -151,8 +155,10 @@ it("opens a Delivered by courier notification's order with Confirm Delivery", as
 
   first.unmount();
   server.linkedAction = new URLSearchParams(window.location.search).get("action");
+  server.linkedOrderId = new URLSearchParams(window.location.search).get("orderId");
   render(<ViewOrderManagement />);
-  expect(await screen.findByText("Order 9")).toBeTruthy();
+  expect(await screen.findByText("Order 1")).toBeTruthy();
+  expect(screen.queryByText(/Showing the order from your notification/)).toBeNull();
   expect(screen.queryByText("Opened 9 for confirm-delivery")).toBeNull();
 });
 

@@ -156,6 +156,7 @@ export default function ViewOrderManagement() {
   const [focusOrder, setFocusOrder] = useState<Order | null>(null);
   const focusOrderId = focusOrder?.id ?? null;
   const [handledOrderLink, setHandledOrderLink] = useState<string | null>(null);
+  const consumedOrderLink = useRef(false);
   const [linkedOrderMissing, setLinkedOrderMissing] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
 
@@ -589,6 +590,10 @@ export default function ViewOrderManagement() {
   // A notification opens its order on its own, whichever page it is on.
   useEffect(() => {
     if (!linkedOrderId) {
+      if (consumedOrderLink.current) {
+        setHandledOrderLink(null);
+        return;
+      }
       setLinkOpen(null);
       setHandledOrderLink(null);
       setFocusOrder(null);
@@ -598,21 +603,23 @@ export default function ViewOrderManagement() {
     // The action is part of the link, so the same order linked again with Confirm Delivery still opens.
     const link = `${linkedOrderId}|${linkedAction ?? ""}`;
     if (locationsLoading || link === handledOrderLink) return;
-    // Consume the one-shot action in the current history entry while retaining the order filter
-    // and any unrelated query parameters. A refresh or return visit must not replay it.
+    consumedOrderLink.current = false;
+    // Keep the focused order in this visit, but remove notification parameters from history
+    // so a refresh or later visit starts with the full list.
     const url = new URL(window.location.href);
-    if (linkedAction && url.searchParams.get("orderId") === linkedOrderId && url.searchParams.get("action") === linkedAction) {
-      url.searchParams.delete("action");
+    if (url.searchParams.get("orderId") === linkedOrderId) {
+      url.searchParams.delete("orderId");
+      if (linkedAction && url.searchParams.get("action") === linkedAction) url.searchParams.delete("action");
+      consumedOrderLink.current = true;
       window.history.replaceState(null, "", url);
-      setHandledOrderLink(`${linkedOrderId}|`);
-    } else {
-      setHandledOrderLink(link);
     }
+    setHandledOrderLink(link);
     void loadFocusedOrder(linkedOrderId, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkedOrderId, linkedAction, handledOrderLink, locationsLoading]);
 
   const clearFocusedOrder = () => {
+    setLinkOpen(null);
     setFocusOrder(null);
     setLinkedOrderMissing(false);
     router.replace("/order-management");
