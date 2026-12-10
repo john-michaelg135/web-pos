@@ -256,7 +256,7 @@ export function HeaderNotifications() {
                   <Bell className="w-3.5 h-3.5 text-muted-foreground" />
                 </div>
                 <div className="flex-1 min-w-0 space-y-0.5">
-                  <p className="m-0 text-sm font-semibold text-foreground break-words">{alert.title}</p>
+                  <p className={`m-0 text-sm text-foreground break-words ${alert.read ? "font-normal" : "font-semibold"}`}>{alert.title}</p>
                   {alert.body && <p className="m-0 text-sm text-muted-foreground break-words">{alert.body}</p>}
                   <time dateTime={alert.createdAt} className="block text-xs text-muted-foreground">
                     {alertTime(alert.createdAt)}

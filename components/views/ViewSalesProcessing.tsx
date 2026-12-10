@@ -930,7 +930,7 @@ export default function ViewSalesProcessing() {
             disabled={cart.length === 0}
             title="Clear cart"
             aria-label="Clear cart"
-            className="gap-1.5 rounded-lg text-xs font-semibold text-destructive hover:text-destructive"
+            className="gap-1.5 rounded-lg text-xs font-semibold"
           >
             <Trash2 className="h-3.5 w-3.5" />
             Clear
