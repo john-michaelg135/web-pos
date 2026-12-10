@@ -922,7 +922,7 @@ onRejectVoid,
                 className="px-5 py-2 rounded-lg text-sm font-medium text-primary border transition-colors hover:bg-primary/5 cursor-pointer"
                 style={{ borderColor: border }}
               >
-                Sales Invoice
+                Transaction Summary
               </button>
             )}
             {isWebOrder && (

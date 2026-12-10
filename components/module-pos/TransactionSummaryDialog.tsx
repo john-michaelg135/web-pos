@@ -58,8 +58,8 @@ export function TransactionSummaryDialog({
           error:
             (typeof data?.message === "string" && data.message) ||
             (status === 404
-              ? "This sale's invoice isn't available to you."
-              : "The sales invoice couldn't be opened. The sale itself is saved; try again."),
+              ? "This sale's summary isn't available to you."
+              : "The transaction summary couldn't be opened. The sale itself is saved; try again."),
         });
       },
     );
@@ -99,10 +99,10 @@ export function TransactionSummaryDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="z-[100001] w-[calc(100vw-2rem)] max-w-[56rem] flex h-[92dvh] flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="shrink-0 px-6 py-4 border-b border-border">
-          <DialogTitle>Sales invoice{reference ? ` · ${reference}` : ""}</DialogTitle>
+          <DialogTitle>Transaction summary{reference ? ` · ${reference}` : ""}</DialogTitle>
           <DialogDescription>
             <span className="font-bold text-red-700 dark:text-red-400">{NOT_INVOICE_NOTICE}.</span>{" "}
-            For transaction reference only.
+            For transaction reference only. Issue the customer&apos;s sales invoice separately.
           </DialogDescription>
         </DialogHeader>
 
@@ -124,7 +124,7 @@ export function TransactionSummaryDialog({
           {summary && !error && (
             <iframe
               ref={frameRef}
-              title={`Sales invoice ${reference}`}
+              title={`Transaction summary ${reference}`}
               srcDoc={html}
               className="h-full w-full border-0 bg-white"
             />
