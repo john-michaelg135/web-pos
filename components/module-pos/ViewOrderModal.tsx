@@ -9,7 +9,7 @@ import { CheckCircleIcon } from "@/icons/index";
 import { DeliveryConfirmationInput, SubmitOutcome, Order, STATUS_LABELS, OrderStatus, formatRefundDeadline, refundMethodOf, isVoidableToday, requestAttemptsLeft } from "@/components/module-pos/types";
 import { ConfirmDeliveryDialog, DeliveryConfirmationDetails, ProofPhoto } from "./ConfirmDeliveryDialog";
 import { CourierTrackingPanel } from "./CourierTrackingPanel";
-import { SHARE_LINK_MAX, validateShareLink } from "./courierTracking";
+import { SHARE_LINK_MAX, linkCourierBooking, looksLikeLink, normalizeBookingId, readCourierTracking, useCourierTracking, validateShareLink } from "./courierTracking";
 import { TransactionSummaryDialog } from "./TransactionSummaryDialog";
 import { renderVariationBadges } from "./utils";
 import { toast } from "@/lib/toast";
@@ -55,6 +55,8 @@ onApplyVoid?: () => void;
 onRejectVoid?: () => void;
   onApplyRefund?: () => void;
   onRejectRefund?: () => void;
+  /** Open with Confirm Delivery already showing (a "Delivered by courier" notification), when it applies. */
+  openConfirmDelivery?: boolean;
 }
 
 export function ViewOrderModal({
@@ -75,6 +77,7 @@ onApplyVoid,
 onRejectVoid,
   onApplyRefund,
   onRejectRefund,
+  openConfirmDelivery = false,
 }: ViewOrderModalProps) {
   const { can } = useAuth();
   // Cancel Order: one request, and the confirmation stays open (disabled) until it settles (api-pos issue #66).
@@ -99,7 +102,16 @@ onRejectVoid,
   const shipmentLink = shipmentReference.trim();
   // Issue #106: same rules as api-pos. Shown once something is typed; empty just keeps Confirm disabled.
   const shipmentLinkError = validateShareLink(shipmentReference);
-  const validShipmentLink = shipmentLinkError === null;
+  // With live tracking on, the booking's Lalamove order ID can be linked in the same step (optional).
+  const { capability: courierCapability, onTrackingChange } = useCourierTracking();
+  const canLinkAtShipment = courierCapability.mode === "enabled" && order?.type === "institutional";
+  const [shipmentBookingRaw, setShipmentBookingRaw] = useState("");
+  const shipmentBookingId = shipmentBookingRaw.trim() ? normalizeBookingId(shipmentBookingRaw) : null;
+  const shipmentBookingError = !canLinkAtShipment || !shipmentBookingRaw.trim() || shipmentBookingId ? null
+    : looksLikeLink(shipmentBookingRaw)
+      ? "That's the share link. Put it in the field above. The order ID is the number in the booking's details in the Lalamove app."
+      : "Enter the Lalamove order ID (letters and numbers only), or leave it empty.";
+  const validShipmentLink = shipmentLinkError === null && shipmentBookingError === null;
   const shipmentSave = useSingleFlight();
   const savingShipment = shipmentSave.pending;
   const [cancelToConfirm, setCancelToConfirm] = useState(false);
@@ -152,7 +164,7 @@ onRejectVoid,
       payment.end();
     }
   };
-  const [showConfirmDelivery, setShowConfirmDelivery] = useState(false);
+  const [showConfirmDelivery, setShowConfirmDelivery] = useState(openConfirmDelivery);
 
   useEffect(() => {
     setMounted(true);
@@ -532,6 +544,7 @@ onRejectVoid,
                 onClick={() => {
                   if (canConfirmShipment) {
                     setShipmentReference(order.shipmentCourierReference ?? "");
+                    setShipmentBookingRaw("");
                     setShowShipment(true);
                   } else {
                     setShowConfirmDelivery(true);
@@ -1092,7 +1105,7 @@ onRejectVoid,
 
       {onConfirmDelivery && (
         <ConfirmDeliveryDialog
-          isOpen={showConfirmDelivery}
+          isOpen={showConfirmDelivery && canConfirmDelivery}
           onClose={() => setShowConfirmDelivery(false)}
           order={order}
           onSubmit={onConfirmDelivery}
@@ -1154,6 +1167,24 @@ onRejectVoid,
                 POS checks only the link&apos;s format. It doesn&apos;t confirm that the booking exists, and it doesn&apos;t turn on live courier status.
                 The link is read-only in Confirm Delivery.
               </p>
+              {canLinkAtShipment && (
+                <div className="mt-4">
+                  <label htmlFor="shipment-booking-id" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-1">Lalamove order ID (optional)</label>
+                  <input id="shipment-booking-id" inputMode="numeric" autoComplete="off" spellCheck={false} maxLength={80}
+                    className="w-full px-3.5 py-2.5 rounded-xl border text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-500/20 border-gray-200 dark:border-gray-700"
+                    aria-describedby={shipmentBookingError ? "shipment-booking-error shipment-booking-guide" : "shipment-booking-guide"}
+                    aria-invalid={shipmentBookingError !== null}
+                    placeholder="e.g. 107900701184"
+                    value={shipmentBookingRaw} disabled={savingShipment}
+                    onChange={(event) => setShipmentBookingRaw(event.target.value)} />
+                  {shipmentBookingError && (
+                    <p id="shipment-booking-error" role="alert" className="mt-2 text-xs text-red-700 dark:text-red-300">{shipmentBookingError}</p>
+                  )}
+                  <p id="shipment-booking-guide" className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                    Add it to show the courier&apos;s live status on this order and get notified when Lalamove delivers it. POS only reads the booking and never books or charges a delivery. You can also link it later.
+                  </p>
+                </div>
+              )}
             </div>
             <div
               style={{
@@ -1177,8 +1208,19 @@ onRejectVoid,
                 onClick={async () => {
                   if (!shipmentSave.begin()) return;
                   try {
-                    if (await onStatusUpdate?.("shipped", shipmentLink) !== false)
+                    if (await onStatusUpdate?.("shipped", shipmentLink) !== false) {
                       setShowShipment(false);
+                      // Shipped either way; a failed link is reported and can be retried from the order.
+                      if (canLinkAtShipment && shipmentBookingId) {
+                        try {
+                          const tracking = readCourierTracking(await linkCourierBooking(order.id, shipmentBookingId));
+                          if (tracking) onTrackingChange?.(order.id, tracking);
+                          toast.success({ title: "Lalamove booking linked", meta: "Courier status now shows on this order" });
+                        } catch (error) {
+                          toast.error(`Shipped, but the Lalamove booking wasn't linked: ${error instanceof Error ? error.message : "try again"}. Link it from the order's Courier section.`);
+                        }
+                      }
+                    }
                   } finally {
                     shipmentSave.end();
                   }

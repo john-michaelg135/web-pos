@@ -37,6 +37,8 @@ onRejectVoid?: () => void;
   onRejectRefund?: () => void;
   isMobile?: boolean;
   viewMode?: "grid" | "list" | "compact";
+  /** Open the order as soon as the card mounts (a notification link); "confirm-delivery" also opens Confirm Delivery. */
+  openOnMount?: "view" | "confirm-delivery" | null;
 }
 
 export default function OrderCard({
@@ -58,6 +60,7 @@ onRejectVoid,
   onRejectRefund,
   isMobile,
   viewMode = "grid",
+  openOnMount = null,
 }: OrderCardProps) {
   const { can } = useAuth();
   // Managers (Order Management approve) can act on refunds → "Manage Order".
@@ -65,7 +68,7 @@ onRejectVoid,
   const canManageRefunds = can(POS_MODULES.ORDER_MANAGEMENT, "approve");
 
   const isWebOrder = order.type === "online" || order.source?.toLowerCase() === "e-commerce" || order.source?.toLowerCase() === "ecommerce";
-  const [showViewModal, setShowViewModal] = useState(false);
+  const [showViewModal, setShowViewModal] = useState(openOnMount !== null);
 
   const modal = (
     <ViewOrderModal
@@ -86,6 +89,7 @@ onRejectVoid,
       onApplyVoid={onApplyVoid}
       onRejectVoid={onRejectVoid}
       onRejectRefund={onRejectRefund}
+      openConfirmDelivery={openOnMount === "confirm-delivery"}
     />
   );
 
@@ -205,6 +209,7 @@ onRequestVoid={onRequestVoid}
 onApplyVoid={onApplyVoid}
 onRejectVoid={onRejectVoid}
           onRejectRefund={onRejectRefund}
+          openConfirmDelivery={openOnMount === "confirm-delivery"}
         />
       </>
     );
@@ -503,6 +508,7 @@ onRequestVoid={onRequestVoid}
 onApplyVoid={onApplyVoid}
 onRejectVoid={onRejectVoid}
         onRejectRefund={onRejectRefund}
+        openConfirmDelivery={openOnMount === "confirm-delivery"}
       />
     </div>
   );

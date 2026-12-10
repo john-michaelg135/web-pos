@@ -149,6 +149,9 @@ export default function ViewOrderManagement() {
   const searchParams = useSearchParams();
   // A notification opened this page for one order (?orderId=…): show just that order until cleared.
   const linkedOrderId = searchParams?.get("orderId") ?? null;
+  // "Delivered by courier" links add &action=confirm-delivery: open the order with Confirm Delivery showing.
+  const linkedAction = searchParams?.get("action") === "confirm-delivery" ? "confirm-delivery" as const : null;
+  const [linkOpen, setLinkOpen] = useState<{ orderId: string; action: "confirm-delivery" } | null>(null);
   // The linked order, read on its own so it opens whatever page it is on.
   const [focusOrder, setFocusOrder] = useState<Order | null>(null);
   const focusOrderId = focusOrder?.id ?? null;
@@ -464,6 +467,7 @@ export default function ViewOrderManagement() {
       }
     }
     if (order && !isListable(order)) order = null;
+    if (selectTab) setLinkOpen(order && linkedAction ? { orderId: order.id, action: linkedAction } : null);
     setFocusOrder(order);
     setLinkedOrderMissing(!order);
     if (order && selectTab) {
@@ -585,16 +589,19 @@ export default function ViewOrderManagement() {
   // A notification opens its order on its own, whichever page it is on.
   useEffect(() => {
     if (!linkedOrderId) {
+      setLinkOpen(null);
       setHandledOrderLink(null);
       setFocusOrder(null);
       setLinkedOrderMissing(false);
       return;
     }
-    if (locationsLoading || linkedOrderId === handledOrderLink) return;
-    setHandledOrderLink(linkedOrderId);
+    // The action is part of the link, so the same order linked again with Confirm Delivery still opens.
+    const link = `${linkedOrderId}|${linkedAction ?? ""}`;
+    if (locationsLoading || link === handledOrderLink) return;
+    setHandledOrderLink(link);
     void loadFocusedOrder(linkedOrderId, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [linkedOrderId, handledOrderLink, locationsLoading]);
+  }, [linkedOrderId, linkedAction, handledOrderLink, locationsLoading]);
 
   const clearFocusedOrder = () => {
     setFocusOrder(null);
@@ -1090,7 +1097,8 @@ export default function ViewOrderManagement() {
                   <tbody className="divide-y divide-border/50">
                     {pageOrders.map((order) => (
                       <OrderCard
-                        key={order.id}
+                        key={linkOpen?.orderId === order.id ? `${order.id}:${linkOpen.action}` : order.id}
+                        openOnMount={linkOpen?.orderId === order.id ? linkOpen.action : null}
                         order={order}
                         primary={LEGACY_COLORS.primary}
                         muted={LEGACY_COLORS.muted}
