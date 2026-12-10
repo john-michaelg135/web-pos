@@ -96,7 +96,7 @@ function formatRange(from: string, to: string) {
 
 const CHANNEL_COLORS: Record<string, string> = {
   "Store/Walk-in": "var(--primary)",
-  Institutional: "var(--chart-2)",
+  Institutional: "oklch(0.56 0.15 265)",
   Bazaar: "var(--chart-3)",
   Online: "var(--chart-4)",
 };
