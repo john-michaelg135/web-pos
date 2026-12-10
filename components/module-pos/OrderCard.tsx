@@ -29,8 +29,8 @@ interface OrderCardProps {
   onStatusUpdate?: (status: OrderStatus, shipmentCourierReference?: string) => Promise<boolean | void>;
   onCompletePayment?: (evidence: CompletePaymentEvidence) => Promise<CompletePaymentOutcome>;
   onConfirmDelivery?: (details: DeliveryConfirmationInput) => Promise<SubmitOutcome>;
-  onRequestRefund?: () => void;
-onRequestVoid?: () => void;
+  onRequestRefund?: (closeOrder: () => void) => void;
+onRequestVoid?: (closeOrder: () => void) => void;
 onApplyVoid?: () => void;
 onRejectVoid?: () => void;
   onApplyRefund?: () => void;
@@ -71,11 +71,12 @@ onRejectVoid,
 
   const isWebOrder = order.type === "online" || order.source?.toLowerCase() === "e-commerce" || order.source?.toLowerCase() === "ecommerce";
   const [showViewModal, setShowViewModal] = useState(openOnMount !== null);
+  const closeViewModal = () => { setShowViewModal(false); onNotificationClose?.(); };
 
   const modal = (
     <ViewOrderModal
       isOpen={showViewModal}
-      onClose={() => { setShowViewModal(false); onNotificationClose?.(); }}
+      onClose={closeViewModal}
       order={order}
       primary={primary}
       muted={muted}
@@ -85,9 +86,9 @@ onRejectVoid,
       onStatusUpdate={onStatusUpdate}
       onCompletePayment={onCompletePayment}
       onConfirmDelivery={onConfirmDelivery}
-      onRequestRefund={onRequestRefund ? () => { setShowViewModal(false); onRequestRefund(); } : undefined}
+      onRequestRefund={onRequestRefund ? () => onRequestRefund(closeViewModal) : undefined}
       onApplyRefund={onApplyRefund}
-      onRequestVoid={onRequestVoid ? () => { setShowViewModal(false); onRequestVoid(); } : undefined}
+      onRequestVoid={onRequestVoid ? () => onRequestVoid(closeViewModal) : undefined}
       onApplyVoid={onApplyVoid}
       onRejectVoid={onRejectVoid}
       onRejectRefund={onRejectRefund}
@@ -195,7 +196,7 @@ onRejectVoid,
         </tr>
         <ViewOrderModal
           isOpen={showViewModal}
-          onClose={() => { setShowViewModal(false); onNotificationClose?.(); }}
+          onClose={closeViewModal}
           order={order}
           primary={primary}
           muted={muted}
@@ -205,9 +206,9 @@ onRejectVoid,
           onStatusUpdate={onStatusUpdate}
           onCompletePayment={onCompletePayment}
           onConfirmDelivery={onConfirmDelivery}
-          onRequestRefund={onRequestRefund ? () => { setShowViewModal(false); onRequestRefund(); } : undefined}
+          onRequestRefund={onRequestRefund ? () => onRequestRefund(closeViewModal) : undefined}
           onApplyRefund={onApplyRefund}
-onRequestVoid={onRequestVoid ? () => { setShowViewModal(false); onRequestVoid(); } : undefined}
+onRequestVoid={onRequestVoid ? () => onRequestVoid(closeViewModal) : undefined}
 onApplyVoid={onApplyVoid}
 onRejectVoid={onRejectVoid}
           onRejectRefund={onRejectRefund}
@@ -494,7 +495,7 @@ onRejectVoid={onRejectVoid}
 
       <ViewOrderModal
         isOpen={showViewModal}
-        onClose={() => { setShowViewModal(false); onNotificationClose?.(); }}
+        onClose={closeViewModal}
         order={order}
         primary={primary}
         muted={muted}
@@ -504,9 +505,9 @@ onRejectVoid={onRejectVoid}
         onStatusUpdate={onStatusUpdate}
         onCompletePayment={onCompletePayment}
         onConfirmDelivery={onConfirmDelivery}
-        onRequestRefund={onRequestRefund ? () => { setShowViewModal(false); onRequestRefund(); } : undefined}
+        onRequestRefund={onRequestRefund ? () => onRequestRefund(closeViewModal) : undefined}
         onApplyRefund={onApplyRefund}
-onRequestVoid={onRequestVoid ? () => { setShowViewModal(false); onRequestVoid(); } : undefined}
+onRequestVoid={onRequestVoid ? () => onRequestVoid(closeViewModal) : undefined}
 onApplyVoid={onApplyVoid}
 onRejectVoid={onRejectVoid}
         onRejectRefund={onRejectRefund}
