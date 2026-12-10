@@ -182,7 +182,7 @@ onRejectVoid,
           <td className="px-3 py-1 whitespace-nowrap align-middle">
             <button
               onClick={() => setShowViewModal(true)}
-              className="h-8 px-4 rounded-lg bg-transparent text-xs font-bold uppercase cursor-pointer transition-all border"
+              className="h-8 px-4 rounded-lg bg-transparent text-xs font-bold cursor-pointer transition-all border"
               style={{
                 color: primary,
                 borderColor: `${primary}40`,
@@ -477,7 +477,6 @@ onRejectVoid={onRejectVoid}
               border: `1px solid ${primary}40`,
               fontSize: 11,
               fontWeight: 700,
-              textTransform: "uppercase",
               cursor: "pointer",
               transition: "all 0.2s",
             }}
