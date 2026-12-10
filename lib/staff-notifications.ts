@@ -13,7 +13,8 @@ export type StaffAlertKind =
   | "pos.transfer-arrived"
   | "pos.low-stock"
   | "pos.stock-request-approved"
-  | "pos.stock-request-rejected";
+  | "pos.stock-request-rejected"
+  | "pos.courier-delivered";
 
 export type StaffAlert = {
   id: number;

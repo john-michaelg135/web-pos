@@ -14,18 +14,19 @@ const server = vi.hoisted(() => ({
   rows: [] as Row[],
   calls: [] as PageQuery[],
   linkedOrderId: null as string | null,
+  linkedAction: null as string | null,
 }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn() }),
-  useSearchParams: () => ({ get: (key: string) => (key === "orderId" ? server.linkedOrderId : null) }),
+  useSearchParams: () => ({ get: (key: string) => (key === "orderId" ? server.linkedOrderId : key === "action" ? server.linkedAction : null) }),
 }));
 vi.mock("@/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "ana", role: "POS Manager" }, grants: "[]", can: () => true, canRead: () => true }) }));
 vi.mock("@/lib/useMyLocations", () => ({ useMyLocations: () => ({ scope: "all", locations: [], isLoading: false }) }));
 vi.mock("@/components/module-pos/useMediaQuery", () => ({ useMediaQuery: () => false }));
 vi.mock("@/components/module-pos/OrderCard", () => ({
-  default: ({ order, onStatusUpdate }: { order: { id: string }; onStatusUpdate: (status: string) => void }) => (
-    <tr><td>Order {order.id}</td><td><button type="button" onClick={() => onStatusUpdate("completed")}>Complete {order.id}</button></td></tr>
+  default: ({ order, onStatusUpdate, openOnMount }: { order: { id: string }; onStatusUpdate: (status: string) => void; openOnMount?: string | null }) => (
+    <tr><td>Order {order.id}</td><td>{openOnMount ? `Opened ${order.id} for ${openOnMount}` : null}</td><td><button type="button" onClick={() => onStatusUpdate("completed")}>Complete {order.id}</button></td></tr>
   ),
 }));
 
@@ -74,6 +75,7 @@ vi.mock("@/components/module-pos/api", () => ({
 beforeEach(() => {
   server.calls = [];
   server.linkedOrderId = null;
+  server.linkedAction = null;
   server.rows = [
     ...Array.from({ length: 9 }, (_, i) => ({ orderId: i + 1, orderNumber: "TEST-" + (i + 1), orderType: i === 8 ? "Institutional" : "Store", orderStatus: i === 8 ? "Shipped" : "Processing" })),
     ...["Refund Requested", "Refunded", "Void Requested", "Voided"].map((orderStatus, i) => ({ orderId: 10 + i, orderType: "Store", orderStatus })),
@@ -130,4 +132,20 @@ it("reads the page again when an order changes in another tab", async () => {
   // The rows stay while it reads.
   expect(screen.getByText("Order 1")).toBeTruthy();
   expect(await screen.findByText("Showing 1–4 of 8")).toBeTruthy();
+});
+
+it("opens a Delivered by courier notification's order with Confirm Delivery", async () => {
+  fourRowsFit();
+  server.linkedOrderId = "9";
+  server.linkedAction = "confirm-delivery";
+  render(<ViewOrderManagement />);
+  expect(await screen.findByText("Opened 9 for confirm-delivery")).toBeTruthy();
+});
+
+it("opens nothing by itself for a plain order link", async () => {
+  fourRowsFit();
+  server.linkedOrderId = "9";
+  render(<ViewOrderManagement />);
+  expect(await screen.findByText("Order 9")).toBeTruthy();
+  expect(screen.queryByText(/Opened 9/)).toBeNull();
 });
