@@ -9,6 +9,7 @@ import {
   SIGN_IN_ERROR_PATH,
   UNAVAILABLE_PATH,
 } from "./config";
+import { legacyHostRedirect } from "./legacy-host";
 import {
   firstModulePathForRole,
   MODULES,
@@ -33,6 +34,10 @@ const isOpen = (pathname: string) =>
  * page's Module. A pass-through response means the page may render.
  */
 export async function guard(request: NextRequest): Promise<NextResponse> {
+  // A page on an old POS host moves to the public one first (POS_LEGACY_HOSTS).
+  const moved = legacyHostRedirect(request);
+  if (moved) return moved;
+
   const { pathname, search } = request.nextUrl;
 
   // The page learns who the Staff member is from these headers, so a browser must never set them.
