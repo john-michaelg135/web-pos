@@ -127,11 +127,11 @@ describe("system switcher", () => {
 
   it("defaults to the production addresses", () => {
     expect(Object.fromEntries(systems.map((s) => [s.portalName ?? s.fullName, s.url]))).toEqual({
-      "Enterprise Portal": "https://portal.buildwrite.me/",
-      CRMS: "https://creoms.buildwrite.me",
-      HRMS: "https://hrms.buildwrite.me",
+      "Enterprise Portal": "https://portal.brenraphaels.tech/",
+      CRMS: "https://creoms.brenraphaels.tech",
+      HRMS: "https://hrms.brenraphaels.tech",
       POS: undefined,
-      IMS: "https://br-sims.vercel.app",
+      IMS: "https://ims.brenraphaels.tech",
     });
   });
 });

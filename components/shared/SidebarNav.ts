@@ -88,7 +88,7 @@ export const systems: SystemItem[] = [
     fullName: "Enterprise Portal",
     desc: "All systems hub & app launcher",
     icon: LayoutGrid,
-    url: process.env.NEXT_PUBLIC_PORTAL_URL || "https://portal.buildwrite.me/",
+    url: process.env.NEXT_PUBLIC_PORTAL_URL || "https://portal.brenraphaels.tech/",
     active: false,
   },
   {
@@ -96,7 +96,7 @@ export const systems: SystemItem[] = [
     portalName: "CRMS",
     desc: "Customers, orders, tickets & feedback",
     icon: Building2,
-    url: process.env.NEXT_PUBLIC_CRM_URL || "https://creoms.buildwrite.me",
+    url: process.env.NEXT_PUBLIC_CRM_URL || "https://creoms.brenraphaels.tech",
     active: false,
   },
   {
@@ -104,7 +104,7 @@ export const systems: SystemItem[] = [
     portalName: "HRMS",
     desc: "Staff directory & payroll",
     icon: Users2,
-    url: process.env.NEXT_PUBLIC_HRM_URL || "https://hrms.buildwrite.me",
+    url: process.env.NEXT_PUBLIC_HRM_URL || "https://hrms.brenraphaels.tech",
     active: false,
   },
   {
@@ -119,7 +119,7 @@ export const systems: SystemItem[] = [
     portalName: "IMS",
     desc: "Inventory & stock management",
     icon: Package,
-    url: process.env.NEXT_PUBLIC_IMS_URL || "https://br-sims.vercel.app",
+    url: process.env.NEXT_PUBLIC_IMS_URL || "https://ims.brenraphaels.tech",
     active: false,
   },
 ];
