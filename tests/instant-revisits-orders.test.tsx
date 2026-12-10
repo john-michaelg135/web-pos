@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import ViewOrderManagement from "@/components/views/ViewOrderManagement";
 import { act } from "@testing-library/react";
@@ -73,6 +73,7 @@ vi.mock("@/components/module-pos/api", () => ({
 }));
 
 beforeEach(() => {
+  window.history.replaceState(null, "", "/order-management");
   server.calls = [];
   server.linkedOrderId = null;
   server.linkedAction = null;
@@ -138,8 +139,21 @@ it("opens a Delivered by courier notification's order with Confirm Delivery", as
   fourRowsFit();
   server.linkedOrderId = "9";
   server.linkedAction = "confirm-delivery";
-  render(<ViewOrderManagement />);
+  window.history.replaceState(null, "", "/order-management?orderId=9&action=confirm-delivery&other=kept#details");
+  const first = render(<ViewOrderManagement />);
   expect(await screen.findByText("Opened 9 for confirm-delivery")).toBeTruthy();
+  expect(window.location.search).toBe("?orderId=9&other=kept");
+  expect(window.location.hash).toBe("#details");
+
+  fireEvent.click(screen.getByRole("tab", { name: /paid/i }));
+  fireEvent.click(screen.getByRole("tab", { name: /active/i }));
+  expect(screen.queryByText("Opened 9 for confirm-delivery")).toBeNull();
+
+  first.unmount();
+  server.linkedAction = new URLSearchParams(window.location.search).get("action");
+  render(<ViewOrderManagement />);
+  expect(await screen.findByText("Order 9")).toBeTruthy();
+  expect(screen.queryByText("Opened 9 for confirm-delivery")).toBeNull();
 });
 
 it("opens nothing by itself for a plain order link", async () => {
