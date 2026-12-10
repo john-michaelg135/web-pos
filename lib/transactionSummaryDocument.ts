@@ -5,8 +5,8 @@ import type { TransactionSummaryDto } from "@/components/module-pos/api/api";
 // prints. Every value comes from the server's recorded sale; nothing here computes amounts. The page carries its
 // own styles so the app's print rules (the waybill's, for one) cannot hide or restyle it.
 
-export const NOT_INVOICE_NOTICE = "NOT AN OFFICIAL RECEIPT";
-export const REFERENCE_ONLY_NOTICE = "For transaction reference only.";
+export const NOT_INVOICE_NOTICE = "NOT A BIR SALES INVOICE";
+export const REFERENCE_ONLY_NOTICE = "For transaction reference only. Please ask the cashier for your sales invoice.";
 
 const BRAND = { primary: "#5b2a86", ink: "#2a0f3f", muted: "#6b4f86", line: "#e4dcec", tint: "#f6f2fa" };
 
@@ -67,8 +67,8 @@ export function buildTransactionSummaryHtml(summary: TransactionSummaryDto, opti
   const { business, branch, customer, totals, status } = summary;
   const zone = summary.timeZoneLabel || "PHT (UTC+08:00)";
   const notices = summary.notices.length ? summary.notices : [NOT_INVOICE_NOTICE, REFERENCE_ONLY_NOTICE];
-  const extraNotices = notices.filter((n) => n !== NOT_INVOICE_NOTICE && n !== REFERENCE_ONLY_NOTICE && n !== "NOT A BIR SALES INVOICE" && n !== "For transaction reference only. Please ask the cashier for your sales invoice.");
-  const title = `Sales Invoice ${summary.transactionReference}${summary.version > 1 ? ` v${summary.version}` : ""}`;
+  const extraNotices = notices.filter((n) => n !== NOT_INVOICE_NOTICE && n !== REFERENCE_ONLY_NOTICE);
+  const title = `Transaction Summary ${summary.transactionReference}${summary.version > 1 ? ` v${summary.version}` : ""}`;
 
   const logo = options.logoUrl
     ? `<img class="logo" src="${escapeHtml(options.logoUrl)}" alt="" onerror="this.style.display='none'">`
@@ -91,7 +91,7 @@ export function buildTransactionSummaryHtml(summary: TransactionSummaryDto, opti
         </div>
       </div>
       <div class="doc">
-        <div class="title">SALES INVOICE</div>
+        <div class="title">${escapeHtml(summary.documentTitle || "TRANSACTION SUMMARY")}</div>
         <div class="not-invoice">${NOT_INVOICE_NOTICE}</div>
         <div class="ref">Ref. ${escapeHtml(summary.transactionReference)}${summary.version > 1 ? ` · Version ${summary.version}` : ""}</div>
       </div>
@@ -137,7 +137,7 @@ export function buildTransactionSummaryHtml(summary: TransactionSummaryDto, opti
         <td>
           <div class="label">Payment status</div>
           <div class="state ${stateTone(status.paymentState)}">${escapeHtml(status.paymentState)}</div>
-          <div class="label">Invoice issued</div>
+          <div class="label">Summary issued</div>
           <div>${escapeHtml(manilaDateTime(summary.generatedAtUtc, zone))}</div>
           ${summary.generatedByName ? `<div class="muted">by ${escapeHtml(summary.generatedByName)}</div>` : ""}
         </td>
@@ -200,10 +200,10 @@ export function buildTransactionSummaryHtml(summary: TransactionSummaryDto, opti
   const notes = [
     ...status.notes,
     ...(summary.detailsCapturedAfterSale
-      ? [`Item names and business and branch details were recorded when this invoice was first issued (${manilaDateTime(summary.detailsCapturedAtUtc, zone)}), not at the time of sale. Amounts are as recorded on the sale.`]
+      ? [`Item names and business and branch details were recorded when this summary was first issued (${manilaDateTime(summary.detailsCapturedAtUtc, zone)}), not at the time of sale. Amounts are as recorded on the sale.`]
       : []),
     ...(summary.unavailable.length ? [`Not recorded for this sale: ${summary.unavailable.join(", ")}.`] : []),
-    ...(!summary.isLatest ? ["A later version of this invoice exists."] : []),
+    ...(!summary.isLatest ? ["A later version of this summary exists."] : []),
   ];
 
   const closing = `
