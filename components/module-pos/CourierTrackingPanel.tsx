@@ -7,12 +7,15 @@ import {
   type CourierBookingPreview,
   courierTrackingChanged,
   courierStageLabel,
+  courierLinkHost,
   courierTone,
   fetchCurrentCourierTracking,
   formatCourierTime,
   isFinalCourierStatus,
   linkCourierBooking,
+  looksLikeLink,
   normalizeBookingId,
+  openableCourierLink,
   previewCourierBooking,
   readCourierTracking,
   refreshCourierBooking,
@@ -38,9 +41,10 @@ const TONE_STYLES = {
 } as const;
 
 /**
- * Courier progress for an institutional shipment (issue #31). Shown only when a booking is linked
- * or tracking is enabled; with tracking off and nothing linked the order looks exactly as before.
- * Courier status never completes the order: Confirm Delivery stays the way to finish it.
+ * Courier progress for an institutional shipment (issue #31). Since issue #106 it also shows for a
+ * self-booked delivery recorded only by its share link, in every mode, so staff see the saved link
+ * and why there is (or isn't) live status. Status shown here only ever comes from a linked booking,
+ * never from the link. Courier status never completes the order: Confirm Delivery stays the way to finish it.
  * Render it with key={order.id} so a half-filled link form doesn't carry over to another order.
  */
 export function CourierTrackingPanel({ order, canEdit, primary, muted, border, text, cardBg }: Props) {
@@ -88,8 +92,12 @@ export function CourierTrackingPanel({ order, canEdit, primary, muted, border, t
   }, [watching, order.id, onTrackingChange]);
 
   if (order.type !== "institutional") return null;
-  // Not set up yet on a shipped order: say so once; the manual controls above are unchanged.
-  if (!tracking && !(isShipped && capability.mode !== "manual")) return null;
+  const shareLink = openableCourierLink(order.shipmentCourierReference);
+  const shareHost = courierLinkHost(order.shipmentCourierReference);
+  const afterShipment = isShipped || order.status === "completed";
+  // Show for a linked booking, a saved share link once shipped (or delivered), or a shipped order
+  // while tracking is on or not set up. Otherwise (e.g. not shipped yet) the order looks as before.
+  if (!tracking && !(afterShipment && shareLink) && !(isShipped && capability.mode !== "manual")) return null;
 
   const refresh = async () => {
     setRefreshing(true);
@@ -126,11 +134,10 @@ export function CourierTrackingPanel({ order, canEdit, primary, muted, border, t
       </div>
 
       {!tracking && (
-        <p className="text-xs m-0" style={{ color: muted }}>
-          {enabled
-            ? "Link this shipment to its Lalamove booking to see the courier's progress here. The tracking link and Confirm Delivery work as before."
-            : capability.message ?? "Courier tracking isn't available. Use the tracking link and confirm delivery as usual."}
-        </p>
+        <div className={`rounded-lg border px-3 py-2 ${TONE_STYLES.idle}`} role="status">
+          <p className="text-sm font-bold m-0">{shareLink ? "Self-booked · no live status" : "No live status"}</p>
+          <p className="text-xs m-0 mt-0.5 opacity-90">{unlinkedReason(capability.mode, capability.message, isShipped && canEdit, !!shareLink)}</p>
+        </div>
       )}
 
       {tracking && (
@@ -162,6 +169,10 @@ export function CourierTrackingPanel({ order, canEdit, primary, muted, border, t
           )}
 
           <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs m-0" style={{ color: muted }}>
+            <div className="sm:col-span-2">
+              <dt className="inline">Status source </dt>
+              <dd className="inline m-0">Lalamove, from the linked order ID</dd>
+            </div>
             <div>
               <dt className="inline">Booking </dt>
               <dd className="inline m-0 font-mono font-semibold" style={{ color: text }}>{tracking.bookingId}</dd>
@@ -182,18 +193,26 @@ export function CourierTrackingPanel({ order, canEdit, primary, muted, border, t
         </>
       )}
 
+      {order.shipmentCourierReference && (
+        <p className="text-xs m-0 break-all" style={{ color: muted }}>
+          Share link saved at shipment{shareHost ? ` · ${shareHost}` : ""}
+          {!shareLink && <> · <span className="font-mono">{order.shipmentCourierReference}</span></>}
+        </p>
+      )}
+
       {refreshError && <p role="alert" className="text-xs m-0 text-red-700 dark:text-red-300">{refreshError}</p>}
 
       <div className="flex flex-wrap gap-2">
-        {order.shipmentCourierReference && (
+        {shareLink && (
           <a
-            href={order.shipmentCourierReference}
+            href={shareLink}
             target="_blank"
             rel="noopener noreferrer"
+            referrerPolicy="no-referrer"
             className="px-3 py-1.5 text-xs font-semibold rounded-lg border hover:underline"
             style={{ borderColor: border, color: primary }}
           >
-            Open tracking link
+            Open share link
           </a>
         )}
         {canManage && tracking && (
@@ -262,6 +281,21 @@ export function CourierTrackingPanel({ order, canEdit, primary, muted, border, t
   );
 }
 
+/** Why a shipment without a linked booking shows no courier status. Never guessed from the link. */
+function unlinkedReason(mode: string, message: string | null, canLink: boolean, hasLink: boolean) {
+  const recorded = hasLink ? "The share link records the booking you made. " : "";
+  if (mode === "enabled") {
+    return recorded + (canLink
+      ? "Live status needs the booking's Lalamove order ID. Use Link Lalamove booking to follow it here. This is optional, and Confirm Delivery works without it."
+      : "No Lalamove order ID was linked, so POS has no courier status for this booking.");
+  }
+  if (mode === "unavailable") {
+    return recorded + (message ?? "Courier tracking is on but not set up yet, so POS can't read courier status.") +
+      " Open the share link to follow the rider, and use Confirm Delivery as usual.";
+  }
+  return recorded + "Courier tracking is off in POS, so no courier status is read. Open the share link to follow the rider, and use Confirm Delivery to finish the order.";
+}
+
 function historyLabel(eventType: string) {
   switch (eventType) {
     case "DRIVER_ASSIGNED": return "Driver assigned";
@@ -293,7 +327,9 @@ function LinkBookingForm({
 
   const check = async () => {
     if (!bookingId) {
-      setError("Enter the Lalamove order ID from the booking (numbers only), not the tracking link.");
+      setError(looksLikeLink(raw)
+        ? "That's the share link. It's already saved with this shipment, so you don't need to enter it again. For live status, enter the booking's Lalamove order ID. In the Lalamove app, open the booking's details and copy its order number."
+        : "Enter the Lalamove order ID from the booking's details (letters and numbers only).");
       return;
     }
     setBusy("check");
@@ -324,6 +360,9 @@ function LinkBookingForm({
 
   return (
     <div className="rounded-lg border p-3 flex flex-col gap-3" style={{ borderColor: border }}>
+      <p className="text-[11px] m-0" style={{ color: muted }}>
+        The share link already records this delivery. Linking its Lalamove order ID is optional. It lets POS read the courier&apos;s live status, if the company&apos;s Lalamove account can see the booking.
+      </p>
       <div>
         <label htmlFor={inputId} className="block text-xs font-semibold uppercase tracking-wide mb-1" style={{ color: muted }}>
           Lalamove order ID
