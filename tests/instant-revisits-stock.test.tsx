@@ -115,3 +115,19 @@ describe("Stock Levels revisits (api-pos#94)", () => {
     expect(screen.queryByText("2 open requests")).toBeNull();
   });
 });
+
+
+it("keeps a low-stock notification focused only for the current visit", async () => {
+  nav.query = "tab=levels&locationId=8&variationId=11&other=kept";
+  window.history.replaceState(null, "", `/stock-management?${nav.query}#stock`);
+  const first = render(<ViewStockManagement />);
+  expect(await screen.findByText("Showing the item from your notification.")).toBeTruthy();
+  await waitFor(() => expect(window.location.search).toBe("?tab=levels&other=kept"));
+  expect(window.location.hash).toBe("#stock");
+  nav.query = window.location.search.slice(1);
+  first.rerender(<ViewStockManagement />);
+  expect(screen.getByText("Showing the item from your notification.")).toBeTruthy();
+  first.unmount();
+  render(<ViewStockManagement />);
+  expect(screen.queryByText("Showing the item from your notification.")).toBeNull();
+});
