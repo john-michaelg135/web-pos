@@ -199,6 +199,7 @@ export default function ViewOrderManagement() {
         : "No location assigned";
 
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const closeRequestedOrder = useRef<(() => void) | null>(null);
   const [remarks, setRemarks] = useState("");
   const [showVoidDialog, setShowVoidDialog] = useState(false);
   const [voidReason, setVoidReason] = useState("");
@@ -681,12 +682,15 @@ export default function ViewOrderManagement() {
         meta: `${orderLabel(selectedOrder)} · ${peso(selectedOrder.total)}`,
         note: "A manager has to approve it before the sale is voided.",
       });
+      closeRequestedOrder.current?.();
+      closeRequestedOrder.current = null;
+      setShowVoidDialog(false);
+      setVoidReason("");
       fetchOrders();
     } catch (err: any) { 
       console.warn("Failed to request void:", err?.message || "Unknown error"); 
       toast.error(err instanceof Error ? err.message : "Failed to request void.");
     }
-    setShowVoidDialog(false); setVoidReason("");
   };
 
   const handleApproveRefund = (order: Order) => { setOrderToApprove(order); setShowApproveDialog(true); };
@@ -771,8 +775,10 @@ export default function ViewOrderManagement() {
           ? "A manager has to approve it before anything is refunded. The photo is saved and still finishing in storage."
           : "A manager has to approve it before anything is refunded.",
       });
-      fetchOrders();
+      closeRequestedOrder.current?.();
+      closeRequestedOrder.current = null;
       setShowRefundDialog(false); setRefundReason("");
+      fetchOrders();
       return { ok: true };
     } catch (err) {
       // Keep the dialog (and its attached photo) open so the request can be fixed and sent again.
@@ -1123,8 +1129,8 @@ export default function ViewOrderManagement() {
                         text={LEGACY_COLORS.text}
                         cardBg={LEGACY_COLORS.cardBg}
                         inputBg={LEGACY_COLORS.inputBg}
-                        onRequestRefund={() => { setSelectedOrder(order); setShowRefundDialog(true); }}
-                        onRequestVoid={() => { setSelectedOrder(order); setShowVoidDialog(true); }}
+                        onRequestRefund={(closeOrder) => { closeRequestedOrder.current = closeOrder; setSelectedOrder(order); setShowRefundDialog(true); }}
+                        onRequestVoid={(closeOrder) => { closeRequestedOrder.current = closeOrder; setSelectedOrder(order); setShowVoidDialog(true); }}
                         onApplyVoid={() => handleApproveVoid(order)}
                         onRejectVoid={() => handleRejectVoid(order)}
                         onApplyRefund={() => handleApproveRefund(order)}
@@ -1155,10 +1161,10 @@ export default function ViewOrderManagement() {
       </section>
 
       {/* Dialogs */}
-            <VoidFormDialog isOpen={showVoidDialog} onClose={() => setShowVoidDialog(false)} order={selectedOrder} reason={voidReason} setReason={setVoidReason} onSubmit={handleRequestVoidSubmit} primary={LEGACY_COLORS.primary} muted={LEGACY_COLORS.muted} border={LEGACY_COLORS.border} text={LEGACY_COLORS.text} cardBg={LEGACY_COLORS.cardBg} inputBg={LEGACY_COLORS.inputBg} isMobile={isMobile} />
+            <VoidFormDialog isOpen={showVoidDialog} onClose={() => { closeRequestedOrder.current = null; setShowVoidDialog(false); }} order={selectedOrder} reason={voidReason} setReason={setVoidReason} onSubmit={handleRequestVoidSubmit} primary={LEGACY_COLORS.primary} muted={LEGACY_COLORS.muted} border={LEGACY_COLORS.border} text={LEGACY_COLORS.text} cardBg={LEGACY_COLORS.cardBg} inputBg={LEGACY_COLORS.inputBg} isMobile={isMobile} />
       <RejectVoidDialog isOpen={showRejectVoidDialog} onClose={() => setShowRejectVoidDialog(false)} order={orderToRejectVoid} onSubmit={handleRejectVoidSubmit} primary={LEGACY_COLORS.primary} muted={LEGACY_COLORS.muted} border={LEGACY_COLORS.border} text={LEGACY_COLORS.text} cardBg={LEGACY_COLORS.cardBg} inputBg={LEGACY_COLORS.inputBg} isMobile={isMobile} />
       <ApproveVoidDialog isOpen={showApproveVoidDialog} onClose={() => setShowApproveVoidDialog(false)} order={orderToApproveVoid} onSubmit={handleApproveVoidSubmit} primary={LEGACY_COLORS.primary} muted={LEGACY_COLORS.muted} border={LEGACY_COLORS.border} text={LEGACY_COLORS.text} cardBg={LEGACY_COLORS.cardBg} inputBg={LEGACY_COLORS.inputBg} isMobile={isMobile} />
-      <RefundFormDialog isOpen={showRefundDialog} onClose={() => setShowRefundDialog(false)} order={selectedOrder} reason={refundReason} setReason={setRefundReason} onSubmit={handleRequestRefundSubmit} primary={LEGACY_COLORS.primary} muted={LEGACY_COLORS.muted} border={LEGACY_COLORS.border} text={LEGACY_COLORS.text} cardBg={LEGACY_COLORS.cardBg} inputBg={LEGACY_COLORS.inputBg} isMobile={isMobile} />
+      <RefundFormDialog isOpen={showRefundDialog} onClose={() => { closeRequestedOrder.current = null; setShowRefundDialog(false); }} order={selectedOrder} reason={refundReason} setReason={setRefundReason} onSubmit={handleRequestRefundSubmit} primary={LEGACY_COLORS.primary} muted={LEGACY_COLORS.muted} border={LEGACY_COLORS.border} text={LEGACY_COLORS.text} cardBg={LEGACY_COLORS.cardBg} inputBg={LEGACY_COLORS.inputBg} isMobile={isMobile} />
       <RejectRefundDialog isOpen={showRejectDialog} onClose={() => setShowRejectDialog(false)} order={orderToReject} onSubmit={handleRejectRefundSubmit} primary={LEGACY_COLORS.primary} muted={LEGACY_COLORS.muted} border={LEGACY_COLORS.border} text={LEGACY_COLORS.text} cardBg={LEGACY_COLORS.cardBg} inputBg={LEGACY_COLORS.inputBg} isMobile={isMobile} />
       <ApproveRefundDialog isOpen={showApproveDialog} onClose={() => setShowApproveDialog(false)} order={orderToApprove} onSubmit={handleApproveRefundSubmit} primary={LEGACY_COLORS.primary} muted={LEGACY_COLORS.muted} border={LEGACY_COLORS.border} text={LEGACY_COLORS.text} cardBg={LEGACY_COLORS.cardBg} inputBg={LEGACY_COLORS.inputBg} isMobile={isMobile} />
 

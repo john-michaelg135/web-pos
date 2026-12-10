@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // "Delivered by courier" alert: the bell link opens the order with Confirm Delivery, and Confirm
@@ -65,6 +65,21 @@ describe("Delivered by courier notification", () => {
   it("doesn't open anything without the link", () => {
     render(<table><tbody><OrderCard order={order()} {...colors} inputBg="#fff" viewMode="list" onConfirmDelivery={vi.fn()} /></tbody></table>);
     expect(deliveryDialog()).toBeNull();
+  });
+});
+
+describe("Order request modal", () => {
+  it.each(["Refund", "Void"])("keeps Manage Order open until a %s request succeeds", (kind) => {
+    let closeOrder: (() => void) | undefined;
+    const startRequest = (close: () => void) => { closeOrder = close; };
+    render(<table><tbody><OrderCard order={order({ type: "store", status: "completed", createdAt: new Date().toISOString() })}
+      {...colors} inputBg="#fff" viewMode="list" openOnMount="view"
+      onRequestRefund={startRequest} onRequestVoid={startRequest} /></tbody></table>);
+    fireEvent.click(screen.getByRole("button", { name: `Request ${kind}` }));
+    expect(closeOrder).toBeDefined();
+    expect(screen.getByRole("button", { name: `Request ${kind}` })).toBeTruthy();
+    act(() => closeOrder?.());
+    expect(screen.queryByRole("button", { name: `Request ${kind}` })).toBeNull();
   });
 });
 
