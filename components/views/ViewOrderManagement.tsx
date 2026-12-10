@@ -598,7 +598,16 @@ export default function ViewOrderManagement() {
     // The action is part of the link, so the same order linked again with Confirm Delivery still opens.
     const link = `${linkedOrderId}|${linkedAction ?? ""}`;
     if (locationsLoading || link === handledOrderLink) return;
-    setHandledOrderLink(link);
+    // Consume the one-shot action in the current history entry while retaining the order filter
+    // and any unrelated query parameters. A refresh or return visit must not replay it.
+    const url = new URL(window.location.href);
+    if (linkedAction && url.searchParams.get("orderId") === linkedOrderId && url.searchParams.get("action") === linkedAction) {
+      url.searchParams.delete("action");
+      window.history.replaceState(null, "", url);
+      setHandledOrderLink(`${linkedOrderId}|`);
+    } else {
+      setHandledOrderLink(link);
+    }
     void loadFocusedOrder(linkedOrderId, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkedOrderId, linkedAction, handledOrderLink, locationsLoading]);
@@ -1021,7 +1030,7 @@ export default function ViewOrderManagement() {
               type="button"
               role="tab"
               aria-selected={selected}
-              onClick={() => setActiveTab(key)}
+              onClick={() => { setLinkOpen(null); setActiveTab(key); }}
               className={cn(
                 "inline-flex items-center gap-2 rounded-[10px] px-3 py-2 text-sm font-medium transition-colors",
                 selected ? "bg-primary/10 font-semibold text-primary" : "text-muted-foreground hover:bg-muted"
@@ -1099,6 +1108,7 @@ export default function ViewOrderManagement() {
                       <OrderCard
                         key={linkOpen?.orderId === order.id ? `${order.id}:${linkOpen.action}` : order.id}
                         openOnMount={linkOpen?.orderId === order.id ? linkOpen.action : null}
+                        onNotificationClose={() => setLinkOpen(null)}
                         order={order}
                         primary={LEGACY_COLORS.primary}
                         muted={LEGACY_COLORS.muted}

@@ -39,6 +39,7 @@ onRejectVoid?: () => void;
   viewMode?: "grid" | "list" | "compact";
   /** Open the order as soon as the card mounts (a notification link); "confirm-delivery" also opens Confirm Delivery. */
   openOnMount?: "view" | "confirm-delivery" | null;
+  onNotificationClose?: () => void;
 }
 
 export default function OrderCard({
@@ -61,6 +62,7 @@ onRejectVoid,
   isMobile,
   viewMode = "grid",
   openOnMount = null,
+  onNotificationClose,
 }: OrderCardProps) {
   const { can } = useAuth();
   // Managers (Order Management approve) can act on refunds → "Manage Order".
@@ -73,7 +75,7 @@ onRejectVoid,
   const modal = (
     <ViewOrderModal
       isOpen={showViewModal}
-      onClose={() => setShowViewModal(false)}
+      onClose={() => { setShowViewModal(false); onNotificationClose?.(); }}
       order={order}
       primary={primary}
       muted={muted}
@@ -193,7 +195,7 @@ onRejectVoid,
         </tr>
         <ViewOrderModal
           isOpen={showViewModal}
-          onClose={() => setShowViewModal(false)}
+          onClose={() => { setShowViewModal(false); onNotificationClose?.(); }}
           order={order}
           primary={primary}
           muted={muted}
@@ -492,7 +494,7 @@ onRejectVoid={onRejectVoid}
 
       <ViewOrderModal
         isOpen={showViewModal}
-        onClose={() => setShowViewModal(false)}
+        onClose={() => { setShowViewModal(false); onNotificationClose?.(); }}
         order={order}
         primary={primary}
         muted={muted}
