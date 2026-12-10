@@ -1,3 +1,5 @@
+"use client";
+
 import { OnlineSalesReportBody } from "@/components/module-pos/OnlineSalesReportBody";
 import { useUrlParam, useUrlTab } from "@/lib/useUrlTab";
 import { useAuth } from "@/context/AuthContext";
