@@ -61,6 +61,42 @@ export function courierTone(tracking: Pick<CourierTracking, "status" | "needsRev
   return "progress";
 }
 
+export const SHARE_LINK_MAX = 500;
+
+/**
+ * Issue #106: why a pasted share link can't be saved at shipment, or null when it can. Mirrors
+ * api-pos CourierShareLink.Validate. It checks the form only: it doesn't prove the booking exists
+ * or that the link opens. Links saved before this rule (even http ones) are never re-checked.
+ */
+export function validateShareLink(raw: string): string | null {
+  const link = raw.trim();
+  if (!link) return "Paste the share link from your Lalamove booking before confirming shipment.";
+  if (link.length > SHARE_LINK_MAX) return `The courier link must not exceed ${SHARE_LINK_MAX} characters.`;
+  if (/[\s\u0000-\u001f\u007f]/.test(link)) return "The courier link can't contain spaces or line breaks. Copy it again from the booking.";
+  const scheme = /^(https?):\/\//i.exec(link)?.[1]?.toLowerCase();
+  if (!scheme || !URL.canParse(link)) return "Enter the full courier link, starting with https://.";
+  if (scheme !== "https") return "Use the secure link that starts with https://. Links starting with http:// aren't accepted.";
+  const url = new URL(link);
+  if (url.username || url.password) return "The courier link can't contain a username or password.";
+  if (!url.hostname.includes(".")) return "The courier link needs a full web address, such as https://share.lalamove.com/….";
+  return null;
+}
+
+/** A saved courier link that is safe to open (http or https only), or null. Older http links still open. */
+export function openableCourierLink(saved: string | null | undefined): string | null {
+  if (!saved || !/^https?:\/\//i.test(saved) || !URL.canParse(saved)) return null;
+  return saved;
+}
+
+/** The host of a saved link, for a short label; the link itself is opened exactly as saved. */
+export function courierLinkHost(saved: string | null | undefined): string | null {
+  const link = openableCourierLink(saved);
+  return link ? new URL(link).hostname : null;
+}
+
+/** True when the pasted value looks like a share link rather than an order ID. */
+export const looksLikeLink = (raw: string) => /^\s*(https?:\/\/|www\.)|lalamove\.com/i.test(raw);
+
 /** A Lalamove order ID: digits, spaces and dashes removed. Null for anything else (such as a link). */
 export function normalizeBookingId(raw: string): string | null {
   const id = raw.replace(/[\s-]/g, "");

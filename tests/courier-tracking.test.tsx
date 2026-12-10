@@ -9,7 +9,9 @@ import {
   courierStageLabel,
   fetchCourierCapability,
   normalizeBookingId,
+  openableCourierLink,
   readCapability,
+  validateShareLink,
 } from "@/components/module-pos/courierTracking";
 import type { CourierTracking, Order } from "@/components/module-pos/types";
 import { isAllowedPosEndpoint } from "@/lib/portal/pos-endpoints";
@@ -102,14 +104,77 @@ describe("courier tracking helpers", () => {
   });
 });
 
+describe("self-booked share link (issue #106)", () => {
+  it("accepts an https share link with its query as pasted", () => {
+    expect(validateShareLink("https://share.lalamove.com/?PH123&lang=en_PH&sign=a%2Fb")).toBeNull();
+    expect(validateShareLink("  https://share.lalamove.com/?x  ")).toBeNull();
+  });
+
+  it.each([
+    ["", "Paste the share link"],
+    ["share.lalamove.com/?abc", "starting with https://"],
+    ["107900701184", "starting with https://"],
+    ["ftp://share.lalamove.com/abc", "starting with https://"],
+    ["http://share.lalamove.com/?abc", "http:// aren't accepted"],
+    ["https://share.lalamove.com/?a b", "spaces or line breaks"],
+    ["https://staff:secret@share.lalamove.com/?abc", "username or password"],
+    ["https://localhost/abc", "full web address"],
+    ["https://share.lalamove.com/?" + "a".repeat(480), "500 characters"],
+  ])("refuses %j with a clear reason", (raw, reason) => {
+    expect(validateShareLink(raw)).toContain(reason);
+  });
+
+  it("still opens older http links but never other schemes", () => {
+    expect(openableCourierLink("http://track.example.com/1")).toBe("http://track.example.com/1");
+    expect(openableCourierLink("javascript:alert(1)")).toBeNull();
+    expect(openableCourierLink(null)).toBeNull();
+  });
+});
+
 describe("CourierTrackingPanel", () => {
-  it("shows nothing in manual mode when no booking is linked: the order looks as before", () => {
+  it("shows nothing in manual mode before shipment: the order looks as before", () => {
     const { container } = render(
       <CourierTrackingContext.Provider value={{ capability: { mode: "manual", message: null } }}>
-        <CourierTrackingPanel order={order()} canEdit {...colors} />
+        <CourierTrackingPanel order={order({ status: "paid", shipmentCourierReference: undefined })} canEdit {...colors} />
       </CourierTrackingContext.Provider>,
     );
     expect(container.innerHTML).toBe("");
+  });
+
+  it.each(["shipped", "completed"] as const)("shows a self-booked %s order's share link with integration off, without inventing a status", (status) => {
+    const link = "https://share.lalamove.com/?PH123&lang=en_PH&sign=a%2Fb";
+    renderPanel(order({ status, shipmentCourierReference: link }), { mode: "manual", message: null });
+    expect(screen.getByText("Courier · Lalamove")).toBeTruthy();
+    expect(screen.getByText("Self-booked · no live status")).toBeTruthy();
+    expect(screen.getByText(/Courier tracking is off in POS/)).toBeTruthy();
+    const open = screen.getByRole("link", { name: "Open share link" });
+    expect(open.getAttribute("href")).toBe(link);
+    expect(open.getAttribute("target")).toBe("_blank");
+    expect(open.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(screen.queryByText(/Picked up|Delivered by courier|Driver assigned/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Link|Refresh/ })).toBeNull();
+  });
+
+  it("shows a legacy http link from before the https rule", () => {
+    renderPanel(order({ shipmentCourierReference: "http://track.example.com/1" }), { mode: "manual", message: null });
+    expect(screen.getByRole("link", { name: "Open share link" }).getAttribute("href")).toBe("http://track.example.com/1");
+  });
+
+  it("explains that live status needs the order ID when tracking is on and nothing is linked", () => {
+    renderPanel(order(), { mode: "enabled", message: null });
+    expect(screen.getByText(/Live status needs the booking's Lalamove order ID/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open share link" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Link Lalamove booking" })).toBeTruthy();
+  });
+
+  it("keeps the share link when the provider lookup fails", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response("Lalamove couldn't find that booking.", { status: 404 }))));
+    renderPanel(order(), { mode: "enabled", message: null });
+    fireEvent.click(screen.getByRole("button", { name: "Link Lalamove booking" }));
+    fireEvent.change(screen.getByLabelText("Lalamove order ID"), { target: { value: "1000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Check booking" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("couldn't find that booking");
+    expect(screen.getByRole("link", { name: "Open share link" }).getAttribute("href")).toBe("https://share.lalamove.com/?abc");
   });
 
   it("never shows for other order types", () => {
@@ -121,13 +186,13 @@ describe("CourierTrackingPanel", () => {
     renderPanel(order({ courierTracking: tracking() }), { mode: "manual", message: null });
     expect(screen.getByText("Picked up by courier")).toBeTruthy();
     expect(screen.getByText(/Courier tracking is off/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Open tracking link" }).getAttribute("href")).toBe("https://share.lalamove.com/?abc");
+    expect(screen.getByRole("link", { name: "Open share link" }).getAttribute("href")).toBe("https://share.lalamove.com/?abc");
     expect(screen.queryByRole("button", { name: /Refresh|Link/ })).toBeNull();
   });
 
   it("says when tracking is on but not set up, and offers no link button", () => {
     renderPanel(order(), { mode: "unavailable", message: "Courier tracking is on but not set up yet." });
-    expect(screen.getByText("Courier tracking is on but not set up yet.")).toBeTruthy();
+    expect(screen.getByText(/Courier tracking is on but not set up yet./)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Link/ })).toBeNull();
   });
 
@@ -196,7 +261,7 @@ describe("CourierTrackingPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Link Lalamove booking" }));
     fireEvent.change(screen.getByLabelText("Lalamove order ID"), { target: { value: "https://share.lalamove.com/?x" } });
     fireEvent.click(screen.getByRole("button", { name: "Check booking" }));
-    expect((screen.getByRole("alert")).textContent).toContain("not the tracking link");
+    expect((screen.getByRole("alert")).textContent).toContain("That's the share link. It's already saved with this shipment");
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 

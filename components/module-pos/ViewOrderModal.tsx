@@ -9,6 +9,7 @@ import { CheckCircleIcon } from "@/icons/index";
 import { DeliveryConfirmationInput, SubmitOutcome, Order, STATUS_LABELS, OrderStatus, formatRefundDeadline, refundMethodOf, isVoidableToday, requestAttemptsLeft } from "@/components/module-pos/types";
 import { ConfirmDeliveryDialog, DeliveryConfirmationDetails, ProofPhoto } from "./ConfirmDeliveryDialog";
 import { CourierTrackingPanel } from "./CourierTrackingPanel";
+import { SHARE_LINK_MAX, validateShareLink } from "./courierTracking";
 import { TransactionSummaryDialog } from "./TransactionSummaryDialog";
 import { renderVariationBadges } from "./utils";
 import { toast } from "@/lib/toast";
@@ -96,7 +97,9 @@ onRejectVoid,
   const [showShipment, setShowShipment] = useState(false);
   const [shipmentReference, setShipmentReference] = useState("");
   const shipmentLink = shipmentReference.trim();
-  const validShipmentLink = /^https?:\/\/[^\s]+$/i.test(shipmentLink) && URL.canParse(shipmentLink);
+  // Issue #106: same rules as api-pos. Shown once something is typed; empty just keeps Confirm disabled.
+  const shipmentLinkError = validateShareLink(shipmentReference);
+  const validShipmentLink = shipmentLinkError === null;
   const shipmentSave = useSingleFlight();
   const savingShipment = shipmentSave.pending;
   const [cancelToConfirm, setCancelToConfirm] = useState(false);
@@ -520,7 +523,7 @@ onRejectVoid,
                 <p className="text-xs font-black uppercase tracking-wider m-0" style={{ color: text }}>{canConfirmShipment ? "Shipped?" : "Delivered?"}</p>
                 <p className="text-[11px] text-gray-500 dark:text-gray-400 m-0">
                   {canConfirmShipment
-                    ? "Mark this order as shipped once the courier has picked it up."
+                    ? "Mark this order as shipped once the courier has picked it up. Booked the rider yourself in Lalamove? Paste its share link."
                     : "Record who received it, with the Lalamove proof or a signed receipt, to complete the order."}
                 </p>
               </div>
@@ -1128,15 +1131,28 @@ onRejectVoid,
               </div>
             </div>
             <div style={{ padding: "24px" }}>
-              <label htmlFor="shipment-courier-reference" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-1">Courier link (required)</label>
-              <input id="shipment-courier-reference" type="url" required maxLength={500}
+              <div className="mb-4 rounded-xl border border-gray-200 dark:border-gray-700 px-3.5 py-3">
+                <p className="text-sm font-semibold m-0" style={{ color: text }}>I booked it myself</p>
+                <p className="text-xs m-0 mt-1 text-gray-500 dark:text-gray-400">
+                  Book the rider in the Lalamove app, then paste that booking&apos;s share link. POS records the
+                  link on this order so anyone can open it. POS doesn&apos;t create or charge another booking.
+                </p>
+              </div>
+              <label htmlFor="shipment-courier-reference" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-1">Lalamove share link (required)</label>
+              <input id="shipment-courier-reference" type="url" inputMode="url" autoComplete="off" spellCheck={false} required maxLength={SHARE_LINK_MAX}
                 className="w-full px-3.5 py-2.5 rounded-xl border text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-500/20 border-gray-200 dark:border-gray-700"
-                aria-describedby="shipment-courier-guide"
-                placeholder="Lalamove tracking link"
+                aria-describedby={shipmentLink && shipmentLinkError ? "shipment-courier-error shipment-courier-guide" : "shipment-courier-guide"}
+                aria-invalid={shipmentLink !== "" && shipmentLinkError !== null}
+                placeholder="https://share.lalamove.com/…"
                 value={shipmentReference} disabled={savingShipment}
                 onChange={(event) => setShipmentReference(event.target.value)} />
+              {shipmentLink !== "" && shipmentLinkError && (
+                <p id="shipment-courier-error" role="alert" className="mt-2 text-xs text-red-700 dark:text-red-300">{shipmentLinkError}</p>
+              )}
               <p id="shipment-courier-guide" className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-                Paste the full tracking link from your Lalamove booking. It will be read-only in Confirm Delivery.
+                In the Lalamove app, open the booking and share its tracking link. Paste the whole link, starting with https://.
+                POS checks only the link&apos;s format. It doesn&apos;t confirm that the booking exists, and it doesn&apos;t turn on live courier status.
+                The link is read-only in Confirm Delivery.
               </p>
             </div>
             <div
