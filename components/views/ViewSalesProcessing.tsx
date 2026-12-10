@@ -84,14 +84,7 @@ type CartItem = Product & { quantity: number };
 
 const mockProducts: Product[] = [];
 
-const toTitleCase = (str: string) => {
-  if (!str) return "";
-  return str
-    .toLowerCase()
-    .replace(/\b[a-z]/g, (char) => char.toUpperCase())
-    .replace(/\s+/g, " ")
-    .trim();
-};
+const normalizeDetails = (str: string) => str.replace(/\s+/g, " ").trim();
 
 const getVariationWeightKg = (variationName: string): number | null => {
   // Mirrors the API: volume sizes (e.g. "301 ML") count 1 mL as 1 g, so 1 L = 1 kg.
@@ -545,11 +538,11 @@ export default function ViewSalesProcessing() {
       if (institutionalWeightKg < minimumInstitutionalWeightKg) {
         newErrors.institutionalWeight = `Institutional orders require at least ${minimumInstitutionalWeightKg} kg. Current order: ${institutionalWeightKg.toFixed(3).replace(/\.?0+$/, "")} kg.`;
       }
-      const resolvedContact = isOrg ? toTitleCase(orgName).trim() : toTitleCase(contactPerson).trim();
-      const normStreet = toTitleCase(street);
-      const normBarangay = toTitleCase(barangay);
-      const normCity = toTitleCase(city);
-      const normProvince = toTitleCase(province);
+      const resolvedContact = isOrg ? normalizeDetails(orgName).trim() : normalizeDetails(contactPerson).trim();
+      const normStreet = normalizeDetails(street);
+      const normBarangay = normalizeDetails(barangay);
+      const normCity = normalizeDetails(city);
+      const normProvince = normalizeDetails(province);
 
       if (isOrg) {
         setOrgName(resolvedContact);
@@ -1741,7 +1734,7 @@ export default function ViewSalesProcessing() {
                         });
                       }
                     }}
-                    onBlur={() => setOrgName(toTitleCase(orgName))}
+                    onBlur={() => setOrgName(normalizeDetails(orgName))}
                     className={cn(errors.orgName && "border-destructive")}
                   />
                   {errors.orgName && <p className="text-xs text-destructive mt-1">{errors.orgName}</p>}
@@ -1759,7 +1752,7 @@ export default function ViewSalesProcessing() {
                         setContactFirstName(e.target.value.replace(/[^a-zA-Z\s.\-]/g, ""));
                         if (errors.contactFirstName) setErrors(prev => { const { contactFirstName, ...rest } = prev; return rest; });
                       }}
-                      onBlur={() => setContactFirstName(toTitleCase(contactFirstName))}
+                      onBlur={() => setContactFirstName(normalizeDetails(contactFirstName))}
                       className={cn(errors.contactFirstName && "border-destructive")}
                     />
                     {errors.contactFirstName && <p className="text-xs text-destructive mt-1">{errors.contactFirstName}</p>}
@@ -1772,7 +1765,7 @@ export default function ViewSalesProcessing() {
                       maxLength={50}
                       value={contactMiddleName}
                       onChange={(e) => setContactMiddleName(e.target.value.replace(/[^a-zA-Z\s.\-]/g, ""))}
-                      onBlur={() => setContactMiddleName(toTitleCase(contactMiddleName))}
+                      onBlur={() => setContactMiddleName(normalizeDetails(contactMiddleName))}
                     />
                   </div>
                   <div>
@@ -1786,7 +1779,7 @@ export default function ViewSalesProcessing() {
                         setContactLastName(e.target.value.replace(/[^a-zA-Z\s.\-]/g, ""));
                         if (errors.contactLastName) setErrors(prev => { const { contactLastName, ...rest } = prev; return rest; });
                       }}
-                      onBlur={() => setContactLastName(toTitleCase(contactLastName))}
+                      onBlur={() => setContactLastName(normalizeDetails(contactLastName))}
                       className={cn(errors.contactLastName && "border-destructive")}
                     />
                     {errors.contactLastName && <p className="text-xs text-destructive mt-1">{errors.contactLastName}</p>}
@@ -1799,7 +1792,7 @@ export default function ViewSalesProcessing() {
                       maxLength={10}
                       value={contactSuffix}
                       onChange={(e) => setContactSuffix(e.target.value.replace(/[^a-zA-Z\s.]/g, ""))}
-                      onBlur={() => setContactSuffix(toTitleCase(contactSuffix))}
+                      onBlur={() => setContactSuffix(normalizeDetails(contactSuffix))}
                     />
                   </div>
                 </div>
@@ -1884,7 +1877,7 @@ export default function ViewSalesProcessing() {
                     if (errors.street) setErrors(prev => { const { street, ...rest } = prev; return rest; });
                   }}
                   onBlur={() => {
-                    setStreet(toTitleCase(street));
+                    setStreet(normalizeDetails(street));
                   }}
                   className={cn(errors.street && "border-destructive")}
                 />
@@ -1924,12 +1917,12 @@ export default function ViewSalesProcessing() {
                   newErrors.institutionalWeight = `Institutional orders require at least ${minimumInstitutionalWeightKg} kg. Current order: ${institutionalWeightKg.toFixed(3).replace(/\.?0+$/, "")} kg.`;
                   isValid = false;
                 }
-                const normOrg = toTitleCase(orgName).trim();
-                const normFirst = toTitleCase(contactFirstName).trim();
-                const normMiddle = toTitleCase(contactMiddleName).trim();
-                const normLast = toTitleCase(contactLastName).trim();
-                const normSuffix = toTitleCase(contactSuffix).trim();
-                const normStreet = toTitleCase(street).trim();
+                const normOrg = normalizeDetails(orgName).trim();
+                const normFirst = normalizeDetails(contactFirstName).trim();
+                const normMiddle = normalizeDetails(contactMiddleName).trim();
+                const normLast = normalizeDetails(contactLastName).trim();
+                const normSuffix = normalizeDetails(contactSuffix).trim();
+                const normStreet = normalizeDetails(street).trim();
 
                 setStreet(normStreet);
 

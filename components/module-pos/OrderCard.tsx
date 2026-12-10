@@ -85,9 +85,9 @@ onRejectVoid,
       onStatusUpdate={onStatusUpdate}
       onCompletePayment={onCompletePayment}
       onConfirmDelivery={onConfirmDelivery}
-      onRequestRefund={onRequestRefund}
+      onRequestRefund={onRequestRefund ? () => { setShowViewModal(false); onRequestRefund(); } : undefined}
       onApplyRefund={onApplyRefund}
-      onRequestVoid={onRequestVoid}
+      onRequestVoid={onRequestVoid ? () => { setShowViewModal(false); onRequestVoid(); } : undefined}
       onApplyVoid={onApplyVoid}
       onRejectVoid={onRejectVoid}
       onRejectRefund={onRejectRefund}
@@ -205,9 +205,9 @@ onRejectVoid,
           onStatusUpdate={onStatusUpdate}
           onCompletePayment={onCompletePayment}
           onConfirmDelivery={onConfirmDelivery}
-          onRequestRefund={onRequestRefund}
+          onRequestRefund={onRequestRefund ? () => { setShowViewModal(false); onRequestRefund(); } : undefined}
           onApplyRefund={onApplyRefund}
-onRequestVoid={onRequestVoid}
+onRequestVoid={onRequestVoid ? () => { setShowViewModal(false); onRequestVoid(); } : undefined}
 onApplyVoid={onApplyVoid}
 onRejectVoid={onRejectVoid}
           onRejectRefund={onRejectRefund}
@@ -504,9 +504,9 @@ onRejectVoid={onRejectVoid}
         onStatusUpdate={onStatusUpdate}
         onCompletePayment={onCompletePayment}
         onConfirmDelivery={onConfirmDelivery}
-        onRequestRefund={onRequestRefund}
+        onRequestRefund={onRequestRefund ? () => { setShowViewModal(false); onRequestRefund(); } : undefined}
         onApplyRefund={onApplyRefund}
-onRequestVoid={onRequestVoid}
+onRequestVoid={onRequestVoid ? () => { setShowViewModal(false); onRequestVoid(); } : undefined}
 onApplyVoid={onApplyVoid}
 onRejectVoid={onRejectVoid}
         onRejectRefund={onRejectRefund}
