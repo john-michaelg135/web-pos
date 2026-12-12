@@ -23,7 +23,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { absoluteUrl, groupNavItems, sidebarItemsFor } from "./SidebarNav";
@@ -77,28 +76,27 @@ export function Sidebar() {
           className="fixed inset-0 bg-background/80 backdrop-blur-sm z-[55] animate-in fade-in duration-200"
         />
       )}
-      <aside className="fixed left-0 top-0 h-full w-[18.5rem] flex flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground z-[60] transition-all duration-300 shadow-xl md:shadow-none animate-in slide-in-from-left duration-300 print:hidden">
+      <aside className="fixed left-0 top-0 h-full w-[18.5rem] flex flex-col sidebar-purple z-[60] transition-all duration-300 shadow-xl md:shadow-none animate-in slide-in-from-left duration-300 print:hidden">
         <SidebarHeader className="h-24 justify-center py-0 pl-3.5 pr-2.5 border-b border-sidebar-border">
           <div className="flex items-center justify-between gap-2">
             <div className="flex-1 min-w-0">
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <div className="flex items-center p-1 rounded-xl hover:bg-sidebar-accent cursor-pointer transition-colors group gap-[11px]">
-                    <BrandLockup system="POS" className="min-w-0 flex-1" />
-                    <ChevronsUpDown className="w-4 h-4 text-muted-foreground shrink-0 group-hover:text-sidebar-foreground transition-colors" />
+                    <BrandLockup system="POS" tone="Dark" short className="min-w-0 flex-1" />
+                    <ChevronsUpDown className="w-4 h-4 text-[#cdb8e6] shrink-0 group-hover:text-white transition-colors" />
                   </div>
                 </DropdownMenuTrigger>
                 {/* The switcher copies CREOMS's (fjdvm/epic-crms components/layout/sidebar-enterprise-header.tsx). */}
                 <DropdownMenuContent
-                  className="w-72 sm:w-80 bg-popover border border-border text-popover-foreground z-[99999] p-2 space-y-1 shadow-xl rounded-xl"
+                  className="sidebar-purple w-80 border border-white/20 z-[99999] p-3 space-y-1 shadow-2xl rounded-2xl"
                   align="start"
                   side="bottom"
                   sideOffset={6}
                 >
-                  <DropdownMenuLabel className="text-[11px] text-muted-foreground font-bold uppercase tracking-wider px-3 py-1.5">
-                    Select Enterprise Module
-                  </DropdownMenuLabel>
-                  <DropdownMenuSeparator className="my-1 bg-border" />
+                  <DropdownMenuLabel className="text-[13px] font-semibold text-[#cdb8e6] px-2 pt-1 pb-2">
+                Select enterprise module
+              </DropdownMenuLabel>
                   {visibleSystems.map((sys) => {
                     const SysIcon = sys.icon;
                     return (
@@ -109,37 +107,33 @@ export function Sidebar() {
                           const url = absoluteUrl(sys.url);
                           leaveForSystem(url);
                         }}
-                        className={`cursor-pointer text-xs flex items-center justify-between p-2.5 rounded-lg transition-all font-medium gap-3 ${
-                          sys.active
-                            ? "bg-violet-500/10 text-violet-700 dark:text-violet-300 font-semibold"
-                            : "hover:bg-accent hover:text-accent-foreground"
-                        }`}
+                        className={`cursor-pointer flex items-center justify-between p-2.5 rounded-xl transition-all gap-3 ${
+                      sys.active
+                        ? "bg-white text-[#2a0f3f] shadow-sm focus:bg-white focus:text-[#2a0f3f]"
+                        : "text-white focus:bg-white/10 focus:text-white"
+                    }`}
                       >
                         <div className="flex items-center gap-3 overflow-hidden min-w-0 flex-1">
                           <div
-                            className={`w-8 h-8 rounded-md flex items-center justify-center shrink-0 transition-colors ${
-                              sys.active
-                                ? "bg-violet-600 text-white shadow-xs"
-                                : "bg-muted text-muted-foreground"
-                            }`}
+                            className={`size-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                          sys.active ? "bg-[#5b2a86] text-white" : "bg-white/10 text-white"
+                        }`}
                           >
-                            <SysIcon className="w-4 h-4 shrink-0" />
+                            <SysIcon className="size-[18px] shrink-0 text-current" />
                           </div>
                           <div className="flex flex-col min-w-0 overflow-hidden flex-1 justify-center gap-0.5">
                             <span
-                              className={`font-semibold text-xs whitespace-normal break-words leading-snug ${
-                                sys.active ? "text-foreground font-bold" : "text-foreground"
-                              }`}
+                              className={"font-semibold text-[13px] whitespace-normal break-words leading-snug"}
                             >
                               {sys.fullName}
                             </span>
-                            <span className="text-[11px] text-muted-foreground whitespace-normal break-words leading-tight">
+                            <span className={`text-xs whitespace-normal break-words leading-tight ${sys.active ? "text-[#6b5a7d]" : "text-[#cdb8e6]"}`}>
                               {sys.desc}
                             </span>
                           </div>
                         </div>
                         {sys.active && (
-                          <div className="w-5 h-5 rounded-full bg-violet-600 text-white flex items-center justify-center shrink-0 ml-2 shadow-xs">
+                          <div className="size-6 rounded-full bg-[#5b2a86] text-white flex items-center justify-center shrink-0 ml-2">
                             <Check className="w-3 h-3 stroke-[3]" />
                           </div>
                         )}
@@ -154,7 +148,7 @@ export function Sidebar() {
                 variant="ghost"
                 size="icon"
                 onClick={() => setOpenMobile(false)}
-                className="text-muted-foreground hover:text-sidebar-foreground h-8 w-8 rounded-lg shrink-0 cursor-pointer"
+                className="text-[#cdb8e6] hover:text-white h-8 w-8 rounded-lg shrink-0 cursor-pointer"
                 title="Close Sidebar"
               >
                 <X className="w-5 h-5" />
@@ -174,7 +168,7 @@ export function Sidebar() {
                     {group.label && (
                       <li
                         aria-hidden
-                        className={`pb-1.5 pl-2.5 text-[11px] font-semibold tracking-wide text-zinc-400 list-none ${
+                        className={`pb-1.5 pl-2.5 text-[13px] font-medium text-[#cdb8e6]/80 list-none ${
                           index === 0 ? "pt-1" : "pt-[18px]"
                         }`}
                       >
@@ -192,7 +186,7 @@ export function Sidebar() {
                           <SidebarMenuButton
                             asChild
                             isActive={isActive}
-                            className="h-auto w-full flex items-center gap-2 px-2.5 py-[9px] rounded-lg text-[15px] font-medium text-sidebar-foreground transition-colors data-[active=true]:font-semibold data-[active=true]:text-sidebar-accent-foreground"
+                            className="h-auto w-full flex items-center gap-2 px-3 py-[10px] rounded-xl text-[15px] font-medium text-sidebar-foreground transition-colors data-[active=true]:bg-white data-[active=true]:font-semibold data-[active=true]:text-[#2a0f3f] data-[active=true]:shadow-sm data-[active=true]:hover:bg-white data-[active=true]:hover:text-[#2a0f3f]"
                           >
                             <Link
                               href={item.href}
@@ -207,7 +201,7 @@ export function Sidebar() {
                               {restricted.includes(item.name) && (
                                 <Lock
                                   aria-label="No permission"
-                                  className="ml-auto size-3.5 shrink-0 text-muted-foreground"
+                                  className="ml-auto size-3.5 shrink-0 opacity-70"
                                 />
                               )}
                             </Link>
@@ -222,7 +216,7 @@ export function Sidebar() {
           </SidebarGroup>
         </SidebarContent>
 
-        <SidebarFooter className="py-3.5 pl-4 pr-3 border-t border-sidebar-border">
+        <SidebarFooter className="p-3">
           <SidebarProfileFooter />
         </SidebarFooter>
 

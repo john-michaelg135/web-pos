@@ -3,7 +3,6 @@
 import React, { useState } from "react";
 import { Loader2, LogOut } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -35,30 +34,35 @@ export function SidebarProfileFooter() {
     .toUpperCase();
 
   return (
-    <div className="w-full space-y-3">
-      <div className="flex items-center gap-3 rounded-xl border border-sidebar-border bg-background p-3 shadow-xs">
-        <Avatar className="size-12 shrink-0">
-          <AvatarFallback className="bg-primary text-primary-foreground text-sm font-semibold">
-            {initials}
-          </AvatarFallback>
-        </Avatar>
-        <div className="min-w-0 flex-1 space-y-0.5">
-          <p className="truncate text-sm font-bold leading-tight text-zinc-900">{name}</p>
-          <p className="truncate text-xs leading-tight text-zinc-500">{username}</p>
-          <p className="truncate text-xs leading-tight text-zinc-500">{email || "No email"}</p>
-          <Badge variant="secondary" className="mt-1 w-fit px-2 py-0 text-[11px] font-semibold">
-            {role}
-          </Badge>
-        </div>
+    // One compact card on the purple sidebar: who is signed in, and Log out beside them (owner's design, 2026-12-12).
+    <div className="flex w-full items-center gap-3 rounded-2xl bg-white/10 p-3">
+      <Avatar className="size-11 shrink-0">
+        <AvatarFallback className="bg-[#cdb8e6] text-[#2a0f3f] text-sm font-semibold">
+          {initials}
+        </AvatarFallback>
+      </Avatar>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[15px] font-semibold leading-tight text-white" title={email || undefined}>
+          {name}
+        </p>
+        <p className="truncate text-xs leading-tight text-[#e5d8f3]">
+          <span>{role}</span> · <span>{username}</span>
+        </p>
       </div>
 
       {/* The dialog's button submits this form; disabling a button in its own onClick would cancel the submission. */}
       <form id="logout-form" action={LOGOUT_PATH} method="post" onSubmit={() => { clearRevisits(); setLoggingOut(true); }} />
       <Dialog>
         <DialogTrigger asChild>
-          <Button type="button" variant="outline" className="w-full">
-            <LogOut aria-hidden />
-            Log out
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Log out"
+            title="Log out"
+            className="size-10 shrink-0 rounded-xl border border-white/25 text-white hover:bg-white/10 hover:text-white"
+          >
+            <LogOut aria-hidden className="size-[18px]" />
           </Button>
         </DialogTrigger>
         <DialogContent
