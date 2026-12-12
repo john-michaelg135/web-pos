@@ -44,10 +44,10 @@ describe("sidebar", () => {
   it("shows Location Management under an ADMIN group at the bottom, highlighted on its page", () => {
     pathname = "/location-management";
     const html = render(["Dashboard", "Sales Reports", "Location Management"]);
-    const labels = [...html.matchAll(/<li aria-hidden="true" class="[^"]*">([A-Z]+)<\/li>/g)].map((m) => m[1]);
+    const labels = [...html.matchAll(/<li aria-hidden="true" class="[^"]*">([A-Za-z]+)<\/li>/g)].map((m) => m[1]);
 
     expect(linkTexts(html)).toEqual(["Dashboard", "Probe", "Sales Reports", "Location Management"]);
-    expect(labels).toEqual(["OVERVIEW", "INSIGHTS", "ADMIN"]);
+    expect(labels).toEqual(["Overview", "Insights", "Admin"]);
     expect(html).toContain('href="/location-management"');
     expect(activeLinks(html)).toEqual(["Location Management"]);
   });
@@ -56,7 +56,7 @@ describe("sidebar", () => {
     const html = render(["Dashboard", "Sales Reports"]);
 
     expect(html).not.toContain("Location Management");
-    expect(html).not.toContain("ADMIN");
+    expect(html).not.toContain(">Admin</li>");
   });
 
   it("shows all seven Modules when all are allowed, with Probe after the Dashboard", () => {
@@ -67,25 +67,25 @@ describe("sidebar", () => {
 
   it("groups the Modules under OVERVIEW, SALES, CATALOG and INSIGHTS, with the Dashboard under OVERVIEW on top", () => {
     const html = render(navItemsFor(["Dashboard", "Sales Processing", "Order Management", "Product Management", "Stock Management", "Sales Reports"]).map((i) => i.name));
-    const labels = [...html.matchAll(/<li aria-hidden="true" class="[^"]*">([A-Z]+)<\/li>/g)].map((m) => m[1]);
+    const labels = [...html.matchAll(/<li aria-hidden="true" class="[^"]*">([A-Za-z]+)<\/li>/g)].map((m) => m[1]);
 
-    expect(labels).toEqual(["OVERVIEW", "SALES", "CATALOG", "INSIGHTS"]);
-    expect(html.indexOf("OVERVIEW")).toBeLessThan(html.indexOf("Dashboard"));
-    expect(html.indexOf("Dashboard")).toBeLessThan(html.indexOf("SALES"));
+    expect(labels).toEqual(["Overview", "Sales", "Catalog", "Insights"]);
+    expect(html.indexOf("Overview")).toBeLessThan(html.indexOf("Dashboard"));
+    expect(html.indexOf("Dashboard")).toBeLessThan(html.indexOf("Sales"));
   });
 
   it("leaves out a group label when the Staff member holds none of its Modules", () => {
     const html = render(["Dashboard", "Sales Processing", "Sales Reports"]);
-    const labels = [...html.matchAll(/<li aria-hidden="true" class="[^"]*">([A-Z]+)<\/li>/g)].map((m) => m[1]);
+    const labels = [...html.matchAll(/<li aria-hidden="true" class="[^"]*">([A-Za-z]+)<\/li>/g)].map((m) => m[1]);
 
-    expect(labels).toEqual(["OVERVIEW", "SALES", "INSIGHTS"]);
+    expect(labels).toEqual(["Overview", "Sales", "Insights"]);
   });
 
   it("keeps OVERVIEW for Probe alone without the Dashboard", () => {
     const html = render(["Sales Processing"]);
 
     expect(linkTexts(html)).toEqual(["Probe", "Sales Processing"]);
-    expect(html).toContain("OVERVIEW");
+    expect(html).toContain("Overview");
   });
 
   it("spaces items 4px apart with an 8px icon gap, as CREOMS renders them", () => {

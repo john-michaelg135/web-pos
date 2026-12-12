@@ -47,13 +47,13 @@ const ICONS: Record<(typeof MODULES)[number]["name"], LucideIcon> = {
 };
 
 const GROUPS: Record<(typeof MODULES)[number]["name"], string> = {
-  Dashboard: "OVERVIEW",
-  "Sales Processing": "SALES",
-  "Order Management": "SALES",
-  "Product Management": "CATALOG",
-  "Stock Management": "CATALOG",
-  "Sales Reports": "INSIGHTS",
-  "Location Management": "ADMIN",
+  Dashboard: "Overview",
+  "Sales Processing": "Sales",
+  "Order Management": "Sales",
+  "Product Management": "Catalog",
+  "Stock Management": "Catalog",
+  "Sales Reports": "Insights",
+  "Location Management": "Admin",
 };
 
 /** The seven Modules in sidebar order. */
@@ -69,14 +69,14 @@ export const navItemsFor = (allowedModules: readonly string[]): NavItem[] =>
   mainNavItems.filter((item) => allowedModules.includes(item.name));
 
 /** Probe (issue #39): opened by Role, not by a Module, so it isn't among the seven. */
-export const probeNavItem: NavItem = { group: "OVERVIEW", name: "Probe", href: PROBE_PATH, icon: Sparkles };
+export const probeNavItem: NavItem = { group: "Overview", name: "Probe", href: PROBE_PATH, icon: Sparkles };
 
 /** The sidebar for this Staff member: their Modules, with Probe under OVERVIEW right after the Dashboard when their Role opens it. */
 export function sidebarItemsFor(allowedModules: readonly string[], role: string | undefined): NavItem[] {
   const items = navItemsFor(allowedModules);
   if (!mayOpenProbe(role)) return items;
 
-  const afterOverview = items.findIndex((item) => item.group !== "OVERVIEW");
+  const afterOverview = items.findIndex((item) => item.group !== "Overview");
   const at = afterOverview === -1 ? items.length : afterOverview;
 
   return [...items.slice(0, at), probeNavItem, ...items.slice(at)];
