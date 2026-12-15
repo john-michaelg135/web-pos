@@ -236,3 +236,19 @@ describe("Manage → Settings page", () => {
     expect(api.get).toHaveBeenCalledWith("/api-pos/manage/settings/pricing/senior-pwd-discount");
   });
 });
+
+describe("CREOMS sidebar dimensions", () => {
+  it("renders CREOMS's measured paddings and draws no scrollbar on the nav list", () => {
+    const html = renderToStaticMarkup(
+      <StaffProvider staff={staff("Manager")} modules={["Sales Processing"]}>
+        <SidebarProvider><Sidebar /></SidebarProvider>
+      </StaffProvider>,
+    );
+    const content = html.match(/<div[^>]*data-sidebar="content"[^>]*>/)?.[0] ?? "";
+    expect(content).toContain("px-3 py-4");
+    expect(content).toContain("[scrollbar-width:none]");
+    expect(content).toContain("[&amp;::-webkit-scrollbar]:hidden");
+    expect(html.match(/<div[^>]*data-sidebar="group"[^>]*>/)?.[0]).toContain("p-2");
+    expect(html.match(/<div[^>]*data-sidebar="footer"[^>]*>/)?.[0]).toContain("p-2");
+  });
+});

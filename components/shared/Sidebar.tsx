@@ -162,8 +162,14 @@ export function Sidebar() {
           </div>
         </SidebarHeader>
 
-        <SidebarContent className="px-3 py-4 overflow-y-auto">
-          <SidebarGroup className="p-0">
+        {/*
+          Pixel values measured from CREOMS (fjdvm/epic-crms components/layout/sidebar.tsx). Its primitives use the
+          named tokens p-sm/gap-sm/gap-xs, which Tailwind v4 sorts after numeric overrides, so they win: the nav group
+          keeps 8px padding (CREOMS's p-0 loses), and the footer 8px (its p-3 loses). The list still scrolls by wheel,
+          touch and keyboard, but draws no scrollbar, as in CREOMS.
+        */}
+        <SidebarContent className="px-3 py-4 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <SidebarGroup className="p-2">
             <SidebarGroupContent>
               {/* 4px between items and 8px between icon and label: what CREOMS renders, where its gap-xs/gap-sm win over gap-0.5/gap-3. */}
               <SidebarMenu className="gap-1">
@@ -220,7 +226,7 @@ export function Sidebar() {
           </SidebarGroup>
         </SidebarContent>
 
-        <SidebarFooter className="p-3">
+        <SidebarFooter className="p-2">
           <SidebarProfileFooter />
         </SidebarFooter>
 
