@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CalendarDays, Check, History, Loader2, Lock, Package, RefreshCw, Scale, ShieldCheck } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -15,10 +15,11 @@ import { compactSubtabClass, subtabClass, subtabListClass } from "@/components/u
 import { useAuth } from "@/context/AuthContext";
 import {
   GRANTABLE_SUBTABS, MANAGE_SUBTABS, SENIOR_PWD_MANAGE_URL, WEEKDAYS, describeDays, manageApi, manilaDateTime, sameDays,
-  subtabLabel, useManageAccess, wholeNumber, type ManageSubtab, type ManagerGrant, type OrdersSetting,
+  SUBTAB_READS, prefetchManage, subtabLabel, useManageAccess, useManageRead, wholeNumber, type ManageSubtab, type ManagerGrant, type OrdersSetting,
   type ReportScheduleChange, type ReportsSetting, type StocksSetting,
 } from "@/lib/manage";
-import { isAbort } from "@/lib/shared-read";
+import { invalidateRevisits } from "@/lib/revisit-cache";
+import { useRevisitScope } from "@/lib/useRevisitRead";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
@@ -26,24 +27,17 @@ type Load<T> = { state: "loading" } | { state: "failed"; reason: string } | { st
 
 const message = (error: unknown, fallback: string) => (error instanceof Error && error.message ? error.message : fallback);
 
-/** Reads one setting; `reload` asks again. Never shows a value api-pos didn't send. */
-function useSetting<T>(read: (signal: AbortSignal) => Promise<T>, fallback: string) {
-  const [load, setLoad] = useState<Load<T>>({ state: "loading" });
-  const [key, setKey] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    read(controller.signal).then(
-      (value) => setLoad({ state: "ready", value }),
-      (error) => { if (!isAbort(error)) setLoad({ state: "failed", reason: message(error, fallback) }); },
-    );
-    return () => controller.abort();
-    // `read` is a stable module function per subtab.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-
-  const reload = useCallback(() => { setLoad({ state: "loading" }); setKey((k) => k + 1); }, []);
-  return { load, setLoad, reload };
+/**
+ * Reads one setting through the kept copies (lib/manage.ts useManageRead): a revisit or a subtab switch paints the
+ * last answer at once while one read checks it. Never shows a value api-pos didn't send.
+ */
+function useSetting<T>(key: string, read: (signal: AbortSignal) => Promise<T>) {
+  const r = useManageRead<T>("manage-settings", key, read);
+  const load: Load<T> = r.data !== null ? { state: "ready", value: r.data }
+    : r.error !== null ? { state: "failed", reason: r.error }
+    : { state: "loading" };
+  const setLoad = (next: Load<T>) => { if (next.state === "ready") r.set(next.value); };
+  return { load, setLoad, reload: r.reload };
 }
 
 function SectionCard({ icon, title, description, children }: { icon: ReactNode; title: string; description: ReactNode; children: ReactNode }) {
@@ -149,7 +143,7 @@ function NumberSetting({
 // ── Orders ──
 
 function OrdersTab() {
-  const { load, setLoad, reload } = useSetting<OrdersSetting>(manageApi.orders, "The institutional minimum could not be loaded.");
+  const { load, setLoad, reload } = useSetting<OrdersSetting>("settings/orders", manageApi.orders);
 
   return (
     <SectionCard
@@ -195,7 +189,7 @@ function OrdersTab() {
 // ── Stocks ──
 
 function StocksTab() {
-  const { load, setLoad, reload } = useSetting<StocksSetting>(manageApi.stocks, "The low-stock threshold could not be loaded.");
+  const { load, setLoad, reload } = useSetting<StocksSetting>("settings/stocks", manageApi.stocks);
 
   return (
     <SectionCard
@@ -203,7 +197,7 @@ function StocksTab() {
       title="Low-stock threshold"
       description={
         <>
-          An item is low stock when its quantity is <strong>below</strong> this number: at a threshold of 20, 19 is low and
+          An item is low stock when its quantity is{" "}<strong>below</strong>{" "}this number: at a threshold of 20, 19 is low and
           20 is not. An item with its own threshold keeps it and ignores this one. 0 turns the store-wide threshold off.
           Stock Management and the low-stock alerts use the saved value; an alert is raised the next time an item&apos;s
           stock changes.
@@ -235,6 +229,8 @@ function StocksTab() {
             onSave={async (threshold) => {
               const saved = await manageApi.saveStocks(threshold);
               setLoad({ state: "ready", value: saved });
+              // Stock Management's kept rows were classed with the old threshold.
+              invalidateRevisits(["stock-levels"]);
               toast.success(saved.threshold === 0 ? "The store-wide low-stock threshold is off." : `Items below ${saved.threshold} units are now low stock.`);
             }}
           />
@@ -276,8 +272,8 @@ export function DaySelector({ value, onChange, disabled }: { value: readonly str
 }
 
 function ReportsTab() {
-  const { load, setLoad, reload } = useSetting<ReportsSetting>(manageApi.reports, "The Sales Summary schedule could not be loaded.");
-  const history = useSetting<{ changes: ReportScheduleChange[] }>(manageApi.reportHistory, "The schedule history could not be loaded.");
+  const { load, setLoad, reload } = useSetting<ReportsSetting>("settings/reports", manageApi.reports);
+  const history = useSetting<{ changes: ReportScheduleChange[] }>("settings/reports/history", manageApi.reportHistory);
   const [days, setDays] = useState<string[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -438,7 +434,7 @@ function GrantRow({ manager, onSaved }: { manager: ManagerGrant; onSaved: (saved
 }
 
 function AccessTab() {
-  const { load, setLoad, reload } = useSetting(manageApi.grants, "The Managers could not be loaded.");
+  const { load, setLoad, reload } = useSetting("access/grants", manageApi.grants);
 
   return (
     <SectionCard
@@ -517,6 +513,18 @@ export function ViewManageSettings() {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
+  const scope = useRevisitScope();
+  const granted = access.subtabs.join(",");
+
+  // While the first subtab shows, read the others in the background, so switching to them paints at once.
+  useEffect(() => {
+    if (!granted || !scope) return;
+    const timer = setTimeout(() => {
+      for (const key of granted.split(",") as ManageSubtab[])
+        for (const read of SUBTAB_READS[key]) prefetchManage("manage-settings", scope, read.key, read.load);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [granted, scope]);
 
   if (access.loading) return <ManageSettingsSkeleton />;
   if (access.error && access.subtabs.length === 0) {

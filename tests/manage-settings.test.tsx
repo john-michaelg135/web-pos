@@ -20,6 +20,7 @@ import { DaySelector, ViewManageSettings } from "@/components/views/ViewManageSe
 import { StaffProvider } from "@/context/AuthContext";
 import { describeDays, wholeNumber } from "@/lib/manage";
 import { MANAGE_PATH, rolesForPath } from "@/lib/portal/modules";
+import { effectsOfWrite, resetRevisitsForTests } from "@/lib/revisit-cache";
 import { mayOpenManage } from "@/lib/portal/roles";
 
 const staff = (role: string, username = role.toLowerCase().replace(/ /g, ".")) =>
@@ -48,6 +49,7 @@ const page = (role: string, username?: string) =>
 
 afterEach(() => {
   cleanup();
+  resetRevisitsForTests();
   routes.clear();
   calls.length = 0;
   nav.params = new URLSearchParams();
@@ -250,5 +252,70 @@ describe("CREOMS sidebar dimensions", () => {
     expect(content).toContain("[&amp;::-webkit-scrollbar]:hidden");
     expect(html.match(/<div[^>]*data-sidebar="group"[^>]*>/)?.[0]).toContain("p-2");
     expect(html.match(/<div[^>]*data-sidebar="footer"[^>]*>/)?.[0]).toContain("p-2");
+  });
+});
+
+describe("Settings load speed", () => {
+  const orders = { minimumKg: 20, unit: "kg", max: 10000, saved: false };
+  const stocks = { threshold: 50, unit: "units", max: 100000, saved: false, itemOverrides: 0 };
+
+  it("paints a revisited subtab from the kept answer at once, then checks it once in the background", async () => {
+    mockFetch();
+    routes.set("GET /api-pos/manage/settings/orders", { body: orders });
+    routes.set("GET /api-pos/manage/settings/stocks", { body: stocks });
+    routes.set("GET /api-pos/manage/settings/reports", { body: { days: [], summary: "No days", cutoffTime: "10:00 PM", timeZone: "Asia/Manila", nextRunAt: null, changedByName: null, changedAt: null } });
+    routes.set("GET /api-pos/manage/settings/reports/history", { body: { changes: [] } });
+    routes.set("GET /api-pos/manage/access/grants", { body: { grantable: [], managers: [] } });
+    page("General Manager");
+    await screen.findByText("20 kg");
+    cleanup();
+
+    routes.set("GET /api-pos/manage/settings/orders", { body: { ...orders, minimumKg: 22, saved: true } });
+    page("General Manager");
+    expect(screen.getByText("20 kg")).toBeTruthy(); // first render: no skeleton
+    expect(await screen.findByText("22 kg")).toBeTruthy();
+  });
+
+  it("reads the other granted subtabs ahead, so switching paints without waiting", async () => {
+    mockFetch();
+    routes.set("GET /api-pos/manage/access/me", { body: { role: "Manager", isGeneralManager: false, subtabs: ["orders", "stocks"] } });
+    routes.set("GET /api-pos/manage/settings/orders", { body: orders });
+    routes.set("GET /api-pos/manage/settings/stocks", { body: stocks });
+    page("Manager", "fast.manager");
+    await screen.findByText("20 kg");
+    await waitFor(() => expect(calls.some((c) => c.url === "/api-pos/manage/settings/stocks")).toBe(true), { timeout: 2000 });
+    expect(calls.some((c) => c.url.includes("/access/grants") || c.url.includes("/reports"))).toBe(false);
+  });
+
+  it("asks a Manager's access once: the page reuses the sidebar's answer", async () => {
+    mockFetch();
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn(), onchange: null, dispatchEvent: vi.fn() }));
+    routes.set("GET /api-pos/manage/access/me", { body: { role: "Manager", isGeneralManager: false, subtabs: ["orders"] } });
+    routes.set("GET /api-pos/manage/settings/orders", { body: orders });
+    render(
+      <StaffProvider staff={staff("Manager", "one.ask")} modules={["Sales Processing"]}>
+        <SidebarProvider><Sidebar /></SidebarProvider>
+      </StaffProvider>,
+    );
+    await waitFor(() => expect(calls.filter((c) => c.url.endsWith("/access/me"))).toHaveLength(1));
+    cleanup();
+    page("Manager", "one.ask");
+    expect(screen.queryByLabelText("Loading Settings")).toBeNull(); // tabs show at once
+    expect((await screen.findAllByRole("tab")).map((t) => t.textContent)).toEqual(["Orders"]);
+  });
+
+  it("a saved threshold makes Stock Management read its rows again", () => {
+    expect(effectsOfWrite("/api-pos/manage/settings/stocks")).toEqual(["manage-settings", "stock-levels"]);
+    expect(effectsOfWrite("/api-pos/manage/settings/pricing/senior-pwd-discount")).toEqual(["manage-settings"]);
+    expect(effectsOfWrite("/api-pos/manager-pin")).toEqual([]);
+  });
+
+  it("keeps a space on both sides of the bold word in the Stocks explanation", async () => {
+    mockFetch();
+    nav.params = new URLSearchParams("tab=stocks");
+    routes.set("GET /api-pos/manage/settings/stocks", { body: stocks });
+    page("General Manager");
+    const bold = await screen.findByText("below");
+    expect(bold.parentElement!.textContent).toContain("quantity is below this number");
   });
 });

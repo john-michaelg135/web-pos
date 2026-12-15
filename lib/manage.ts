@@ -3,10 +3,12 @@
 // Issue #164: Manage → Settings. api-pos keeps the settings and the General Manager's grants and checks the caller on
 // every read and write; this file only asks it and words the answers.
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { isGeneralManager, mayOpenManage } from "@/lib/portal/roles";
+import { recallRevisit, rememberRevisit, revisitGeneration, type RevisitResource } from "@/lib/revisit-cache";
 import { isAbort, sharedRead } from "@/lib/shared-read";
+import { useRevisitScope } from "@/lib/useRevisitRead";
 
 export type ManageSubtab = "orders" | "stocks" | "reports" | "pricing" | "access";
 
@@ -141,38 +143,111 @@ export const manageApi = {
     put<ManagerGrant>(`/access/grants/${encodeURIComponent(portalUserId)}`, { subtabs }),
 };
 
-/** Who may open which subtab. Reads once per person and shares the answer between the sidebar and the page. */
-export function readManageAccess(who: string, options: { fresh?: boolean; signal?: AbortSignal } = {}) {
-  return sharedRead(`${MANAGE_API}/access/me`, (signal) => manageApi.access(signal), { scope: who, ...options });
+// ── Kept reads (lib/revisit-cache.ts) ──
+//
+// Opening Settings, switching subtabs and coming back paint the last answer at once instead of a skeleton, and one
+// read in the background replaces it. Kept per signed-in reader, in this tab's memory only, for a few minutes.
+
+const readKey = (resource: RevisitResource, key: string, generation: number) => `${resource}|${key}|g${generation}`;
+
+export type ManageRead<T> = {
+  /** The latest answer, kept or fresh; null before the first. */
+  data: T | null;
+  /** Why the read failed, when there is nothing to show (a failed refresh keeps the kept answer on screen). */
+  error: string | null;
+  /** Shows a value api-pos just returned from a save, and keeps it for the next visit. */
+  set: (value: T) => void;
+  reload: () => void;
+};
+
+export function useManageRead<T>(resource: RevisitResource, key: string, load: (signal: AbortSignal) => Promise<T>, enabled = true): ManageRead<T> {
+  const scope = useRevisitScope();
+  const [state, setState] = useState<{ for: string; data: T | null; error: string | null }>(() => ({
+    for: `${scope}|${key}`,
+    data: recallRevisit<T>(resource, scope, key)?.value ?? null,
+    error: null,
+  }));
+  const [tick, setTick] = useState(0);
+
+  // Another reader or key: start from what is kept for it, never from the previous one's answer.
+  const id = `${scope}|${key}`;
+  if (state.for !== id) setState({ for: id, data: recallRevisit<T>(resource, scope, key)?.value ?? null, error: null });
+
+  useEffect(() => {
+    if (!enabled || !scope) return;
+    const generation = revisitGeneration(resource);
+    const controller = new AbortController();
+    sharedRead(readKey(resource, key, generation), load, { scope, signal: controller.signal }).then(
+      (value) => {
+        rememberRevisit(resource, scope, key, value, generation);
+        setState({ for: `${scope}|${key}`, data: value, error: null });
+      },
+      (error) => {
+        if (isAbort(error)) return;
+        const reason = error instanceof Error && error.message ? error.message : "Settings could not be loaded. Try again.";
+        // Refused: never keep showing what this reader may no longer see. Otherwise keep the kept answer.
+        const refused = error instanceof ManageError && (error.status === 401 || error.status === 403);
+        setState((s) => ({ for: `${scope}|${key}`, data: refused ? null : s.data, error: refused || s.data === null ? reason : null }));
+      },
+    );
+    return () => controller.abort();
+    // `load` is a stable module function per key.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, scope, key, resource, tick]);
+
+  const set = useCallback((value: T) => {
+    rememberRevisit(resource, scope, key, value, revisitGeneration(resource));
+    setState({ for: `${scope}|${key}`, data: value, error: null });
+  }, [resource, scope, key]);
+  const reload = useCallback(() => {
+    setState((s) => ({ ...s, error: null }));
+    setTick((t) => t + 1);
+  }, []);
+
+  return { data: state.data, error: state.error, set, reload };
 }
+
+/** Reads one answer into the kept copies ahead of time, unless a recent one is already kept. Errors are ignored. */
+export function prefetchManage<T>(resource: RevisitResource, scope: string, key: string, load: (signal: AbortSignal) => Promise<T>): void {
+  if (!scope || recallRevisit(resource, scope, key)) return;
+  const generation = revisitGeneration(resource);
+  sharedRead(readKey(resource, key, generation), load, { scope })
+    .then((value) => { rememberRevisit(resource, scope, key, value, generation); })
+    .catch(() => undefined);
+}
+
+/** The reads behind each subtab, so the page can load the others while the first one is shown. */
+export const SUBTAB_READS: Record<ManageSubtab, { key: string; load: (signal: AbortSignal) => Promise<unknown> }[]> = {
+  orders: [{ key: "settings/orders", load: (s) => manageApi.orders(s) }],
+  stocks: [{ key: "settings/stocks", load: (s) => manageApi.stocks(s) }],
+  reports: [
+    { key: "settings/reports", load: (s) => manageApi.reports(s) },
+    { key: "settings/reports/history", load: (s) => manageApi.reportHistory(s) },
+  ],
+  // The Senior/PWD card reads its own rule.
+  pricing: [],
+  access: [{ key: "access/grants", load: (s) => manageApi.grants(s) }],
+};
 
 export type ManageAccessState = { loading: boolean; subtabs: ManageSubtab[]; error: string | null };
 
+const ALL_SUBTABS = MANAGE_SUBTABS.map((t) => t.key);
+
 /**
  * The subtabs this person opens. The General Manager has all five at once (the Role decides); a Manager's come from
- * api-pos, so the sidebar shows Settings only once a grant is confirmed. Other Roles never ask.
+ * api-pos, so the sidebar shows Settings only once a grant is confirmed. The sidebar's answer is kept, so the page
+ * opened from it starts with the same answer instead of asking again first. Other Roles never ask.
  */
 export function useManageAccess(): ManageAccessState {
   const { user } = useAuth();
   const role = user?.role;
-  const who = user?.username ?? "";
   const asks = mayOpenManage(role) && !isGeneralManager(role);
-  const [state, setState] = useState<{ for: string; subtabs: ManageSubtab[]; error: string | null } | null>(null);
+  const read = useManageRead<ManageAccess>("manage-access", "access/me", (signal) => manageApi.access(signal), asks);
 
-  useEffect(() => {
-    if (!asks) return;
-    const controller = new AbortController();
-    readManageAccess(who, { signal: controller.signal }).then(
-      (access) => setState({ for: who, subtabs: access.subtabs, error: null }),
-      (error) => { if (!isAbort(error)) setState({ for: who, subtabs: [], error: error instanceof Error ? error.message : String(error) }); },
-    );
-    return () => controller.abort();
-  }, [asks, who]);
-
-  if (isGeneralManager(role)) return { loading: false, subtabs: MANAGE_SUBTABS.map((t) => t.key), error: null };
+  if (isGeneralManager(role)) return { loading: false, subtabs: ALL_SUBTABS, error: null };
   if (!asks) return { loading: false, subtabs: [], error: null };
-  if (!state || state.for !== who) return { loading: true, subtabs: [], error: null };
-  return { loading: false, subtabs: state.subtabs, error: state.error };
+  if (read.data) return { loading: false, subtabs: read.data.subtabs, error: null };
+  return { loading: read.error === null, subtabs: [], error: read.error };
 }
 
 /** "Dec 15, 2026, 10:00 PM" in Manila time, whatever the device's zone. */
