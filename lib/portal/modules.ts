@@ -1,4 +1,4 @@
-import { PROBE_ROLES, SUPER_ROLES } from "./roles";
+import { MANAGE_ROLES, PROBE_ROLES, SUPER_ROLES } from "./roles";
 
 /** The seven Modules, named as the Enterprise Portal seeds them, in sidebar order. */
 export const MODULES = [
@@ -16,6 +16,9 @@ const STARTING_CASH = "/manager/starting-cash";
 
 /** Probe belongs to no Module either; the Role guard owns it (issue #39). */
 export const PROBE_PATH = "/probe";
+
+/** Manage → Settings belongs to no Module: the Role guard lets its Roles in, and the page and api-pos check the grants (issue #164). */
+export const MANAGE_PATH = "/manage/settings";
 
 const MANAGER_ROLES = ["POS Manager", "Manager"];
 
@@ -50,6 +53,7 @@ const MODULES_FOR_ROLE: Record<string, readonly string[]> = {
 const ROLES_FOR_PAGE: Record<string, string[]> = {
   [STARTING_CASH]: ["Cashier", ...MANAGER_ROLES, ...SUPER_ROLES],
   [PROBE_PATH]: [...PROBE_ROLES],
+  ["/manage"]: [...MANAGE_ROLES],
 };
 
 const under = (pathname: string, base: string) =>

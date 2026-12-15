@@ -32,6 +32,7 @@ import { SidebarProfileFooter } from "./SidebarProfileFooter";
 import { useAuth } from "@/context/AuthContext";
 import { MODULES } from "@/lib/portal/modules";
 import { useNavClick, useNavigationPending } from "./NavigationPending";
+import { useManageAccess } from "@/lib/manage";
 
 export function Sidebar() {
   const pathname = usePathname();
@@ -40,6 +41,8 @@ export function Sidebar() {
     useSidebar();
   const [mounted, setMounted] = useState(false);
   const visibleSystems = useVisibleSystems();
+  // Issue #164: the General Manager always; a Manager only once api-pos says they hold a grant.
+  const manage = useManageAccess();
 
   React.useEffect(() => {
     setMounted(true);
@@ -66,6 +69,7 @@ export function Sidebar() {
   const visibleNavItems = sidebarItemsFor(
     MODULES.map((m) => m.name).filter((name) => can(name) || restricted.includes(name)),
     user?.role,
+    manage.subtabs.length > 0,
   );
 
   return (

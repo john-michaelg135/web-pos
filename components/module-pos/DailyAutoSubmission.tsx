@@ -1,5 +1,6 @@
 "use client";
 
+import { describeDays } from "@/lib/manage";
 import { useCallback, useEffect, useState } from "react";
 import axios from "axios";
 import { CalendarClock, ChevronDown, RotateCw } from "lucide-react";
@@ -43,7 +44,10 @@ export interface ScheduledSummaryStatus {
   cutoffTime: string;
   timeZone: string;
   scope: string;
-  nextRunAt: string;
+  /** Null when no day is selected in Manage → Settings → Reports (issue #164). */
+  nextRunAt: string | null;
+  /** The Manila weekdays it is sent on, Monday first; absent from an older api-pos (every day). */
+  days?: string[];
   runs: ScheduledRun[];
 }
 
@@ -140,7 +144,9 @@ export function DailyAutoSubmission() {
   const attention = status.runs.filter(canRetry).length;
   const summary = !status.enabled
     ? status.message ?? "The daily auto-submission is off."
-    : `Emailed${status.recipient ? ` to ${status.recipient}` : ""} every day at ${status.cutoffTime} (${status.timeZone}), covering midnight up to the cutoff. Next: ${manilaTime(status.nextRunAt)}.`;
+    : status.message ?? !status.nextRunAt
+    ? "No days are selected, so nothing is sent automatically."
+    : `Emailed${status.recipient ? ` to ${status.recipient}` : ""} ${status.days && status.days.length < 7 ? `on ${describeDays(status.days)}` : "every day"} at ${status.cutoffTime} (${status.timeZone}), covering midnight up to the cutoff. Next: ${manilaTime(status.nextRunAt)}.`;
 
   return (
     <section aria-label="Daily auto-submission" className="rounded-2xl border border-border bg-card overflow-hidden print:hidden">

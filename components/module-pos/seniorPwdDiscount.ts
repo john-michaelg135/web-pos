@@ -79,14 +79,20 @@ export function apiMessage(err: unknown, fallback: string): string {
 }
 
 /** The saved rule. Throws when it can't be read: never treat that as the 5% default. */
-export async function fetchSeniorPwdDiscount(): Promise<SavedSeniorPwdDiscount> {
-  const { data } = await apiClient.instance.get<SavedSeniorPwdDiscount>(RULE_URL);
+export async function fetchSeniorPwdDiscount(url: string = RULE_URL): Promise<SavedSeniorPwdDiscount> {
+  const { data } = await apiClient.instance.get<SavedSeniorPwdDiscount>(url);
   return data;
 }
 
-/** Saves what the manager typed; api-pos checks it again and records who changed it. */
-export async function saveSeniorPwdDiscount(input: { kind: DiscountKind; amount: string; limit: string; per: DiscountPer }): Promise<SavedSeniorPwdDiscount> {
-  const { data } = await apiClient.instance.put<SavedSeniorPwdDiscount>(RULE_URL, input);
+/**
+ * Saves what the manager typed; api-pos checks it again and records who changed it. Manage → Settings → Pricing
+ * (issue #164) passes its own address: the same rule and service, checked against the Manage grant instead.
+ */
+export async function saveSeniorPwdDiscount(
+  input: { kind: DiscountKind; amount: string; limit: string; per: DiscountPer },
+  url: string = RULE_URL,
+): Promise<SavedSeniorPwdDiscount> {
+  const { data } = await apiClient.instance.put<SavedSeniorPwdDiscount>(url, input);
   return data;
 }
 

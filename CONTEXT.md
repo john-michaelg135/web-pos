@@ -32,6 +32,10 @@ _Avoid_: Home, overview
 The page under OVERVIEW, after the Dashboard, that shows Managers what changed at their branch in the last 7 or 30 days, what to look at next, and unusual activity happening now. Fixed rules in api-pos work out every card; an AI only words them, and only every morning at 6:00 am. Like Starting Cash it belongs to no Module: it opens by Role, for Manager, POS Manager, General Manager, Admin and CEO. A Manager sees their own branch; the General Manager and the Owner see every branch. It only suggests and never changes anything. Not the separate POS-PROBE forecasting dashboard, which POS no longer links to.
 _Avoid_: AI insights, PROBE
 
+**Settings**:
+The page under MANAGE, last in the sidebar, where company-wide POS settings are changed: Orders (the institutional order minimum weight), Stocks (the store-wide low-stock threshold), Reports (the weekdays the 10 PM Sales Summary is sent automatically, with its change history), Pricing (the Senior/PWD discount, the same rule as Pricing Configuration) and Access. Like Probe it belongs to no Module. The General Manager opens all five; a Manager or POS Manager opens only the parts the General Manager granted them on Access (Orders, Stocks, Pricing), and none at all without a grant. Reports and Access stay with the General Manager. api-pos keeps the grants and checks them on every request.
+_Avoid_: Admin settings, configuration, preferences
+
 **Copilot**:
 The chat drawer on the Probe page only, opened from the purple sparkle button. It advises from the branch's own sales and stock and changes nothing. Its first quick pick, **Predictive restocking**, has the AI predict each item's next 10 days of sales; api-pos checks every prediction against the average pace before showing it. For a Manager or POS Manager each item has **Open a Stock Request**, which opens Stock Management with the request form filled in; the Manager still sends it. 40 questions a person a day.
 

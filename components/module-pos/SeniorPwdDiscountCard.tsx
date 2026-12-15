@@ -42,7 +42,7 @@ function loadFailure(err: unknown): string {
  * Issue #17: the Senior/PWD discount on Pricing Configuration, ported from the CRMS form.
  * Validated here and again on the server; confirm-first and never optimistic. Only a manager can save.
  */
-export function SeniorPwdDiscountCard({ canEdit }: { canEdit: boolean }) {
+export function SeniorPwdDiscountCard({ canEdit, url }: { canEdit: boolean; url?: string }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [kind, setKind] = useState<DiscountKind>("percent");
   const [amount, setAmount] = useState("");
@@ -63,12 +63,12 @@ export function SeniorPwdDiscountCard({ canEdit }: { canEdit: boolean }) {
   const reload = () => { setLoad({ state: "loading" }); setLoadKey((k) => k + 1); };
   useEffect(() => {
     let active = true;
-    fetchSeniorPwdDiscount().then(
+    fetchSeniorPwdDiscount(url).then(
       (saved) => { if (active) { setLoad({ state: "ready", saved }); fill(saved); } },
       (err) => { if (active) setLoad({ state: "failed", reason: loadFailure(err) }); },
     );
     return () => { active = false; };
-  }, [loadKey]);
+  }, [loadKey, url]);
 
   const current = load.state === "ready" ? load.saved : null;
   const parsed = parseDiscount({ kind, amount, limit, per });
@@ -84,7 +84,7 @@ export function SeniorPwdDiscountCard({ canEdit }: { canEdit: boolean }) {
     setSaving(true);
     setSaveError(null);
     try {
-      const saved = await saveSeniorPwdDiscount({ kind, amount, limit, per });
+      const saved = await saveSeniorPwdDiscount({ kind, amount, limit, per }, url);
       // The summary moves only once api-pos has saved it.
       setLoad({ state: "ready", saved });
       fill(saved);
