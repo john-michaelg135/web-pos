@@ -19,7 +19,6 @@ import { cn } from "@/lib/utils";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 
-import { SeniorPwdDiscountCard } from "@/components/module-pos/SeniorPwdDiscountCard";
 import { Bone, ProductManagementSkeleton } from "@/components/shared/PageSkeleton";
 
 /** api-pos pricing rows as the screen's products and variations ("SKU|Packaging|Size" names split). */
@@ -66,7 +65,7 @@ function toPricingRows(pricing: PricingCatalog): { products: Product[]; variatio
 
 // Products and variations come from IMS (SCMS product sync); POS only sets their selling prices.
 export default function ViewProductManagement() {
-  const { user: authUser, isLoading: authLoading, canRead, can } = useAuth();
+  const { user: authUser, isLoading: authLoading, canRead } = useAuth();
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(true);
 
@@ -249,14 +248,7 @@ export default function ViewProductManagement() {
             onHistory={setHistoryVariation}
           />
 
-          {/* Issue #17: discounts sit just below the products */}
-          <section aria-labelledby="discounts-heading" className="space-y-3 pt-4">
-            <div>
-              <h2 id="discounts-heading" className="text-xl font-bold tracking-tight text-foreground">Discounts and tickets</h2>
-              <p className="text-sm text-muted-foreground mt-1">Benefits the registers apply at checkout.</p>
-            </div>
-            <SeniorPwdDiscountCard canEdit={can(POS_MODULES.PRODUCT_MANAGEMENT, "update")} />
-          </section>
+          {/* Issue #164: the Senior/PWD discount moved to Manage → Settings → Pricing, behind the General Manager's grants. */}
         </TabsContent>
 
         {/* Price history */}

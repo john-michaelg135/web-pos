@@ -32,6 +32,7 @@ import { SidebarProfileFooter } from "./SidebarProfileFooter";
 import { useAuth } from "@/context/AuthContext";
 import { MODULES } from "@/lib/portal/modules";
 import { useNavClick, useNavigationPending } from "./NavigationPending";
+import { useManageAccess } from "@/lib/manage";
 
 export function Sidebar() {
   const pathname = usePathname();
@@ -40,6 +41,8 @@ export function Sidebar() {
     useSidebar();
   const [mounted, setMounted] = useState(false);
   const visibleSystems = useVisibleSystems();
+  // Issue #164: the General Manager always; a Manager only once api-pos says they hold a grant.
+  const manage = useManageAccess();
 
   React.useEffect(() => {
     setMounted(true);
@@ -66,6 +69,7 @@ export function Sidebar() {
   const visibleNavItems = sidebarItemsFor(
     MODULES.map((m) => m.name).filter((name) => can(name) || restricted.includes(name)),
     user?.role,
+    manage.subtabs.length > 0,
   );
 
   return (
@@ -158,8 +162,14 @@ export function Sidebar() {
           </div>
         </SidebarHeader>
 
-        <SidebarContent className="px-3 py-4 overflow-y-auto">
-          <SidebarGroup className="p-0">
+        {/*
+          Pixel values measured from CREOMS (fjdvm/epic-crms components/layout/sidebar.tsx). Its primitives use the
+          named tokens p-sm/gap-sm/gap-xs, which Tailwind v4 sorts after numeric overrides, so they win: the nav group
+          keeps 8px padding (CREOMS's p-0 loses), and the footer 8px (its p-3 loses). The list still scrolls by wheel,
+          touch and keyboard, but draws no scrollbar, as in CREOMS.
+        */}
+        <SidebarContent className="px-3 py-4 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <SidebarGroup className="p-2">
             <SidebarGroupContent>
               {/* 4px between items and 8px between icon and label: what CREOMS renders, where its gap-xs/gap-sm win over gap-0.5/gap-3. */}
               <SidebarMenu className="gap-1">
@@ -216,7 +226,7 @@ export function Sidebar() {
           </SidebarGroup>
         </SidebarContent>
 
-        <SidebarFooter className="p-3">
+        <SidebarFooter className="p-2">
           <SidebarProfileFooter />
         </SidebarFooter>
 

@@ -11,9 +11,10 @@ import {
   MapPin,
   LayoutGrid,
   Sparkles,
+  Settings,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { MODULES, PROBE_PATH } from "@/lib/portal/modules";
+import { MANAGE_PATH, MODULES, PROBE_PATH } from "@/lib/portal/modules";
 import { mayOpenProbe } from "@/lib/portal/roles";
 
 export interface NavItem {
@@ -71,15 +72,23 @@ export const navItemsFor = (allowedModules: readonly string[]): NavItem[] =>
 /** Probe (issue #39): opened by Role, not by a Module, so it isn't among the seven. */
 export const probeNavItem: NavItem = { group: "Overview", name: "Probe", href: PROBE_PATH, icon: Sparkles };
 
-/** The sidebar for this Staff member: their Modules, with Probe under OVERVIEW right after the Dashboard when their Role opens it. */
-export function sidebarItemsFor(allowedModules: readonly string[], role: string | undefined): NavItem[] {
-  const items = navItemsFor(allowedModules);
-  if (!mayOpenProbe(role)) return items;
+/** Manage → Settings (issue #164): last, under its own MANAGE label. */
+export const manageNavItem: NavItem = { group: "Manage", name: "Settings", href: MANAGE_PATH, icon: Settings };
 
-  const afterOverview = items.findIndex((item) => item.group !== "Overview");
-  const at = afterOverview === -1 ? items.length : afterOverview;
+/**
+ * The sidebar for this Staff member: their Modules, with Probe under OVERVIEW right after the Dashboard when their
+ * Role opens it, and Manage → Settings last when `opensManage` (the General Manager, or a Manager with a grant).
+ */
+export function sidebarItemsFor(allowedModules: readonly string[], role: string | undefined, opensManage = false): NavItem[] {
+  let items = navItemsFor(allowedModules);
 
-  return [...items.slice(0, at), probeNavItem, ...items.slice(at)];
+  if (mayOpenProbe(role)) {
+    const afterOverview = items.findIndex((item) => item.group !== "Overview");
+    const at = afterOverview === -1 ? items.length : afterOverview;
+    items = [...items.slice(0, at), probeNavItem, ...items.slice(at)];
+  }
+
+  return opensManage ? [...items, manageNavItem] : items;
 }
 
 // NEXT_PUBLIC_ values are inlined at build time, so each is read by its literal name.

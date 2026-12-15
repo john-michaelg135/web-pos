@@ -97,12 +97,31 @@ const getVariationWeightKg = (variationName: string): number | null => {
 };
 
 const configuredMinimumKg = process.env.NEXT_PUBLIC_INSTITUTIONAL_MIN_WEIGHT_KG?.trim() ?? "";
-const minimumInstitutionalWeightKg =
+// Until api-pos answers: the deployment's value. Issue #164: api-pos then sends the minimum saved on
+// Manage → Settings → Orders, the same one it checks the order against.
+const defaultInstitutionalWeightKg =
   /^\d+$/.test(configuredMinimumKg) && Number(configuredMinimumKg) > 0 && Number(configuredMinimumKg) <= 2147483647
     ? Number(configuredMinimumKg)
     : 20;
 
+/** The minimum api-pos enforces now (issue #164); the deployment's value if it can't be read. */
+function useInstitutionalMinimumKg(): number {
+  const [kg, setKg] = useState(defaultInstitutionalWeightKg);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api-pos/order-entry/institutional-minimum", { cache: "no-store", credentials: "same-origin", signal: controller.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((body: { minimumKg?: unknown } | null) => {
+        if (typeof body?.minimumKg === "number" && Number.isInteger(body.minimumKg) && body.minimumKg > 0) setKg(body.minimumKg);
+      })
+      .catch(() => { /* keep the deployment's value; api-pos still checks the order */ });
+    return () => controller.abort();
+  }, []);
+  return kg;
+}
+
 export default function ViewSalesProcessing() {
+  const minimumInstitutionalWeightKg = useInstitutionalMinimumKg();
   const { user: authUser, isLoading: authLoading, canRead } = useAuth();
   const { scope, locations: myLocations, isLoading: locationsLoading } = useMyLocations();
   const router = useRouter();
