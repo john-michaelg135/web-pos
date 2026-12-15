@@ -12,7 +12,7 @@
 // Kill switch: NEXT_PUBLIC_POS_REVISITS_DISABLED=all turns every resource off; a comma list (stock-levels,orders)
 // turns those off. A disabled resource keeps nothing, so its page reads fresh on every visit as before #94.
 
-export type RevisitResource = "stock-levels" | "stock-request-counts" | "orders" | "branches";
+export type RevisitResource = "stock-levels" | "stock-request-counts" | "orders" | "branches" | "manage-access" | "manage-settings";
 
 export type RevisitPolicy = {
   /** A kept answer older than this is never shown as current: the page waits for the server instead. */
@@ -39,6 +39,11 @@ export const REVISIT_POLICIES: Record<RevisitResource, RevisitPolicy> = {
   // The branch directory changes only when a branch is added, renamed or switched off. A page that starts from it
   // reads it again on every visit, so a minute only decides how long a revisit may start from it.
   branches: { maxAgeMs: 60_000, refreshEveryMs: 60_000, staleAfterMs: 120_000 },
+  // Manage → Settings (issue #164): which subtabs a Manager may open, and the settings themselves. They change only
+  // when someone saves on that page, and every visit still asks the server once; the kept copy only lets a revisit
+  // or a subtab switch paint at once. A revoked grant stops at api-pos on the next request whatever is kept here.
+  "manage-access": { maxAgeMs: 60_000, refreshEveryMs: 60_000, staleAfterMs: 120_000 },
+  "manage-settings": { maxAgeMs: 300_000, refreshEveryMs: 60_000, staleAfterMs: 120_000 },
 };
 
 export const REVISIT_RESOURCES = Object.keys(REVISIT_POLICIES) as RevisitResource[];
@@ -224,6 +229,10 @@ export const WRITE_EFFECTS: { pattern: RegExp; resources: RevisitResource[] }[] 
   { pattern: /^locations(\/|$)/, resources: ["branches", "stock-levels"] },
   // Names and prices shown on stock rows.
   { pattern: /^product-catalog(\/|$)/, resources: ["stock-levels"] },
+  // Manage → Settings saves (issue #164). The low-stock threshold also changes how stock rows are classed.
+  { pattern: /^manage\/settings\/stocks$/, resources: ["manage-settings", "stock-levels"] },
+  { pattern: /^manage\/access(\/|$)/, resources: ["manage-access", "manage-settings"] },
+  { pattern: /^(manage|pricing)(\/|$)/, resources: ["manage-settings"] },
 ];
 
 /** The resources a write to `url` can change. */
