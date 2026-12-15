@@ -15,7 +15,7 @@ vi.mock("@/components/module-pos/api", () => ({ apiClient: { instance: api } }))
 
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { Sidebar } from "@/components/shared/Sidebar";
-import { sidebarItemsFor } from "@/components/shared/SidebarNav";
+import { groupNavItems, sidebarItemsFor } from "@/components/shared/SidebarNav";
 import { DaySelector, ViewManageSettings } from "@/components/views/ViewManageSettings";
 import { StaffProvider } from "@/context/AuthContext";
 import { describeDays, wholeNumber } from "@/lib/manage";
@@ -63,7 +63,7 @@ describe("Manage access rules", () => {
     ["Manager", true],
     ["POS Manager", true],
     ["Cashier", false],
-    ["Admin", false],
+    ["Admin", true],
     ["CEO", false],
     [undefined, false],
   ])("%s may reach the Manage page: %s", (role, opens) => {
@@ -71,8 +71,9 @@ describe("Manage access rules", () => {
   });
 
   it("is a Role page outside every Module, so the page guard refuses Cashiers", () => {
-    expect(rolesForPath(MANAGE_PATH)).toEqual(["Manager", "POS Manager", "General Manager"]);
+    expect(rolesForPath(MANAGE_PATH)).toEqual(["Manager", "POS Manager", "General Manager", "Admin"]);
     expect(rolesForPath("/manage")).not.toContain("Cashier");
+    expect(rolesForPath("/manage")).not.toContain("CEO");
   });
 
   it("puts Settings last, under MANAGE, only when the person opens it", () => {
@@ -317,5 +318,33 @@ describe("Settings load speed", () => {
     page("General Manager");
     const bold = await screen.findByText("below");
     expect(bold.parentElement!.textContent).toContain("quantity is below this number");
+  });
+});
+
+describe("Admin and the Owner", () => {
+  it("gives an Admin every subtab and Settings in the sidebar without asking api-pos, and the CEO neither", async () => {
+    mockFetch();
+    routes.set("GET /api-pos/manage/settings/orders", { body: { minimumKg: 20, unit: "kg", max: 10000, saved: false } });
+    page("Admin");
+    expect((await screen.findAllByRole("tab")).map((t) => t.textContent)).toEqual(["Orders", "Stocks", "Reports", "Pricing", "Access"]);
+    expect(calls.some((c) => c.url.endsWith("/access/me"))).toBe(false);
+
+    const sidebar = (role: string) => renderToStaticMarkup(
+      <StaffProvider staff={staff(role)} modules={["Dashboard"]}>
+        <SidebarProvider><Sidebar /></SidebarProvider>
+      </StaffProvider>,
+    );
+    expect(sidebar("Admin")).toContain(`href="${MANAGE_PATH}"`);
+    expect(sidebar("CEO")).not.toContain(`href="${MANAGE_PATH}"`);
+  });
+});
+
+describe("MANAGE group", () => {
+  it("lists Location Management, then Settings, under one MANAGE label", () => {
+    const items = sidebarItemsFor(["Dashboard", "Location Management"], "Admin", true);
+    expect(groupNavItems(items).map((g) => [g.label, g.items.map((i) => i.name)])).toEqual([
+      ["Overview", ["Dashboard", "Probe"]],
+      ["Manage", ["Location Management", "Settings"]],
+    ]);
   });
 });

@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { compactSubtabClass, subtabClass, subtabListClass } from "@/components/ui/subtab-styles";
 import { useAuth } from "@/context/AuthContext";
+import { hasFullManageAccess } from "@/lib/portal/roles";
 import {
   GRANTABLE_SUBTABS, MANAGE_SUBTABS, SENIOR_PWD_MANAGE_URL, WEEKDAYS, describeDays, manageApi, manilaDateTime, sameDays,
   SUBTAB_READS, prefetchManage, subtabLabel, useManageAccess, useManageRead, wholeNumber, type ManageSubtab, type ManagerGrant, type OrdersSetting,
@@ -443,7 +444,7 @@ function AccessTab() {
       description={
         <>
           Choose what each Manager may open in Settings. A change applies on their next request; removing every part
-          takes Settings out of their sidebar. Reports and Access always stay with the General Manager.
+          takes Settings out of their sidebar. Reports and Access always stay with the General Manager and Admins.
         </>
       }
     >
@@ -479,7 +480,7 @@ function NoManageAccess() {
       </div>
       <div className="flex w-full max-w-[36rem] flex-col items-center gap-2">
         <h2 className="text-title-sm font-semibold text-foreground">You don&apos;t have access to Settings</h2>
-        <p className="text-sm text-muted-foreground">The General Manager decides which Managers may open Settings. Ask them if you need it.</p>
+        <p className="text-sm text-muted-foreground">The General Manager or an Admin decides which Managers may open Settings. Ask them if you need it.</p>
       </div>
     </div>
   );
@@ -504,8 +505,8 @@ const PANELS: Record<ManageSubtab, () => ReactNode> = {
 };
 
 /**
- * Manage → Settings (issue #164): Orders, Stocks, Reports, Pricing and Access. The General Manager sees all five; a
- * Manager sees what the General Manager granted. api-pos checks the grant again on every read and write.
+ * Manage → Settings (issue #164): Orders, Stocks, Reports, Pricing and Access. The General Manager and Admin see all
+ * five; a Manager sees what was granted to them. api-pos checks the grant again on every read and write.
  */
 export function ViewManageSettings() {
   const { user } = useAuth();
@@ -552,9 +553,9 @@ export function ViewManageSettings() {
     <div className="space-y-6">
       <PageHeader
         title="Settings"
-        subtitle={user?.role === "General Manager"
+        subtitle={hasFullManageAccess(user?.role)
           ? "Company-wide settings for every branch, and what each Manager may change."
-          : "Company-wide settings the General Manager lets you change. They apply to every branch."}
+          : "Company-wide settings the General Manager or an Admin lets you change. They apply to every branch."}
       />
       {deniedTab && (
         <p role="status" className="m-0 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
