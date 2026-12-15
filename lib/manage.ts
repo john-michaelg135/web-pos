@@ -1,11 +1,11 @@
 "use client";
 
-// Issue #164: Manage → Settings. api-pos keeps the settings and the General Manager's grants and checks the caller on
+// Issue #164: Manage → Settings. api-pos keeps the settings and the grants made by the General Manager or an Admin, and checks the caller on
 // every read and write; this file only asks it and words the answers.
 
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
-import { isGeneralManager, mayOpenManage } from "@/lib/portal/roles";
+import { hasFullManageAccess, mayOpenManage } from "@/lib/portal/roles";
 import { recallRevisit, rememberRevisit, revisitGeneration, type RevisitResource } from "@/lib/revisit-cache";
 import { isAbort, sharedRead } from "@/lib/shared-read";
 import { useRevisitScope } from "@/lib/useRevisitRead";
@@ -21,7 +21,7 @@ export const MANAGE_SUBTABS: readonly { key: ManageSubtab; label: string; descri
   { key: "access", label: "Access", description: "What each Manager may open here" },
 ];
 
-/** What the General Manager may grant a Manager. Access and Reports stay with the General Manager. */
+/** What the General Manager or an Admin may grant a Manager. Access and Reports stay with them. */
 export const GRANTABLE_SUBTABS: readonly ManageSubtab[] = ["orders", "stocks", "pricing"];
 
 export const subtabLabel = (key: string) => MANAGE_SUBTABS.find((t) => t.key === key)?.label ?? key;
@@ -234,17 +234,17 @@ export type ManageAccessState = { loading: boolean; subtabs: ManageSubtab[]; err
 const ALL_SUBTABS = MANAGE_SUBTABS.map((t) => t.key);
 
 /**
- * The subtabs this person opens. The General Manager has all five at once (the Role decides); a Manager's come from
+ * The subtabs this person opens. The General Manager and Admin have all five at once (the Role decides); a Manager's come from
  * api-pos, so the sidebar shows Settings only once a grant is confirmed. The sidebar's answer is kept, so the page
  * opened from it starts with the same answer instead of asking again first. Other Roles never ask.
  */
 export function useManageAccess(): ManageAccessState {
   const { user } = useAuth();
   const role = user?.role;
-  const asks = mayOpenManage(role) && !isGeneralManager(role);
+  const asks = mayOpenManage(role) && !hasFullManageAccess(role);
   const read = useManageRead<ManageAccess>("manage-access", "access/me", (signal) => manageApi.access(signal), asks);
 
-  if (isGeneralManager(role)) return { loading: false, subtabs: ALL_SUBTABS, error: null };
+  if (hasFullManageAccess(role)) return { loading: false, subtabs: ALL_SUBTABS, error: null };
   if (!asks) return { loading: false, subtabs: [], error: null };
   if (read.data) return { loading: false, subtabs: read.data.subtabs, error: null };
   return { loading: read.error === null, subtabs: [], error: read.error };

@@ -9,7 +9,8 @@ let pathname = "/";
 vi.mock("next/navigation", () => ({ usePathname: () => pathname }));
 
 // Admin may use all seven Modules, so the `modules` passed in alone decide what shows. Admin's Role also
-// opens Probe (issue #39), which sits under OVERVIEW right after the Dashboard whatever the Modules.
+// opens Probe (issue #39), which sits under OVERVIEW right after the Dashboard whatever the Modules, and
+// Manage → Settings (issue #164), last under MANAGE.
 const ada = { name: "Ada Okafor", username: "ada.okafor", email: "ada@brenraphaels.test", role: "Admin" };
 
 const render = (modules: string[]) =>
@@ -38,6 +39,7 @@ describe("sidebar", () => {
       "Probe",
       "Stock Management",
       "Sales Reports",
+      "Settings",
     ]);
   });
 
@@ -46,8 +48,8 @@ describe("sidebar", () => {
     const html = render(["Dashboard", "Sales Reports", "Location Management"]);
     const labels = [...html.matchAll(/<li aria-hidden="true" class="[^"]*">([A-Za-z]+)<\/li>/g)].map((m) => m[1]);
 
-    expect(linkTexts(html)).toEqual(["Dashboard", "Probe", "Sales Reports", "Location Management"]);
-    expect(labels).toEqual(["Overview", "Insights", "Admin"]);
+    expect(linkTexts(html)).toEqual(["Dashboard", "Probe", "Sales Reports", "Location Management", "Settings"]);
+    expect(labels).toEqual(["Overview", "Insights", "Admin", "Manage"]);
     expect(html).toContain('href="/location-management"');
     expect(activeLinks(html)).toEqual(["Location Management"]);
   });
@@ -62,14 +64,14 @@ describe("sidebar", () => {
   it("shows all seven Modules when all are allowed, with Probe after the Dashboard", () => {
     const names = ["Dashboard", "Sales Processing", "Order Management", "Product Management", "Stock Management", "Sales Reports", "Location Management"];
 
-    expect(linkTexts(render(names))).toEqual(["Dashboard", "Probe", ...names.slice(1)]);
+    expect(linkTexts(render(names))).toEqual(["Dashboard", "Probe", ...names.slice(1), "Settings"]);
   });
 
   it("groups the Modules under OVERVIEW, SALES, CATALOG and INSIGHTS, with the Dashboard under OVERVIEW on top", () => {
     const html = render(navItemsFor(["Dashboard", "Sales Processing", "Order Management", "Product Management", "Stock Management", "Sales Reports"]).map((i) => i.name));
     const labels = [...html.matchAll(/<li aria-hidden="true" class="[^"]*">([A-Za-z]+)<\/li>/g)].map((m) => m[1]);
 
-    expect(labels).toEqual(["Overview", "Sales", "Catalog", "Insights"]);
+    expect(labels).toEqual(["Overview", "Sales", "Catalog", "Insights", "Manage"]);
     expect(html.indexOf("Overview")).toBeLessThan(html.indexOf("Dashboard"));
     expect(html.indexOf("Dashboard")).toBeLessThan(html.indexOf("Sales"));
   });
@@ -78,13 +80,13 @@ describe("sidebar", () => {
     const html = render(["Dashboard", "Sales Processing", "Sales Reports"]);
     const labels = [...html.matchAll(/<li aria-hidden="true" class="[^"]*">([A-Za-z]+)<\/li>/g)].map((m) => m[1]);
 
-    expect(labels).toEqual(["Overview", "Sales", "Insights"]);
+    expect(labels).toEqual(["Overview", "Sales", "Insights", "Manage"]);
   });
 
   it("keeps OVERVIEW for Probe alone without the Dashboard", () => {
     const html = render(["Sales Processing"]);
 
-    expect(linkTexts(html)).toEqual(["Probe", "Sales Processing"]);
+    expect(linkTexts(html)).toEqual(["Probe", "Sales Processing", "Settings"]);
     expect(html).toContain("Overview");
   });
 
@@ -114,8 +116,8 @@ describe("sidebar", () => {
     expect(html).toContain("logo-tile.png");
   });
 
-  it("shows only the Role-opened Probe when no Module is allowed", () => {
-    expect(linkTexts(render([]))).toEqual(["Probe"]);
+  it("shows only the Role-opened Probe and Settings when no Module is allowed", () => {
+    expect(linkTexts(render([]))).toEqual(["Probe", "Settings"]);
   });
 });
 

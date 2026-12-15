@@ -33,7 +33,7 @@ The page under OVERVIEW, after the Dashboard, that shows Managers what changed a
 _Avoid_: AI insights, PROBE
 
 **Settings**:
-The page under MANAGE, last in the sidebar, where company-wide POS settings are changed: Orders (the institutional order minimum weight), Stocks (the store-wide low-stock threshold), Reports (the weekdays the 10 PM Sales Summary is sent automatically, with its change history), Pricing (the Senior/PWD discount, the same rule as Pricing Configuration) and Access. Like Probe it belongs to no Module. The General Manager opens all five; a Manager or POS Manager opens only the parts the General Manager granted them on Access (Orders, Stocks, Pricing), and none at all without a grant. Reports and Access stay with the General Manager. api-pos keeps the grants and checks them on every request.
+The page under MANAGE, last in the sidebar, where company-wide POS settings are changed: Orders (the institutional order minimum weight), Stocks (the store-wide low-stock threshold), Reports (the weekdays the 10 PM Sales Summary is sent automatically, with its change history), Pricing (the Senior/PWD discount, the same rule as Pricing Configuration) and Access. Like Probe it belongs to no Module. The General Manager and Admin open all five and manage the grants; a Manager or POS Manager opens only the parts granted to them on Access (Orders, Stocks, Pricing), and none at all without a grant. Reports and Access stay with the General Manager and Admin. The CEO, the Owner, has no Settings. api-pos keeps the grants and checks them on every request.
 _Avoid_: Admin settings, configuration, preferences
 
 **Copilot**:

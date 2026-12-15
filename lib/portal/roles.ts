@@ -38,10 +38,13 @@ export const mayOpenProbe = (role: string | undefined) => !!role && PROBE_ROLES.
 
 
 /**
- * Manage → Settings (issue #164): opened by Role, not by a Module. The General Manager always opens it; a Manager or
- * POS Manager only for the subtabs the General Manager granted them (api-pos keeps the grants and checks every call).
- * Admin and CEO keep their existing paths (Pricing Configuration in Product Management) and don't open it.
+ * Manage → Settings (issue #164): opened by Role, not by a Module. The General Manager and Admin open every subtab and
+ * manage the grants; a Manager or POS Manager opens only the subtabs granted to them (api-pos keeps the grants and
+ * checks every call). The CEO, the Owner, has no Manage.
  */
-export const MANAGE_ROLES: readonly string[] = ["Manager", "POS Manager", "General Manager"];
+export const MANAGE_ROLES: readonly string[] = ["Manager", "POS Manager", "General Manager", "Admin"];
 
 export const mayOpenManage = (role: string | undefined) => !!role && MANAGE_ROLES.includes(role);
+
+/** Every subtab, Access included: the General Manager and Admin. */
+export const hasFullManageAccess = (role: string | undefined) => isGeneralManager(role) || role === "Admin";
