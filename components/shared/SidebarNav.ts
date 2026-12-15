@@ -54,7 +54,8 @@ const GROUPS: Record<(typeof MODULES)[number]["name"], string> = {
   "Product Management": "Catalog",
   "Stock Management": "Catalog",
   "Sales Reports": "Insights",
-  "Location Management": "Admin",
+  // Under MANAGE with Settings, which follows it; there is no ADMIN group any more.
+  "Location Management": "Manage",
 };
 
 /** The seven Modules in sidebar order. */
@@ -72,12 +73,13 @@ export const navItemsFor = (allowedModules: readonly string[]): NavItem[] =>
 /** Probe (issue #39): opened by Role, not by a Module, so it isn't among the seven. */
 export const probeNavItem: NavItem = { group: "Overview", name: "Probe", href: PROBE_PATH, icon: Sparkles };
 
-/** Manage → Settings (issue #164): last, under its own MANAGE label. */
+/** Manage → Settings (issue #164): last, under MANAGE after Location Management. */
 export const manageNavItem: NavItem = { group: "Manage", name: "Settings", href: MANAGE_PATH, icon: Settings };
 
 /**
  * The sidebar for this Staff member: their Modules, with Probe under OVERVIEW right after the Dashboard when their
- * Role opens it, and Manage → Settings last when `opensManage` (the General Manager, or a Manager with a grant).
+ * Role opens it, and Manage → Settings last, after Location Management, when `opensManage` (the General Manager or
+ * an Admin, or a Manager with a grant).
  */
 export function sidebarItemsFor(allowedModules: readonly string[], role: string | undefined, opensManage = false): NavItem[] {
   let items = navItemsFor(allowedModules);

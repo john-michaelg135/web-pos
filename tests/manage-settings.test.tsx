@@ -15,7 +15,7 @@ vi.mock("@/components/module-pos/api", () => ({ apiClient: { instance: api } }))
 
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { Sidebar } from "@/components/shared/Sidebar";
-import { sidebarItemsFor } from "@/components/shared/SidebarNav";
+import { groupNavItems, sidebarItemsFor } from "@/components/shared/SidebarNav";
 import { DaySelector, ViewManageSettings } from "@/components/views/ViewManageSettings";
 import { StaffProvider } from "@/context/AuthContext";
 import { describeDays, wholeNumber } from "@/lib/manage";
@@ -336,5 +336,15 @@ describe("Admin and the Owner", () => {
     );
     expect(sidebar("Admin")).toContain(`href="${MANAGE_PATH}"`);
     expect(sidebar("CEO")).not.toContain(`href="${MANAGE_PATH}"`);
+  });
+});
+
+describe("MANAGE group", () => {
+  it("lists Location Management, then Settings, under one MANAGE label", () => {
+    const items = sidebarItemsFor(["Dashboard", "Location Management"], "Admin", true);
+    expect(groupNavItems(items).map((g) => [g.label, g.items.map((i) => i.name)])).toEqual([
+      ["Overview", ["Dashboard", "Probe"]],
+      ["Manage", ["Location Management", "Settings"]],
+    ]);
   });
 });

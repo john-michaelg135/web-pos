@@ -43,22 +43,24 @@ describe("sidebar", () => {
     ]);
   });
 
-  it("shows Location Management under an ADMIN group at the bottom, highlighted on its page", () => {
+  it("shows Location Management under MANAGE, then Settings, highlighted on its page", () => {
     pathname = "/location-management";
     const html = render(["Dashboard", "Sales Reports", "Location Management"]);
     const labels = [...html.matchAll(/<li aria-hidden="true" class="[^"]*">([A-Za-z]+)<\/li>/g)].map((m) => m[1]);
 
     expect(linkTexts(html)).toEqual(["Dashboard", "Probe", "Sales Reports", "Location Management", "Settings"]);
-    expect(labels).toEqual(["Overview", "Insights", "Admin", "Manage"]);
+    expect(labels).toEqual(["Overview", "Insights", "Manage"]);
     expect(html).toContain('href="/location-management"');
     expect(activeLinks(html)).toEqual(["Location Management"]);
   });
 
-  it("hides Location Management and its ADMIN heading from Staff without the Module", () => {
+  it("has no ADMIN group: without the Module, MANAGE holds only Settings", () => {
     const html = render(["Dashboard", "Sales Reports"]);
+    const labels = [...html.matchAll(/<li aria-hidden="true" class="[^"]*">([A-Za-z]+)<\/li>/g)].map((m) => m[1]);
 
     expect(html).not.toContain("Location Management");
     expect(html).not.toContain(">Admin</li>");
+    expect(labels).toEqual(["Overview", "Insights", "Manage"]);
   });
 
   it("shows all seven Modules when all are allowed, with Probe after the Dashboard", () => {
