@@ -44,3 +44,5 @@ yarn-error.log*
 next-env.d.ts
 
 certificates
+# QR decoder wasm, copied from node_modules by scripts/copy-zxing-wasm.mjs
+/public/vendor/zxing/
