@@ -177,9 +177,9 @@ export const STATUS_LABELS: Record<OrderStatus, string> = {
   completed: "Completed",
   rejected: "Rejected",
   cancelled: "Cancelled",
-  refund_requested: "Refund Req.",
+  refund_requested: "Refund Requested",
   refunded: "Refunded",
-  void_requested: "Void Req.",
+  void_requested: "Void Requested",
   voided: "Voided",
 };
 

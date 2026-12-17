@@ -97,7 +97,10 @@ export function TransactionSummaryDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="z-[100001] w-[calc(100vw-2rem)] max-w-[56rem] flex h-[92dvh] flex-col gap-0 overflow-hidden p-0">
+      {/* Only Close (or Escape) closes it: a stray click outside shouldn't throw away the summary. */}
+      <DialogContent
+        onInteractOutside={(event) => event.preventDefault()}
+        className="z-[100001] w-[calc(100vw-2rem)] max-w-[56rem] flex h-[92dvh] flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="shrink-0 px-6 py-4 border-b border-border">
           <DialogTitle>Transaction summary{reference ? ` · ${reference}` : ""}</DialogTitle>
           <DialogDescription>

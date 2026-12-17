@@ -52,7 +52,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { compactSubtabClass, subtabClass, subtabListClass } from "@/components/ui/subtab-styles";
 
-import { StockManagementSkeleton } from "@/components/shared/PageSkeleton";
+import { LocationPickerBone, StockManagementSkeleton } from "@/components/shared/PageSkeleton";
 
 type StockTab = "levels" | "receive" | "requests" | "history" | "losses";
 const STOCK_TABS: readonly StockTab[] = ["levels", "receive", "requests", "history", "losses"];
@@ -666,6 +666,14 @@ export function ViewStockManagement() {
   }, [authUser, authLoading, hasAccess, router]);
 
   // The tab being opened, so a link to Receive Stock or History doesn't flash Stock Levels.
+  const locationOptions = [
+    ...(canSwitchLocation ? [{ value: "All", label: "All Locations" }] : []),
+    ...(!canSwitchLocation && assignedLocation && locations.length === 0
+      // The pinned branch, shown before the directory answers (or if it lists the branch as off).
+      ? [{ value: assignedLocation.locationName, label: assignedLocation.locationName }]
+      : locations.map(loc => ({ value: loc.locationName, label: loc.locationName }))),
+  ];
+
   if (authLoading) return <StockManagementSkeleton tab={activeTab} showBranch={canSwitchLocation} />;
 
   if (!hasAccess) return null;
@@ -746,21 +754,20 @@ export function ViewStockManagement() {
               {levelsFreshness && <FreshnessNote freshness={levelsFreshness} warningOnly />}
               <div className="flex items-center gap-2 max-md:w-full">
                 <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider max-md:sr-only">Location:</span>
-                <CustomSelect
-                  compact
-                  fitLongest
-                  aria-label="Location"
-                  value={selectedLocation}
-                  onChange={setSelectedLocation}
-                  disabled={!canSwitchLocation}
-                  options={[
-                    ...(canSwitchLocation ? [{ value: "All", label: "All Locations" }] : []),
-                    ...(!canSwitchLocation && assignedLocation && locations.length === 0
-                      // The pinned branch, shown before the directory answers (or if it lists the branch as off).
-                      ? [{ value: assignedLocation.locationName, label: assignedLocation.locationName }]
-                      : locations.map(loc => ({ value: loc.locationName, label: loc.locationName }))),
-                  ]}
-                />
+                {/* Until the branches answer (and hold the chosen one), a placeholder the size of the picker, not "Select...". */}
+                {branchStatusKnown && locationOptions.some((o) => o.value === selectedLocation) ? (
+                  <CustomSelect
+                    compact
+                    fitLongest
+                    aria-label="Location"
+                    value={selectedLocation}
+                    onChange={setSelectedLocation}
+                    disabled={!canSwitchLocation}
+                    options={locationOptions}
+                  />
+                ) : (
+                  <LocationPickerBone />
+                )}
               </div>
               <div className="hidden md:flex items-center border border-border rounded-lg p-1 bg-muted/50">
                 <Button variant={viewMode === "grid" ? "secondary" : "ghost"} size="icon" className="h-8 w-8" onClick={() => setViewMode("grid")} title="Grid View">

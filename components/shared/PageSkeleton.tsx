@@ -279,6 +279,11 @@ export function StockLevelsSkeleton({ viewMode = "grid", withSearch = true }: { 
 export type StockManagementTab = "levels" | "receive" | "requests" | "history" | "losses";
 
 /** The Stock Management page while it loads, showing the tab being opened (Stock Levels by default). */
+/** The Stock Levels location picker while branches load: its height (compact select) and about its width. */
+export function LocationPickerBone() {
+  return <Bone className="h-8 w-44 rounded-[10px]" />;
+}
+
 export function StockManagementSkeleton({ tab = "levels", showBranch = false }: { tab?: StockManagementTab; showBranch?: boolean }) {
   return (
     <Shell label="Loading stock">
@@ -303,7 +308,7 @@ export function StockManagementSkeleton({ tab = "levels", showBranch = false }: 
           <div className="flex flex-wrap items-center gap-4 rounded-xl border border-border bg-card p-3 md:p-4">
             <Bone className="h-10 w-full rounded-xl md:mr-auto md:max-w-[320px]" />
             <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider max-md:sr-only">Location:</span>
-            <Bone className="h-10 w-48 rounded-xl" />
+            <LocationPickerBone />
             <Bone className="hidden md:block h-10 w-[72px] rounded-lg" />
           </div>
           <StockLevelsSkeleton withSearch={false} />

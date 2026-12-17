@@ -8,6 +8,12 @@ const tones: Record<OrderStatus, StatusTone> = {
   void_requested: "purple", voided: "neutral",
 };
 
+// The Refunds and Voids tabs already say which kind of request it is; the badge just says "Request", in full.
+const BADGE_LABELS: Partial<Record<OrderStatus, string>> = {
+  refund_requested: "Request",
+  void_requested: "Request",
+};
+
 export function OrderStatusBadge({ status }: { status: OrderStatus }) {
-  return <StatusBadge tone={tones[status] ?? "neutral"}>{STATUS_LABELS[status]}</StatusBadge>;
+  return <StatusBadge tone={tones[status] ?? "neutral"}>{BADGE_LABELS[status] ?? STATUS_LABELS[status]}</StatusBadge>;
 }
