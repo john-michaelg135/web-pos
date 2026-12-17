@@ -8,6 +8,7 @@ import {
   middleInitialProblem,
   nameProblem,
   normalizeMiddleInitial,
+  readIdQr,
   verificationLinkFromQr,
   verificationUrlProblem,
 } from "@/components/module-pos/seniorPwdIdDetails";
@@ -76,6 +77,27 @@ describe("verification link", () => {
     expect(verificationUrlProblem("")).toBeNull();
     expect(verificationUrlProblem(LINK)).toBeNull();
     expect(verificationUrlProblem("data:text/html,x")).not.toBeNull();
+  });
+});
+
+describe("readIdQr", () => {
+  it("reads a link as the verification link", () => {
+    expect(readIdQr(LINK, "PWD")).toEqual({ kind: "link", url: LINK });
+    expect(readIdQr(LINK, "Senior")).toEqual({ kind: "link", url: LINK });
+  });
+
+  it("reads a QR that holds only the ID number", () => {
+    expect(readIdQr("1376000000000123", "PWD")).toEqual({ kind: "id", idNumber: "13-7600-000-0000123" });
+    expect(readIdQr(" 13-7600-000-0000123 ", "PWD")).toEqual({ kind: "id", idNumber: "13-7600-000-0000123" });
+    expect(readIdQr("OSCA-2024-0001", "Senior")).toEqual({ kind: "id", idNumber: "OSCA-2024-0001" });
+    // Only PWD numbers are dashed.
+    expect(readIdQr("1376000000000123", "Senior")).toEqual({ kind: "id", idNumber: "1376000000000123" });
+  });
+
+  it("refuses anything else", () => {
+    for (const raw of ["", "Juan", "Dela Cruz Juan", "123", "javascript:alert(1)", '{"id":"OSCA-1"}', "ID#1234", "1".repeat(31)]) {
+      expect(readIdQr(raw, "Senior").kind, raw).toBe("none");
+    }
   });
 });
 
@@ -232,12 +254,47 @@ describe("Senior/PWD Details form", () => {
     expect(latest.link).toBe(OTHER_LINK);
   });
 
-  it("explains a QR code without a link and changes nothing", async () => {
-    decoder.file.mockResolvedValue("Juan Dela Cruz 00-0000-000-0000003");
-    await renderForm({ link: LINK, last: "Persona" });
+  it("explains a QR code with neither an ID number nor a link, and changes nothing", async () => {
+    decoder.file.mockResolvedValue("Juan Dela Cruz");
+    await renderForm({ link: LINK, last: "Persona", idNumber: "13-7600-000-0000123" });
     await upload();
-    expect(screen.getByText(/doesn't hold a verification link/i)).toBeTruthy();
-    expect(latest).toMatchObject({ link: LINK, last: "Persona" });
+    expect(screen.getByText(/doesn't hold an id number or a verification link/i)).toBeTruthy();
+    expect(latest).toMatchObject({ link: LINK, last: "Persona", idNumber: "13-7600-000-0000123" });
+  });
+
+  it("fills the ID number from a QR that holds only the number, leaving the link alone", async () => {
+    decoder.file.mockResolvedValue("1376000000000123");
+    await renderForm({ link: LINK });
+    await upload();
+    expect(latest).toMatchObject({ idNumber: "13-7600-000-0000123", link: LINK });
+    expect(screen.getByText(/id number read from the qr code/i)).toBeTruthy();
+    expect(onProceed).not.toHaveBeenCalled();
+  });
+
+  it("fills a Senior Citizen ID number as scanned", async () => {
+    decoder.file.mockResolvedValue("OSCA-2024-0001");
+    await renderForm({}, "Senior");
+    await upload();
+    expect(latest).toMatchObject({ idType: "Senior", idNumber: "OSCA-2024-0001" });
+  });
+
+  it("asks before replacing a different ID number; the same number written differently needs no review", async () => {
+    decoder.file.mockResolvedValue("13-7600-000-0000999");
+    await renderForm({ idNumber: "13-7600-000-0000123" });
+    await upload();
+    expect(screen.getByText(/replace the id number/i)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Proceed" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /keep current id number/i }));
+    expect(latest.idNumber).toBe("13-7600-000-0000123");
+
+    await upload();
+    fireEvent.click(screen.getByRole("button", { name: /replace id number/i }));
+    expect(latest.idNumber).toBe("13-7600-000-0000999");
+
+    decoder.file.mockResolvedValue("1376000000000999");
+    await upload();
+    expect(screen.queryByText(/replace the id number/i)).toBeNull();
+    expect(latest.idNumber).toBe("13-7600-000-0000999");
   });
 
   it("removes the link, and clears it when the ID type changes", async () => {

@@ -1,13 +1,14 @@
 "use client";
 
-// Issue #168: "Scan with camera" and "Upload QR image" read the verification link from a Senior Citizen or PWD ID's
-// QR code. Decoding happens in the browser; frames and images are held in memory only until they are read, and are
-// never sent, stored or logged. Only a valid web link leaves this component, and it is never opened.
+// Issue #168: "Scan with camera" and "Upload QR image" read a Senior Citizen or PWD ID's QR code, which holds either
+// a verification link or just the ID number. Decoding happens in the browser; frames and images are held in memory
+// only until they are read, and are never sent, stored or logged. Only a valid link or ID number leaves this
+// component, and a link is never opened.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Camera, ImageUp, Loader2, RefreshCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { verificationLinkFromQr } from "./seniorPwdIdDetails";
+import { readIdQr, type IdQr } from "./seniorPwdIdDetails";
 import type { SeniorPwdIdType } from "./seniorPwdDiscount";
 import {
   ACCEPTED_IMAGE_LABEL,
@@ -30,8 +31,8 @@ type Status = { tone: "info" | "error"; text: string } | null;
 const TYPE_LABEL: Record<SeniorPwdIdType, string> = { PWD: "PWD ID", Senior: "Senior Citizen ID" };
 
 interface PwdQrScannerProps {
-  /** The web link a QR code holds. Anything else is explained here and never reaches the form. */
-  onLink: (url: string) => void;
+  /** The link or ID number a QR code holds. Anything else is explained here and never reaches the form. */
+  onRead: (result: Exclude<IdQr, { kind: "none" }>) => void;
   /** The selected ID type, for wording. Give the scanner key={idType} so a change restarts it. */
   idType: SeniorPwdIdType;
   /** Describes the scanner's purpose to assistive technology (the field it fills). */
@@ -39,7 +40,7 @@ interface PwdQrScannerProps {
   disabled?: boolean;
 }
 
-export function PwdQrScanner({ onLink, idType, describedBy, disabled }: PwdQrScannerProps) {
+export function PwdQrScanner({ onRead, idType, describedBy, disabled }: PwdQrScannerProps) {
   const idLabel = TYPE_LABEL[idType];
   const [cameraOn, setCameraOn] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -55,10 +56,10 @@ export function PwdQrScanner({ onLink, idType, describedBy, disabled }: PwdQrSca
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Each camera session has its own number: a stream or frame from an older session is dropped.
   const sessionRef = useRef(0);
-  const onLinkRef = useRef(onLink);
+  const onReadRef = useRef(onRead);
   useEffect(() => {
-    onLinkRef.current = onLink;
-  }, [onLink]);
+    onReadRef.current = onRead;
+  }, [onRead]);
 
   const helpId = useId();
   const previewId = useId();
@@ -79,17 +80,22 @@ export function PwdQrScanner({ onLink, idType, describedBy, disabled }: PwdQrSca
   useEffect(() => stopCamera, [stopCamera]);
 
   const handleText = useCallback((text: string) => {
-    const result = verificationLinkFromQr(text);
-    if (!result.ok) {
+    const result = readIdQr(text, idType);
+    if (result.kind === "none") {
       setStatus({
         tone: "error",
-        text: `${result.reason} Scan the QR code on the ${idLabel} again, or continue without a verification link.`,
+        text: `${result.reason} Scan the QR code on the ${idLabel} again, or type the ID number.`,
       });
       return;
     }
-    setStatus({ tone: "info", text: "Verification link read from the QR code. It was not opened." });
-    onLinkRef.current(result.url);
-  }, [idLabel]);
+    setStatus({
+      tone: "info",
+      text: result.kind === "link"
+        ? "Verification link read from the QR code. It was not opened."
+        : "ID number read from the QR code. Check it against the physical ID.",
+    });
+    onReadRef.current(result);
+  }, [idLabel, idType]);
 
   const startCamera = useCallback(async (deviceId?: string) => {
     stopCamera();
@@ -213,10 +219,10 @@ export function PwdQrScanner({ onLink, idType, describedBy, disabled }: PwdQrSca
   const busy = starting || readingFile;
 
   return (
-    <div className="rounded-lg border border-dashed border-border p-3" aria-label={`Read the verification link from the ${idLabel}'s QR code`} role="group">
+    <div className="rounded-lg border border-dashed border-border p-3" aria-label={`Read the ${idLabel}'s QR code`} role="group">
       <p id={helpId} className="text-xs text-muted-foreground">
-        Optional: scan the {idLabel}&apos;s QR code, or upload a {ACCEPTED_IMAGE_LABEL} photo of it up to {MAX_IMAGE_LABEL}, to save its
-        verification link with the sale. Reading the QR code does not verify the ID.
+        Optional: scan the {idLabel}&apos;s QR code, or upload a {ACCEPTED_IMAGE_LABEL} photo of it up to {MAX_IMAGE_LABEL}. Its ID
+        number or verification link is filled in for you. Reading the QR code does not verify the ID.
       </p>
       <div className="mt-2 flex flex-wrap gap-2">
         {!cameraOn && (
