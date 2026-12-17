@@ -686,9 +686,9 @@ const MATRIX_TONE = {
 
 function MatrixCell({ value, label, short, tone }: { value: number; label: string; short: string; tone: keyof typeof MATRIX_TONE }) {
   return (
-    <div role="cell" className={cn("flex flex-col justify-center rounded-xl px-4 py-3", MATRIX_TONE[tone])}>
-      <span className="text-2xl font-bold leading-tight tabular-nums">{value.toLocaleString("en-PH")}</span>
-      <span className="text-xs font-medium">{label} <span className="opacity-80">({short})</span></span>
+    <div role="cell" className={cn("flex min-w-0 flex-col justify-center rounded-xl px-2.5 py-2.5 sm:px-4 sm:py-3", MATRIX_TONE[tone])}>
+      <span className="text-xl font-bold leading-tight tabular-nums sm:text-2xl">{value.toLocaleString("en-PH")}</span>
+      <span className="break-words text-[11px] font-medium sm:text-xs">{label} <span className="opacity-80">({short})</span></span>
     </div>
   );
 }
@@ -698,7 +698,9 @@ function MatrixCell({ value, label, short, tone }: { value: number; label: strin
  * Built from divs with table roles: the app-wide table styles would otherwise force uppercase grey headers.
  */
 function ConfusionMatrix({ counts }: { counts: NonNullable<ReturnType<typeof confusionCounts>> }) {
-  const head = "flex flex-col justify-end px-1 pb-1 text-xs font-semibold text-foreground";
+  const head = "flex min-w-0 flex-col justify-end break-words px-1 pb-1 text-xs font-semibold text-foreground";
+  // Every column may shrink (minmax 0), so narrow phones fit the grid instead of pushing it past the card.
+  const rowHead = "flex min-w-0 flex-col justify-center break-words text-xs font-semibold text-foreground sm:text-[13px]";
   const sub = "text-[11px] font-normal text-muted-foreground";
   return (
     // Not max-w-2xl: globals.css defines --spacing-2xl (48px), and Tailwind v4 makes max-w-2xl 48px wide.
@@ -706,21 +708,21 @@ function ConfusionMatrix({ counts }: { counts: NonNullable<ReturnType<typeof con
       <p id="confusion-caption" className="m-0 mb-2 text-xs font-medium text-muted-foreground">
         Confusion matrix · training sales, {counts.total.toLocaleString("en-PH")} in all
       </p>
-      <div role="table" aria-labelledby="confusion-caption" className="grid grid-cols-[minmax(8rem,11rem)_1fr_1fr] gap-2">
+      <div role="table" aria-labelledby="confusion-caption" className="grid grid-cols-[minmax(0,0.9fr)_minmax(0,1fr)_minmax(0,1fr)] gap-1.5 sm:grid-cols-[minmax(8rem,11rem)_minmax(0,1fr)_minmax(0,1fr)] sm:gap-2">
         <div role="row" className="contents">
           <div role="columnheader" aria-label="Actual class" />
           <div role="columnheader" className={head}>Flagged by the model<span className={sub}>predicted positive</span></div>
           <div role="columnheader" className={head}>Not flagged<span className={sub}>predicted negative</span></div>
         </div>
         <div role="row" className="contents">
-          <div role="rowheader" className="flex flex-col justify-center text-[13px] font-semibold text-foreground">
+          <div role="rowheader" className={rowHead}>
             Far outside the usual range<span className={sub}>actual positive</span>
           </div>
           <MatrixCell value={counts.unusualFlagged} label="True positives" short="TP" tone="right" />
           <MatrixCell value={counts.unusualKept} label="False negatives" short="FN" tone="miss" />
         </div>
         <div role="row" className="contents">
-          <div role="rowheader" className="flex flex-col justify-center text-[13px] font-semibold text-foreground">
+          <div role="rowheader" className={rowHead}>
             Within the usual range<span className={sub}>actual negative</span>
           </div>
           <MatrixCell value={counts.usualFlagged} label="False positives" short="FP" tone="falseAlarm" />
