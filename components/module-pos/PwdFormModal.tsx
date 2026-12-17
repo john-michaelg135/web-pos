@@ -2,25 +2,25 @@
 
 import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { Link2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { toast } from "@/lib/toast";
-import { LocationSelects, type LocationOutcome, type LocationRequest } from "./LocationSelects";
 import { PwdQrScanner } from "./PwdQrScanner";
 import {
-  PWD_FIELD_LABELS,
-  locationResets,
-  planScan,
-  pwdFieldProblem,
-  type LocationField,
-  type PwdField,
-  type PwdQrParse,
-  type ScanPlan,
-} from "./pwdQr";
+  MAX_NAME_LENGTH,
+  middleInitialProblem,
+  nameProblem,
+  normalizeMiddleInitial,
+  verificationUrlProblem,
+} from "./seniorPwdIdDetails";
 import { idNumberError, type SeniorPwdIdType } from "./seniorPwdDiscount";
 
+// Issue #168: the ID details logged for a Senior/PWD sale are the full name as printed on the ID (Last Name,
+// First Name, Middle Initial) and the OSCA / PWD ID number. The ID's QR code is read only for its optional
+// verification link, which is saved with the sale.
 interface PwdFormModalProps {
   show: boolean;
   onClose: () => void;
@@ -29,24 +29,14 @@ interface PwdFormModalProps {
   setIdType: (v: SeniorPwdIdType) => void;
   idNumber: string;
   setIdNumber: (v: string) => void;
-  pwdFirstName: string;
-  setPwdFirstName: (v: string) => void;
-  pwdMiddleName: string;
-  setPwdMiddleName: (v: string) => void;
   pwdLastName: string;
   setPwdLastName: (v: string) => void;
-  pwdSuffix: string;
-  setPwdSuffix: (v: string) => void;
-  pwdStreet: string;
-  setPwdStreet: (v: string) => void;
-  pwdBarangay: string;
-  setPwdBarangay: (v: string) => void;
-  pwdCity: string;
-  setPwdCity: (v: string) => void;
-  pwdProvince: string;
-  setPwdProvince: (v: string) => void;
-  pwdZipCode: string;
-  setPwdZipCode: (v: string) => void;
+  pwdFirstName: string;
+  setPwdFirstName: (v: string) => void;
+  pwdMiddleInitial: string;
+  setPwdMiddleInitial: (v: string) => void;
+  verificationUrl: string;
+  setVerificationUrl: (v: string) => void;
   errors: Record<string, string>;
   setErrors: (fn: (prev: Record<string, string>) => Record<string, string>) => void;
 }
@@ -55,10 +45,18 @@ const toTitleCase = (str: string) => {
   if (!str) return "";
   return str
     .toLowerCase()
-    .replace(/\b[a-z]/g, (char) => char.toUpperCase())
+    .replace(/(^|[\s'-])[a-z]/g, (m) => m.toUpperCase())
     .replace(/\s+/g, " ")
     .trim();
 };
+
+const ID_LABEL: Record<SeniorPwdIdType, { number: string; issuer: string; placeholder: string }> = {
+  Senior: { number: "OSCA ID Number", issuer: "Issued by the Office for Senior Citizens Affairs (OSCA).", placeholder: "OSCA ID number" },
+  PWD: { number: "PWD ID Number", issuer: "Issued by the PDAO or NCDA.", placeholder: "13-7600-000-0000123" },
+};
+
+/** Typed names keep only the characters the ID can hold. */
+const typedName = (value: string) => value.replace(/[^A-Za-z .'-]/g, "").slice(0, MAX_NAME_LENGTH);
 
 export default function PwdFormModal({
   show,
@@ -68,63 +66,41 @@ export default function PwdFormModal({
   setIdType,
   idNumber,
   setIdNumber,
-  pwdFirstName,
-  setPwdFirstName,
-  pwdMiddleName,
-  setPwdMiddleName,
   pwdLastName,
   setPwdLastName,
-  pwdSuffix,
-  setPwdSuffix,
-  pwdStreet,
-  setPwdStreet,
-  pwdBarangay,
-  setPwdBarangay,
-  pwdCity,
-  setPwdCity,
-  pwdProvince,
-  setPwdProvince,
-  pwdZipCode,
-  setPwdZipCode,
+  pwdFirstName,
+  setPwdFirstName,
+  pwdMiddleInitial,
+  setPwdMiddleInitial,
+  verificationUrl,
+  setVerificationUrl,
   errors,
   setErrors,
 }: PwdFormModalProps) {
   const [mounted, setMounted] = useState(false);
-  // Issue #168: a scan waiting for the cashier to agree to replace details, and what the last scan left to check.
-  const [review, setReview] = useState<{ plan: ScanPlan; resets: LocationField[] } | null>(null);
-  const [scanNotice, setScanNotice] = useState<{ filled: number; attention: string[] } | null>(null);
-  const [locationRequest, setLocationRequest] = useState<LocationRequest | null>(null);
-  const requestSeq = useRef(0);
+  // A scanned link waiting for the cashier to agree to replace the one already saved.
+  const [pendingLink, setPendingLink] = useState<string | null>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  // A closed modal or another ID type starts the next scan from scratch.
+  // A closed modal or another ID type drops a pending replacement.
   const scanContext = show ? idType : null;
   const [lastScanContext, setLastScanContext] = useState(scanContext);
   if (scanContext !== lastScanContext) {
     setLastScanContext(scanContext);
-    setReview(null);
-    setScanNotice(null);
+    setPendingLink(null);
   }
 
   useEffect(() => {
-    if (review) reviewHeading.current?.focus();
-  }, [review]);
+    if (pendingLink) reviewHeading.current?.focus();
+  }, [pendingLink]);
 
   if (!show || !mounted) return null;
 
-  const values: Record<PwdField, string> = {
-    idNumber, pwdFirstName, pwdMiddleName, pwdLastName, pwdSuffix, pwdStreet, pwdBarangay, pwdCity, pwdProvince, pwdZipCode,
-  };
-  const setters: Record<Exclude<PwdField, LocationField>, (v: string) => void> = {
-    idNumber: setIdNumber, pwdFirstName: setPwdFirstName, pwdMiddleName: setPwdMiddleName, pwdLastName: setPwdLastName,
-    pwdSuffix: setPwdSuffix, pwdStreet: setPwdStreet, pwdZipCode: setPwdZipCode,
-  };
-
-  const clearError = (field: PwdField) =>
+  const clearError = (field: string) =>
     setErrors((prev) => {
       if (!(field in prev)) return prev;
       const rest = { ...prev };
@@ -132,98 +108,39 @@ export default function PwdFormModal({
       return rest;
     });
 
-  const applyScan = (plan: ScanPlan) => {
-    setReview(null);
-    const filled = Object.entries(plan.fill) as [Exclude<PwdField, LocationField>, string][];
-    for (const [field, value] of filled) setters[field](value);
-    setErrors((prev) => {
-      const next = { ...prev };
-      for (const [field] of filled) delete next[field];
-      for (const { field, problem } of plan.flagged) next[field] = `The QR value can't be used: ${problem} Enter it from the ID.`;
-      return next;
-    });
-    const attention = [
-      ...plan.flagged.map(({ field, problem }) => `${PWD_FIELD_LABELS[field]}: ${problem} Enter it from the ID.`),
-      ...plan.notes,
-    ];
-    if (Object.keys(plan.location).length) {
-      setLocationRequest({
-        id: ++requestSeq.current,
-        province: plan.location.pwdProvince,
-        city: plan.location.pwdCity,
-        barangay: plan.location.pwdBarangay,
-      });
-    }
-    setScanNotice({ filled: filled.length + Object.keys(plan.location).length, attention });
+  const acceptLink = (url: string) => {
+    setVerificationUrl(url);
+    setPendingLink(null);
+    clearError("verificationUrl");
   };
 
-  const onScanned = (result: Extract<PwdQrParse, { kind: "fields" }>) => {
-    const plan = planScan(values, result, idType);
-    const resets = locationResets(values, plan.location);
-    if (plan.replacements.length || resets.length) setReview({ plan, resets });
-    else applyScan(plan);
-  };
-
-  const onLocationResolved = ({ id, unmatched }: LocationOutcome) => {
-    if (id !== requestSeq.current || locationRequest?.id !== id) return;
-    const requested = { pwdProvince: locationRequest.province, pwdCity: locationRequest.city, pwdBarangay: locationRequest.barangay };
-    const missed = new Set(unmatched.map((u) => u.field));
-    setErrors((prev) => {
-      const next = { ...prev };
-      // A level that was selected from the QR no longer needs attention.
-      for (const field of ["pwdProvince", "pwdCity", "pwdBarangay"] as const) {
-        if (requested[field] !== undefined && !missed.has(field)) delete next[field];
-      }
-      for (const u of unmatched) next[u.field] = u.reason;
-      return next;
-    });
-    if (unmatched.length) {
-      setScanNotice((prev) => ({
-        filled: Math.max(0, (prev?.filled ?? 0) - unmatched.length),
-        attention: [...(prev?.attention ?? []), ...unmatched.map((u) => `${PWD_FIELD_LABELS[u.field]} "${u.value}": ${u.reason}`)],
-      }));
-    }
+  const onScannedLink = (url: string) => {
+    if (verificationUrl.trim() && verificationUrl.trim() !== url) setPendingLink(url);
+    else acceptLink(url);
   };
 
   const handleProceed = () => {
-    let isValid = true;
     const newErrors: Record<string, string> = {};
 
     const idError = idNumberError(idType, idNumber);
-    if (idError) { newErrors.idNumber = idError; isValid = false; }
+    if (idError) newErrors.idNumber = idError;
 
-    const normFirst = toTitleCase(pwdFirstName);
-    const normMiddle = toTitleCase(pwdMiddleName);
-    const normLast = toTitleCase(pwdLastName);
-    const normSuffix = toTitleCase(pwdSuffix);
-    const normStreet = toTitleCase(pwdStreet);
+    const last = toTitleCase(pwdLastName);
+    const first = toTitleCase(pwdFirstName);
+    setPwdLastName(last);
+    setPwdFirstName(first);
 
-    setPwdFirstName(normFirst);
-    setPwdMiddleName(normMiddle);
-    setPwdLastName(normLast);
-    setPwdSuffix(normSuffix);
-    setPwdStreet(normStreet);
+    const lastError = nameProblem(last);
+    if (lastError) newErrors.pwdLastName = lastError;
+    const firstError = nameProblem(first);
+    if (firstError) newErrors.pwdFirstName = firstError;
+    const middleError = middleInitialProblem(pwdMiddleInitial);
+    if (middleError) newErrors.pwdMiddleInitial = middleError;
+    else setPwdMiddleInitial(normalizeMiddleInitial(pwdMiddleInitial));
+    const linkError = verificationUrlProblem(verificationUrl);
+    if (linkError) newErrors.verificationUrl = linkError;
 
-    // Typed values are filtered as they are typed; the same limits hold for anything else that reached the form.
-    const fieldValues: [PwdField, string][] = [
-      ["pwdFirstName", normFirst], ["pwdMiddleName", normMiddle], ["pwdLastName", normLast],
-      ["pwdSuffix", normSuffix], ["pwdStreet", normStreet],
-    ];
-    for (const [field, value] of fieldValues) {
-      const problem = pwdFieldProblem(field, value);
-      if (problem) { newErrors[field] = problem; isValid = false; }
-    }
-
-    if (!normFirst.trim()) { newErrors.pwdFirstName = "Required"; isValid = false; }
-    if (!normLast.trim()) { newErrors.pwdLastName = "Required"; isValid = false; }
-    if (!normStreet.trim()) { newErrors.pwdStreet = "Required"; isValid = false; }
-    if (!pwdBarangay.trim()) { newErrors.pwdBarangay = "Required"; isValid = false; }
-    if (!pwdCity.trim()) { newErrors.pwdCity = "Required"; isValid = false; }
-    if (!pwdProvince.trim()) { newErrors.pwdProvince = "Required"; isValid = false; }
-    if (!pwdZipCode.trim()) { newErrors.pwdZipCode = "Required"; isValid = false; }
-    else if (!/^\d{4}$/.test(pwdZipCode.trim())) { newErrors.pwdZipCode = "Must be 4 digits"; isValid = false; }
-
-    if (!isValid) {
+    if (Object.keys(newErrors).length) {
       setErrors(() => newErrors);
       toast.error("Please complete all required details.");
       return;
@@ -242,8 +159,10 @@ export default function PwdFormModal({
       next = [digits.slice(0, 2), digits.slice(2, 6), digits.slice(6, 9), digits.slice(9, 16)].filter(Boolean).join("-");
     }
     setIdNumber(next);
-    if (errors.idNumber) setErrors((prev) => { const { idNumber, ...rest } = prev; return rest; });
+    clearError("idNumber");
   };
+
+  const label = ID_LABEL[idType];
 
   const modal = (
     <>
@@ -287,205 +206,140 @@ export default function PwdFormModal({
 
         {/* Body */}
         <div style={{ padding: 24, overflowY: "auto", flex: 1 }}>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="sm:col-span-2">
+          <div className="grid grid-cols-1 sm:grid-cols-6 gap-4">
+            <div className="sm:col-span-6">
               <Label>ID type <span className="text-destructive">*</span></Label>
               <div role="radiogroup" aria-label="ID type" className="mt-1 grid grid-cols-2 gap-2">
-                {([["Senior", "Senior Citizen ID"], ["PWD", "PWD ID"]] as const).map(([value, label]) => (
+                {([["Senior", "Senior Citizen ID"], ["PWD", "PWD ID"]] as const).map(([value, text]) => (
                   <button
                     key={value}
                     type="button"
                     role="radio"
                     aria-checked={idType === value}
-                    onClick={() => { if (value !== idType) { setIdType(value); setIdNumber(""); } }}
+                    onClick={() => {
+                      if (value === idType) return;
+                      // Another ID: its number and link don't carry over.
+                      setIdType(value);
+                      setIdNumber("");
+                      setVerificationUrl("");
+                      clearError("idNumber");
+                      clearError("verificationUrl");
+                    }}
                     className={cn(
                       "h-9 rounded-lg border text-sm font-semibold transition-colors",
                       idType === value ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:border-primary/40",
                     )}
                   >
-                    {label}
+                    {text}
                   </button>
                 ))}
               </div>
               <p className="text-xs text-muted-foreground mt-1">Check the customer&apos;s physical ID before applying the discount.</p>
             </div>
 
-            {/* Keyed by type: switching ID type turns the camera off and starts a fresh scanner. */}
-            {!review && <PwdQrScanner key={idType} idType={idType} onDetails={onScanned} />}
-
-            {review && (
-              <div role="region" aria-labelledby="pwd-scan-review" className="sm:col-span-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
-                <h3 id="pwd-scan-review" ref={reviewHeading} tabIndex={-1} className="font-semibold text-foreground outline-none">
-                  Replace the details already entered?
-                </h3>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  The QR code has different values for these fields. Nothing changes unless you replace them.
-                </p>
-                <ul className="mt-2 space-y-1 text-xs">
-                  {review.plan.replacements.map(({ field, current, scanned }) => (
-                    <li key={field}>
-                      <span className="font-medium">{PWD_FIELD_LABELS[field]}:</span>{" "}
-                      <span className="line-through text-muted-foreground">{current}</span> → <span>{scanned}</span>
-                    </li>
-                  ))}
-                  {review.resets.map((field) => (
-                    <li key={field}>
-                      <span className="font-medium">{PWD_FIELD_LABELS[field]}:</span>{" "}
-                      <span className="line-through text-muted-foreground">{values[field]}</span> → cleared (select it again)
-                    </li>
-                  ))}
-                </ul>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Button type="button" size="sm" onClick={() => applyScan(review.plan)}>Replace details</Button>
-                  <Button type="button" size="sm" variant="outline" onClick={() => {
-                    setReview(null);
-                    setScanNotice({ filled: 0, attention: ["Scan not applied. The details were not changed."] });
-                  }}>
-                    Keep current details
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            {scanNotice && !review && (
-              <div role="status" aria-live="polite" className="sm:col-span-2 rounded-lg border border-border bg-muted/40 p-3 text-xs">
-                {scanNotice.filled > 0 && (
-                  <p className="font-medium text-foreground">
-                    Filled {scanNotice.filled} {scanNotice.filled === 1 ? "field" : "fields"} from the QR code. Check every detail against the physical ID before you proceed.
-                  </p>
-                )}
-                {scanNotice.attention.length > 0 && (
-                  <ul className="mt-1 list-disc space-y-0.5 pl-4 text-amber-800">
-                    {scanNotice.attention.map((text, i) => <li key={i}>{text}</li>)}
-                  </ul>
-                )}
-              </div>
-            )}
-
-            <div className="sm:col-span-2">
-              <Label>ID Number <span className="text-destructive">*</span></Label>
+            <div className="sm:col-span-6">
+              <Label htmlFor="senior-pwd-id-number">{label.number} <span className="text-destructive">*</span></Label>
               <Input
+                id="senior-pwd-id-number"
                 maxLength={30}
-                placeholder={idType === "PWD" ? "13-7600-000-0000123" : "OSCA ID number"}
+                placeholder={label.placeholder}
                 value={idNumber}
                 onChange={(e) => handleIdChange(e.target.value)}
+                aria-invalid={!!errors.idNumber}
+                aria-describedby="senior-pwd-id-issuer"
                 className={cn(errors.idNumber && "border-destructive")}
               />
+              <p id="senior-pwd-id-issuer" className="text-xs text-muted-foreground mt-1">{label.issuer}</p>
               {errors.idNumber && <p className="text-xs text-destructive mt-1">{errors.idNumber}</p>}
             </div>
 
-            <div className="sm:col-span-2 grid grid-cols-2 gap-4">
-              <div>
-                <Label>First Name <span className="text-destructive">*</span></Label>
+            <fieldset className="sm:col-span-6 grid grid-cols-1 sm:grid-cols-6 gap-4">
+              <legend className="mb-1 text-sm font-medium">
+                Full name <span className="font-normal text-muted-foreground">(as printed on the ID)</span>
+              </legend>
+              <div className="sm:col-span-3">
+                <Label htmlFor="senior-pwd-last-name">Last Name <span className="text-destructive">*</span></Label>
                 <Input
-                  maxLength={50}
-                  placeholder="Juan"
-                  value={pwdFirstName}
-                  onChange={(e) => {
-                    setPwdFirstName(e.target.value.replace(/[^a-zA-Z\s.\-]/g, ""));
-                    if (errors.pwdFirstName) setErrors((prev) => { const { pwdFirstName, ...rest } = prev; return rest; });
-                  }}
-                  onBlur={() => setPwdFirstName(toTitleCase(pwdFirstName))}
-                  className={cn(errors.pwdFirstName && "border-destructive")}
-                />
-                {errors.pwdFirstName && <p className="text-xs text-destructive mt-1">{errors.pwdFirstName}</p>}
-              </div>
-              <div>
-                <Label>Middle Name</Label>
-                <Input
-                  maxLength={50}
-                  placeholder="Dela"
-                  value={pwdMiddleName}
-                  onChange={(e) => {
-                    setPwdMiddleName(e.target.value.replace(/[^a-zA-Z\s.\-]/g, ""));
-                    if (errors.pwdMiddleName) clearError("pwdMiddleName");
-                  }}
-                  onBlur={() => setPwdMiddleName(toTitleCase(pwdMiddleName))}
-                  className={cn(errors.pwdMiddleName && "border-destructive")}
-                />
-                {errors.pwdMiddleName && <p className="text-xs text-destructive mt-1">{errors.pwdMiddleName}</p>}
-              </div>
-              <div>
-                <Label>Last Name <span className="text-destructive">*</span></Label>
-                <Input
-                  maxLength={50}
-                  placeholder="Cruz"
+                  id="senior-pwd-last-name"
+                  maxLength={MAX_NAME_LENGTH}
+                  placeholder="Dela Cruz"
                   value={pwdLastName}
-                  onChange={(e) => {
-                    setPwdLastName(e.target.value.replace(/[^a-zA-Z\s.\-]/g, ""));
-                    if (errors.pwdLastName) setErrors((prev) => { const { pwdLastName, ...rest } = prev; return rest; });
-                  }}
+                  onChange={(e) => { setPwdLastName(typedName(e.target.value)); clearError("pwdLastName"); }}
                   onBlur={() => setPwdLastName(toTitleCase(pwdLastName))}
+                  aria-invalid={!!errors.pwdLastName}
                   className={cn(errors.pwdLastName && "border-destructive")}
                 />
                 {errors.pwdLastName && <p className="text-xs text-destructive mt-1">{errors.pwdLastName}</p>}
               </div>
-              <div>
-                <Label>Suffix</Label>
+              <div className="sm:col-span-2">
+                <Label htmlFor="senior-pwd-first-name">First Name <span className="text-destructive">*</span></Label>
                 <Input
-                  maxLength={10}
-                  placeholder="Jr."
-                  value={pwdSuffix}
-                  onChange={(e) => {
-                    setPwdSuffix(e.target.value.replace(/[^a-zA-Z\s.]/g, ""));
-                    if (errors.pwdSuffix) clearError("pwdSuffix");
-                  }}
-                  onBlur={() => setPwdSuffix(toTitleCase(pwdSuffix))}
-                  className={cn(errors.pwdSuffix && "border-destructive")}
+                  id="senior-pwd-first-name"
+                  maxLength={MAX_NAME_LENGTH}
+                  placeholder="Juan"
+                  value={pwdFirstName}
+                  onChange={(e) => { setPwdFirstName(typedName(e.target.value)); clearError("pwdFirstName"); }}
+                  onBlur={() => setPwdFirstName(toTitleCase(pwdFirstName))}
+                  aria-invalid={!!errors.pwdFirstName}
+                  className={cn(errors.pwdFirstName && "border-destructive")}
                 />
-                {errors.pwdSuffix && <p className="text-xs text-destructive mt-1">{errors.pwdSuffix}</p>}
+                {errors.pwdFirstName && <p className="text-xs text-destructive mt-1">{errors.pwdFirstName}</p>}
               </div>
-            </div>
+              <div className="sm:col-span-1">
+                <Label htmlFor="senior-pwd-middle-initial">
+                  <abbr title="Middle Initial" className="no-underline">M.I.</abbr>
+                </Label>
+                <Input
+                  id="senior-pwd-middle-initial"
+                  maxLength={2}
+                  placeholder="R."
+                  aria-label="Middle Initial"
+                  value={pwdMiddleInitial}
+                  onChange={(e) => { setPwdMiddleInitial(e.target.value.replace(/[^A-Za-z.]/g, "").slice(0, 2)); clearError("pwdMiddleInitial"); }}
+                  onBlur={() => { if (!middleInitialProblem(pwdMiddleInitial)) setPwdMiddleInitial(normalizeMiddleInitial(pwdMiddleInitial)); }}
+                  aria-invalid={!!errors.pwdMiddleInitial}
+                  className={cn(errors.pwdMiddleInitial && "border-destructive")}
+                />
+                {errors.pwdMiddleInitial && <p className="text-xs text-destructive mt-1">{errors.pwdMiddleInitial}</p>}
+              </div>
+            </fieldset>
 
-            <LocationSelects
-              province={pwdProvince}
-              setProvince={setPwdProvince}
-              city={pwdCity}
-              setCity={setPwdCity}
-              barangay={pwdBarangay}
-              setBarangay={setPwdBarangay}
-              errors={{ province: errors.pwdProvince, city: errors.pwdCity, barangay: errors.pwdBarangay }}
-              request={locationRequest}
-              onResolved={onLocationResolved}
-              onPicked={(field) => {
-                // Picking a level resets the ones below it.
-                clearError(field);
-                if (field === "pwdProvince") { clearError("pwdCity"); clearError("pwdBarangay"); }
-                if (field === "pwdCity") clearError("pwdBarangay");
-              }}
-            />
+            <div className="sm:col-span-6 space-y-2">
+              <Label id="senior-pwd-verification-label">
+                Verification link <span className="font-normal text-muted-foreground">(optional)</span>
+              </Label>
+              {verificationUrl ? (
+                <div className={cn("flex items-start gap-2 rounded-lg border bg-muted/40 p-2", errors.verificationUrl ? "border-destructive" : "border-border")}>
+                  <Link2 className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  {/* Plain text, never a link: the POS doesn't open what a QR code says. */}
+                  <output aria-labelledby="senior-pwd-verification-label" className="min-w-0 flex-1 break-all font-mono text-xs text-foreground">
+                    {verificationUrl}
+                  </output>
+                  <Button type="button" size="sm" variant="ghost" className="h-7 px-2"
+                    onClick={() => { setVerificationUrl(""); clearError("verificationUrl"); }}>
+                    <X aria-hidden /> Remove
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">No verification link. Scan the ID&apos;s QR code to add one.</p>
+              )}
+              {errors.verificationUrl && <p className="text-xs text-destructive">{errors.verificationUrl}</p>}
 
-            <div>
-              <Label>Zip Code <span className="text-destructive">*</span></Label>
-              <Input
-                maxLength={4}
-                placeholder="1000"
-                value={pwdZipCode}
-                onChange={(e) => {
-                  const val = e.target.value.replace(/\D/g, "").slice(0, 4);
-                  setPwdZipCode(val);
-                  if (errors.pwdZipCode) setErrors((prev) => { const { pwdZipCode, ...rest } = prev; return rest; });
-                }}
-                className={cn(errors.pwdZipCode && "border-destructive")}
-              />
-              {errors.pwdZipCode && <p className="text-xs text-destructive mt-1">{errors.pwdZipCode}</p>}
-            </div>
-
-            <div className="sm:col-span-2">
-              <Label>Street <span className="text-destructive">*</span></Label>
-              <Input
-                maxLength={100}
-                placeholder="123 Maple St."
-                value={pwdStreet}
-                onChange={(e) => {
-                  const cleaned = e.target.value.replace(/[^a-zA-Z0-9\s.\-,\/#]/g, "");
-                  setPwdStreet(cleaned);
-                  if (errors.pwdStreet) setErrors((prev) => { const { pwdStreet, ...rest } = prev; return rest; });
-                }}
-                onBlur={() => setPwdStreet(toTitleCase(pwdStreet))}
-                className={cn(errors.pwdStreet && "border-destructive")}
-              />
-              {errors.pwdStreet && <p className="text-xs text-destructive mt-1">{errors.pwdStreet}</p>}
+              {pendingLink ? (
+                <div role="region" aria-labelledby="senior-pwd-link-review" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
+                  <h3 id="senior-pwd-link-review" ref={reviewHeading} tabIndex={-1} className="font-semibold text-foreground outline-none">
+                    Replace the verification link?
+                  </h3>
+                  <p className="mt-1 text-xs text-muted-foreground">The QR code has a different link from the one already saved.</p>
+                  <p className="mt-2 break-all font-mono text-xs">{pendingLink}</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button type="button" size="sm" onClick={() => acceptLink(pendingLink)}>Replace link</Button>
+                    <Button type="button" size="sm" variant="outline" onClick={() => setPendingLink(null)}>Keep current link</Button>
+                  </div>
+                </div>
+              ) : (
+                <PwdQrScanner key={idType} idType={idType} onLink={onScannedLink} describedBy="senior-pwd-verification-label" />
+              )}
             </div>
           </div>
         </div>
@@ -505,7 +359,7 @@ export default function PwdFormModal({
           <Button variant="outline" onClick={onClose}>
             Close
           </Button>
-          <Button onClick={handleProceed} disabled={!!review}>
+          <Button onClick={handleProceed} disabled={!!pendingLink}>
             Proceed
           </Button>
         </div>
