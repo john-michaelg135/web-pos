@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { SearchInput } from "./SearchInput";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useFuzzySearch } from "@/lib/fuzzy";
 import type { StockMovement } from "./types";
 import { MOCK_VARIATIONS, MOCK_PRODUCTS } from "./productData";
 import { renderVariationBadges } from "./utils";
@@ -77,17 +78,19 @@ function searchableDate(value: string) {
   ].join(" ");
 }
 
+function movementSearchText(m: StockMovement) {
+  const { pName, vName } = movementNames(m);
+  return [pName, vName, m.reference, m.notes, searchableDate(m.date)];
+}
+
 export function StockMovementTable({ movements, isLoading = false, onOpenReceipt, search: serverSearch, onSearchChange, footer }: StockMovementTableProps) {
   const [localSearch, setLocalSearch] = useState("");
   const serverSide = onSearchChange !== undefined;
   const search = serverSide ? serverSearch ?? "" : localSearch;
   const setSearch = serverSide ? onSearchChange : setLocalSearch;
-  const terms = serverSide ? [] : search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const visible = terms.length ? movements.filter(m => {
-    const { pName, vName } = movementNames(m);
-    const text = [pName, vName, m.reference, m.notes, searchableDate(m.date)].join(" ").toLowerCase();
-    return terms.every(term => text.includes(term));
-  }) : movements;
+  // The server searches its own pages; a list handed over whole is searched here.
+  const matched = useFuzzySearch(movements, serverSide ? "" : search, movementSearchText);
+  const visible = serverSide ? movements : matched;
   const emptyMessage = movements.length || (serverSide && search.trim())
     ? "No stock movements match your search."
     : "No movements recorded yet.";

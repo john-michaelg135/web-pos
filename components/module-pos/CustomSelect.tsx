@@ -29,6 +29,8 @@ export interface CustomSelectProps extends Pick<React.ButtonHTMLAttributes<HTMLB
   style?: React.CSSProperties;
   className?: string;
   placeholder?: string;
+  /** Size the trigger to the longest option, so picking a shorter one doesn't move what's beside it. */
+  fitLongest?: boolean;
 }
 
 export function CustomSelect({
@@ -40,6 +42,7 @@ export function CustomSelect({
   style = {},
   className = "",
   placeholder = "Select...",
+  fitLongest = false,
   ...triggerProps
 }: CustomSelectProps) {
   const { theme } = useTheme();
@@ -164,9 +167,23 @@ export function CustomSelect({
           opacity: disabled ? 0.6 : 1,
         }}
       >
-        <span style={{ flex: 1, minWidth: 0, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {selectedOption ? selectedOption.label : placeholder}
-        </span>
+        {fitLongest ? (
+          // Every label sits in the same cell, hidden but for the chosen one, so the cell is as wide as the longest.
+          <span style={{ flex: 1, minWidth: 0, display: "grid", textAlign: "left" }}>
+            {options.map((opt) => (
+              <span key={opt.value} aria-hidden style={{ gridArea: "1 / 1", visibility: "hidden", whiteSpace: "nowrap" }}>
+                {opt.label}
+              </span>
+            ))}
+            <span style={{ gridArea: "1 / 1", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {selectedOption ? selectedOption.label : placeholder}
+            </span>
+          </span>
+        ) : (
+          <span style={{ flex: 1, minWidth: 0, textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {selectedOption ? selectedOption.label : placeholder}
+          </span>
+        )}
         <ChevronDown
           className={compact ? "text-muted-foreground" : undefined}
           style={{

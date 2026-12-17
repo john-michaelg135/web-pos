@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ArrowDownRight, ArrowUpRight, Loader2 } from "lucide-react";
 
@@ -12,6 +12,7 @@ import type { Product, Variation } from "@/components/module-pos/types";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogFooter, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { useFuzzySearch } from "@/lib/fuzzy";
 
 /** One price a variation has had, with the price it replaced (api-pos PriceChangeDto). */
 export interface PriceChange {
@@ -111,24 +112,21 @@ export function PriceHistoryTable({ products, changes, isLoading, error }: {
   const [direction, setDirection] = useState<"all" | "up" | "down">("all");
   const [search, setSearch] = useState("");
 
-  const visible = useMemo(() => {
-    const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return changes.filter((c) => {
-      if (productFilter !== "all" && String(c.productId) !== productFilter) return false;
-      if (direction === "up" && !(c.change != null && c.change > 0)) return false;
-      if (direction === "down" && !(c.change != null && c.change < 0)) return false;
-      if (!terms.length) return true;
-      const fields = [
-        c.productName, c.variationName, variationLabel(c.variationName),
-        when(c.effectiveFrom), c.effectiveTo && when(c.effectiveTo),
-        c.isCurrent && "current price", c.change == null && "first price",
-        "new price", peso(c.price), c.price,
-        c.previousPrice != null && `old price ${peso(c.previousPrice)} ${c.previousPrice}`,
-        c.setByName || (c.setBy && `Staff #${c.setBy}`),
-      ].filter((value) => value !== false && value != null).join(" ").toLowerCase();
-      return terms.every((term) => fields.includes(term));
-    });
-  }, [changes, productFilter, direction, search]);
+  const searchText = useCallback((c: PriceChange) => [
+    c.productName, c.variationName, variationLabel(c.variationName),
+    when(c.effectiveFrom), c.effectiveTo && when(c.effectiveTo),
+    c.isCurrent && "current price", c.change == null && "first price",
+    "new price", peso(c.price), c.price,
+    c.previousPrice != null && `old price ${peso(c.previousPrice)} ${c.previousPrice}`,
+    c.setByName || (c.setBy && `Staff #${c.setBy}`),
+  ], []);
+  const matched = useFuzzySearch(changes, search, searchText);
+  const visible = useMemo(() => matched.filter((c) => {
+    if (productFilter !== "all" && String(c.productId) !== productFilter) return false;
+    if (direction === "up" && !(c.change != null && c.change > 0)) return false;
+    if (direction === "down" && !(c.change != null && c.change < 0)) return false;
+    return true;
+  }), [matched, productFilter, direction]);
 
   return (
     <div className="w-full min-w-0 space-y-4">

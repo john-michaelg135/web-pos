@@ -19,6 +19,7 @@ import {
   describeStockRequest,
   expectedUnits,
   formatWhenShort,
+  isDiscontinuedRefusal,
   isOpenStockRequest,
   type StockRequestRecord,
 } from "@/components/module-pos/StockRequestHistory";
@@ -639,7 +640,7 @@ export default function StockAdjustmentFormDialog({
                     Last closed · <span className="font-mono">{lastClosed.requestId}</span> · {formatWhenShort(lastClosed.cancelledAt ?? lastClosed.fulfilledAt ?? lastClosed.decidedAt ?? lastClosed.requestedAt)}
                   </p>
                   <p className="m-0 mt-1 text-xs text-foreground">{describeStockRequest(lastClosed)}</p>
-                  {lastClosed.status === "Rejected" && lastClosed.remarks && (
+                  {lastClosed.status === "Rejected" && lastClosed.remarks && !isDiscontinuedRefusal(lastClosed) && (
                     <p className="m-0 mt-1 break-words text-xs text-destructive">IMS: {lastClosed.remarks}</p>
                   )}
                 </div>

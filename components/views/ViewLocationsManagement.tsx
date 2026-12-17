@@ -282,6 +282,11 @@ export default function ViewLocationsManagement() {
     void load();
   }, [isSuperUser, needsUsers, usersStatus, loadUsers]);
 
+  // The page (and its chosen tab) shows once the open tab's first rows are in; until then the skeleton, with
+  // no tab chosen, as on the other pages. Later reads keep the page and load inside the tab.
+  const [revealed, setRevealed] = useState(false);
+  if (!revealed && isSuperUser && !loadingLocations && (activeTab !== "staff" || !loadingUsers)) setRevealed(true);
+
   // ── Branch handlers ──
   const openCreateBranch = () => {
     setEditingBranch(null);
@@ -513,9 +518,9 @@ export default function ViewLocationsManagement() {
     }
   };
 
-  if (!isSuperUser) {
+  if (!isSuperUser || !revealed) {
     return (
-      <LocationManagementSkeleton />
+      <LocationManagementSkeleton tab={activeTab} />
     );
   }
 

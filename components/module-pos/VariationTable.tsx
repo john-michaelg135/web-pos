@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { useFuzzySearch } from "@/lib/fuzzy";
 import type { Variation, Product } from "@/components/module-pos/types";
 import { SearchInput } from "@/components/module-pos/SearchInput";
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
@@ -37,20 +38,19 @@ export function VariationTable({ variations, products, onEdit, onHistory, isLoad
   const [productFilter, setProductFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("active");
 
-  const productMap = new Map(products.map((p) => [p.id, p.name]));
+  const productMap = useMemo(() => new Map(products.map((p) => [p.id, p.name])), [products]);
 
-  const filtered = variations.filter((v) => {
+  const searchText = useCallback(
+    (v: Variation) => [v.sku, v.id, v.packagingType, v.size, productMap.get(v.productId)],
+    [productMap],
+  );
+  const matched = useFuzzySearch(variations, search, searchText);
+  const filtered = matched.filter((v) => {
     const matchProduct = productFilter === "all" || v.productId === productFilter;
-    const prodName = productMap.get(v.productId) ?? "";
-    const matchSearch  = v.sku.toLowerCase().includes(search.toLowerCase()) ||
-                         v.id.toLowerCase().includes(search.toLowerCase()) ||
-                         v.packagingType.toLowerCase().includes(search.toLowerCase()) ||
-                         v.size.toLowerCase().includes(search.toLowerCase()) ||
-                         prodName.toLowerCase().includes(search.toLowerCase());
     const matchStatus  = statusFilter === "all" ||
                          (statusFilter === "active" && v.isActive) ||
                          (statusFilter === "inactive" && !v.isActive);
-    return matchProduct && matchSearch && matchStatus;
+    return matchProduct && matchStatus;
   });
 
   return (

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
+import { useFuzzySearch } from "@/lib/fuzzy";
 import type { Product, ProductCategory } from "@/components/module-pos/types";
 import { PRODUCT_CATEGORIES } from "@/components/module-pos/types";
 import { CustomSelect } from "@/components/module-pos/CustomSelect";
@@ -14,14 +15,14 @@ export function ProductTable({ products }: ProductTableProps) {
   const [catFilter, setCatFilter] = useState<ProductCategory | "all">("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("active");
 
-  const filtered = products.filter((p) => {
-    const matchSearch = p.name.toLowerCase().includes(search.toLowerCase()) ||
-                        p.id.toLowerCase().includes(search.toLowerCase());
+  const searchText = useCallback((p: Product) => [p.name, p.id], []);
+  const matched = useFuzzySearch(products, search, searchText);
+  const filtered = matched.filter((p) => {
     const matchCat    = catFilter === "all" || p.category === catFilter;
     const matchStatus = statusFilter === "all" ||
                         (statusFilter === "active" && p.isActive) ||
                         (statusFilter === "inactive" && !p.isActive);
-    return matchSearch && matchCat && matchStatus;
+    return matchCat && matchStatus;
   });
 
   return (

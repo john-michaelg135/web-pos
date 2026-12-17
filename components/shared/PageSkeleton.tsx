@@ -7,8 +7,6 @@ import { POS_MODULES } from "@/lib/permissions";
 import { useMyLocations } from "@/lib/useMyLocations";
 import { isGeneralManager, isManager, isSuperUser, startingCashRule } from "@/lib/portal/roles";
 import { VariationTableSkeleton } from "@/components/module-pos/VariationTable";
-import { Tabs } from "@/components/ui/tabs";
-import { LocationManagementTabs } from "@/components/module-pos/LocationManagementTabs";
 import { CalendarClock, ChevronDown, Search } from "lucide-react";
 import { OrderTablePlaceholder } from "./OrderTablePlaceholder";
 import type { CSSProperties, ReactNode } from "react";
@@ -902,7 +900,8 @@ export function StaffTableSkeleton() {
   );
 }
 
-export function LocationManagementSkeleton() {
+export function LocationManagementSkeleton({ tab = "branches" }: { tab?: "branches" | "staff" }) {
+  const staff = tab === "staff";
   return (
     <Shell label="Loading locations">
       <div>
@@ -910,18 +909,17 @@ export function LocationManagementSkeleton() {
         <p className="text-sm text-muted-foreground mt-1">Manage branches and assign staff to the locations they work at.</p>
       </div>
       <div className="space-y-4">
-        <Tabs value="" inert aria-hidden="true">
-          <LocationManagementTabs />
-        </Tabs>
+        {/* No tab is chosen while the page loads, as on the other pages. */}
+        <SubtabSkeleton labels={["Branches", "Staff Assignment"]} />
         <div className="rounded-xl border border-border bg-card p-6 flex items-start justify-between gap-4">
           <div className="space-y-2 flex-1">
-            <p className="text-base font-semibold text-foreground m-0">Branches</p>
+            <p className="text-base font-semibold text-foreground m-0">{staff ? "Staff Assignment" : "Branches"}</p>
             <Bone className="h-4 w-full max-w-[36rem] rounded-md" />
           </div>
-          <Bone className="h-8 w-28 rounded-md" />
+          {!staff && <Bone className="h-8 w-28 rounded-md" />}
         </div>
         <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
-          <BranchTableSkeleton />
+          {staff ? <StaffTableSkeleton /> : <BranchTableSkeleton />}
         </div>
       </div>
     </Shell>

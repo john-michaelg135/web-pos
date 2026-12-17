@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useFuzzySearch } from "@/lib/fuzzy";
 import { createPortal } from "react-dom";
 import { apiClient } from "@/components/module-pos/api";
 import { readBranches } from "@/lib/branch-list";
@@ -36,6 +37,10 @@ interface StockReceivingFormProps {
   /** Prefills the search, e.g. with the transfer ID from a notification link. */
   initialSearch?: string;
 }
+
+const transferSearchText = (t: PendingTransfer) => [
+  t.transferId, t.destinationLocationName, ...t.lines.flatMap((l) => [l.productName, l.sku]),
+];
 
 export function StockReceivingForm({ onSuccess, onReceived, initialSearch }: StockReceivingFormProps) {
   const [transfers, setTransfers] = useState<PendingTransfer[]>([]);
@@ -108,15 +113,7 @@ export function StockReceivingForm({ onSuccess, onReceived, initialSearch }: Sto
     return true;
   });
 
-  const filteredTransfers = transfers.filter((t) => {
-    const q = (searchTerm || "").toLowerCase().trim();
-    if (!q) return true;
-    return (
-      t.transferId.toLowerCase().includes(q) ||
-      (t.destinationLocationName || "").toLowerCase().includes(q) ||
-      t.lines.some((l) => l.productName.toLowerCase().includes(q) || (l.sku || "").toLowerCase().includes(q))
-    );
-  });
+  const filteredTransfers = useFuzzySearch(transfers, searchTerm, transferSearchText);
 
   const handleManualSubmit = () => {
     if (!manualVariationId || !manualLocationId || !manualQuantity) {

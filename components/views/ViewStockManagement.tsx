@@ -25,6 +25,8 @@ import { StockMovementTable } from "@/components/module-pos/StockMovementTable";
 import { StockInventoryMovement } from "@/components/module-pos/StockInventoryTable";
 import StockAdjustmentFormDialog, { MAX_STOCK_REQUEST_QUANTITY, signerFieldErrors, type StockLossFieldErrors, type StockLossInput } from "@/components/module-pos/StockAdjustmentFormDialog";
 import {
+  DISCONTINUED_MESSAGE,
+  isDiscontinuedRefusal,
   newClientRequestId,
   stockRequestItemLabel,
   stockRequestKey,
@@ -581,7 +583,9 @@ export function ViewStockManagement() {
         clientRequestId: draft.clientRequestId,
       });
       if (data?.status === "Rejected") {
-        toast.error(data.remarks ? `IMS refused the request: ${data.remarks}` : "IMS refused the request.");
+        toast.error(isDiscontinuedRefusal(data)
+          ? DISCONTINUED_MESSAGE
+          : data.remarks ? `IMS refused the request: ${data.remarks}` : "IMS refused the request.");
       } else if (data?.status === "Sending") {
         toast.success("Saved. IMS couldn't be reached; it will be sent automatically.");
       } else {
@@ -744,6 +748,7 @@ export function ViewStockManagement() {
                 <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider max-md:sr-only">Location:</span>
                 <CustomSelect
                   compact
+                  fitLongest
                   aria-label="Location"
                   value={selectedLocation}
                   onChange={setSelectedLocation}

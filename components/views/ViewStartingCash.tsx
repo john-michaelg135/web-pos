@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { useFuzzySearch } from "@/lib/fuzzy";
 
 import { MoneyAuditRowsSkeleton, MoneyAuditSkeleton } from "@/components/shared/PageSkeleton";
 
@@ -64,6 +65,8 @@ export interface ViewStartingCashProps {
 }
 
 /** Manager-only: every cashier's declared starting cash. */
+const startingCashSearchText = (r: StartingCashRecord) => [r.cashierName, r.locationName, r.businessDate, r.amount];
+
 export function ViewStartingCash({
   embedded = false,
   locationId,
@@ -218,21 +221,13 @@ export function ViewStartingCash({
     }
   };
 
-  const visible = useMemo(() => {
-    let list = records;
+  const scopedRecords = useMemo(() => {
     if (!authUser?.isSuperUser && effectiveLocationId) {
-      list = list.filter((r) => r.locationId === effectiveLocationId);
+      return records.filter((r) => r.locationId === effectiveLocationId);
     }
-    const q = (search || "").toLowerCase().trim();
-    if (!q) return list;
-    return list.filter((r) => {
-      const cashier = (r.cashierName || "").toLowerCase();
-      const location = (r.locationName || "").toLowerCase();
-      const date = (r.businessDate || "").toLowerCase();
-      const amount = String(r.amount);
-      return cashier.includes(q) || location.includes(q) || date.includes(q) || amount.includes(q);
-    });
-  }, [records, search, authUser?.isSuperUser, effectiveLocationId]);
+    return records;
+  }, [records, authUser?.isSuperUser, effectiveLocationId]);
+  const visible = useFuzzySearch(scopedRecords, search, startingCashSearchText);
 
   useEffect(() => {
     onRecordsChange?.(visible);

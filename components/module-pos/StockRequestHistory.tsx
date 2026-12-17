@@ -94,6 +94,19 @@ export function StockRequestStatusBadge({ request }: { request: Pick<StockReques
   );
 }
 
+export const DISCONTINUED_MESSAGE = "This product is no longer being produced at the moment, so it can't be requested from IMS.";
+
+/** IMS refused the item itself: it no longer carries the SKU ("items[0].sku X is not an IMS product."). */
+export function isDiscontinuedRefusal(request: Pick<StockRequestRecord, "refusedOnSubmit" | "remarks">): boolean {
+  return request.refusedOnSubmit && /not an ims product|unknown sku|sku .*not (found|recogni[sz]ed)|no longer/i.test(request.remarks ?? "");
+}
+
+/** IMS's reason in the branch's terms: a discontinued item says so instead of the raw IMS error. */
+export function imsReason(request: Pick<StockRequestRecord, "refusedOnSubmit" | "remarks">): string | null {
+  if (isDiscontinuedRefusal(request)) return DISCONTINUED_MESSAGE;
+  return request.remarks;
+}
+
 /** One line on what is happening with the request, in the branch's terms. */
 export function describeStockRequest(request: StockRequestRecord): string {
   switch (request.status) {
@@ -110,6 +123,7 @@ export function describeStockRequest(request: StockRequestRecord): string {
     case "Fulfilled":
       return `Received ${request.receivedQuantity ?? 0} unit${request.receivedQuantity === 1 ? "" : "s"}.`;
     case "Rejected":
+      if (isDiscontinuedRefusal(request)) return "IMS couldn't accept this request: the product is no longer being produced at the moment.";
       return request.refusedOnSubmit
         ? "IMS couldn't accept this request (often an item IMS doesn't recognise)."
         : "IMS won't send this stock.";
@@ -172,7 +186,7 @@ export function stockRequestTimeline(request: StockRequestRecord): TimelineStep[
       icon: XCircle,
       title: request.refusedOnSubmit ? "Refused by IMS" : `Rejected${request.decidedByName ? ` · ${request.decidedByName}` : ""}`,
       at: request.decidedAt,
-      detail: request.remarks,
+      detail: imsReason(request),
       tone: "bad",
     });
     return steps;

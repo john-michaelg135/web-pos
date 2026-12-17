@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo, useRef } from "react";
+import { useFuzzySearch } from "@/lib/fuzzy";
 import { readStockLevels } from "@/lib/stock-reads";
 import { useRevisitRead, useRevisitScope, type Freshness } from "@/lib/useRevisitRead";
 import { StockResponseDto } from "@/components/module-pos/api/api";
@@ -107,6 +108,8 @@ export interface ParsedStock extends Omit<StockResponseDto, 'productName' | 'qua
   quantity: number;
 }
 
+const stockSearchText = (stock: ParsedStock) => [stock.productName, stock.variationName, stock.locationName];
+
 export function StockLevelGrid({ selectedLocation, locationId, readerId = "", searchQuery, viewMode, onAdjustStock, canSwitchLocation = true, hiddenLocationIds = [], focusVariationId = null, openRequestCounts = {}, onViewRequests, openOnLoad = null, onOpenOnLoad, holdRows = false, onFreshness }: StockLevelGridProps) {
   // api-pos#94: levels for exactly this branch and reader. A revisit within 15 s shows the kept levels at once and
   // checks with the server straight away; the grid then re-checks every 15 s while visible, on focus and on
@@ -155,7 +158,8 @@ export function StockLevelGrid({ selectedLocation, locationId, readerId = "", se
     onOpenOnLoadRef.current?.(found);
   }, [openKey, openOnLoad, isLoading, stocks]);
 
-  const filteredStocks = stocks.filter((stock) => {
+  const matchedStocks = useFuzzySearch(stocks, search, stockSearchText);
+  const filteredStocks = matchedStocks.filter((stock) => {
     if (hiddenLocationIds.includes(Number(stock.locationId))) return false;
     if (focusVariationId != null && Number(stock.variationId) !== focusVariationId) return false;
 
@@ -169,12 +173,7 @@ export function StockLevelGrid({ selectedLocation, locationId, readerId = "", se
     }
 
     const matchesLoc = selectedLocation === "All" || stock.locationName === selectedLocation;
-    const q = (search || "").toLowerCase().trim();
-    const matchesQuery = !q ||
-      stock.productName.toLowerCase().includes(q) ||
-      (stock.variationName || "").toLowerCase().includes(q) ||
-      (stock.locationName || "").toLowerCase().includes(q);
-    return matchesLoc && matchesQuery;
+    return matchesLoc;
   });
 
   const requestChip = (stock: ParsedStock) => (

@@ -9,6 +9,8 @@ import {
   StockRequestStatusBadge,
   StockRequestTimeline,
   describeStockRequest,
+  imsReason,
+  isDiscontinuedRefusal,
   type StockRequestRecord,
 } from "@/components/module-pos/StockRequestHistory";
 
@@ -122,8 +124,8 @@ export function StockRequestDetailDialog({ request, loadingRequestId, onClose, o
                     <p className="m-0 text-xs font-bold uppercase tracking-wider text-destructive">
                       {request.refusedOnSubmit ? "IMS couldn't accept it" : "IMS's reason"}
                     </p>
-                    <p className="m-0 mt-1 break-words text-foreground">{request.remarks}</p>
-                    {request.refusedOnSubmit && (
+                    <p className="m-0 mt-1 break-words text-foreground">{imsReason(request)}</p>
+                    {request.refusedOnSubmit && !isDiscontinuedRefusal(request) && (
                       <p className="m-0 mt-2 text-xs text-muted-foreground">
                         Check that this item&apos;s SKU matches IMS before requesting it again.
                       </p>

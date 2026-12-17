@@ -823,7 +823,7 @@ onRejectVoid,
                 onClick={onRequestVoid}
                 disabled={voidAttemptsLeft === 0}
                 title={attemptsTitle("void", voidAttemptsLeft, order.voidRejections)}
-                className="px-4 py-2 text-xs font-bold text-white bg-orange-600 rounded-lg hover:bg-orange-700 active:scale-95 transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-orange-600 disabled:active:scale-100"
+                className="px-4 py-2 text-xs font-bold text-amber-950 bg-amber-500 rounded-lg hover:bg-amber-400 active:scale-95 transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-amber-500 disabled:active:scale-100"
               >
                 Request Void{(order.voidRejections ?? 0) > 0 && voidAttemptsLeft > 0 ? ` (${voidAttemptsLeft} left)` : ""}
               </button>

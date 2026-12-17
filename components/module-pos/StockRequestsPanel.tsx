@@ -15,6 +15,7 @@ import {
   type StockRequestRecord,
 } from "@/components/module-pos/StockRequestHistory";
 import { cn } from "@/lib/utils";
+import { useFuzzySearch } from "@/lib/fuzzy";
 
 const FILTERS = [
   { value: "open", label: "Open", match: isOpenStockRequest },
@@ -40,6 +41,8 @@ interface StockRequestsPanelProps {
 }
 
 /** Every request the branch (or, for owners, every branch) has sent to IMS. */
+const requestSearchText = (r: StockRequestRecord) => [r.requestId, stockRequestItemLabel(r), r.sku, r.locationName];
+
 export function StockRequestsPanel({ requests, isLoading, onRefresh, onSelect, showBranch, itemFilter = null, onClearItemFilter }: StockRequestsPanelProps) {
   const [filter, setFilter] = useState<FilterValue>("open");
   const [search, setSearch] = useState("");
@@ -52,18 +55,11 @@ export function StockRequestsPanel({ requests, isLoading, onRefresh, onSelect, s
     () => Object.fromEntries(FILTERS.map((f) => [f.value, scoped.filter(f.match).length])) as Record<FilterValue, number>,
     [scoped],
   );
+  const matched = useFuzzySearch(scoped, search, requestSearchText);
   const visible = useMemo(() => {
     const match = FILTERS.find((f) => f.value === filter)?.match ?? (() => true);
-    const q = search.trim().toLowerCase();
-    return scoped.filter((r) =>
-      match(r) &&
-      (!q ||
-        r.requestId.toLowerCase().includes(q) ||
-        stockRequestItemLabel(r).toLowerCase().includes(q) ||
-        r.sku.toLowerCase().includes(q) ||
-        r.locationName.toLowerCase().includes(q)),
-    );
-  }, [scoped, filter, search]);
+    return matched.filter(match);
+  }, [matched, filter]);
 
   const openCount = counts.open;
   const loadingRows = isLoading && requests.length === 0;
