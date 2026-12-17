@@ -84,7 +84,8 @@ export function PwdQrScanner({ onRead, idType, describedBy, disabled }: PwdQrSca
     if (result.kind === "none") {
       setStatus({
         tone: "error",
-        text: `${result.reason} Scan the QR code on the ${idLabel} again, or type the ID number.`,
+        // What the code says is shown (never logged or sent), so the cashier can type what it holds.
+        text: `${result.reason}${result.text ? ` The QR code says: “${result.text}”.` : ""} Type the ID number from the ID, or scan again.`,
       });
       return;
     }
@@ -95,7 +96,7 @@ export function PwdQrScanner({ onRead, idType, describedBy, disabled }: PwdQrSca
         : "ID number read from the QR code. Check it against the physical ID.",
     });
     onReadRef.current(result);
-  }, [idLabel, idType]);
+  }, [idType]);
 
   const startCamera = useCallback(async (deviceId?: string) => {
     stopCamera();

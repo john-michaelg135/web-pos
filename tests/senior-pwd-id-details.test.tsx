@@ -94,10 +94,44 @@ describe("readIdQr", () => {
     expect(readIdQr("1376000000000123", "Senior")).toEqual({ kind: "id", idNumber: "1376000000000123" });
   });
 
-  it("refuses anything else", () => {
-    for (const raw of ["", "Juan", "Dela Cruz Juan", "123", "javascript:alert(1)", '{"id":"OSCA-1"}', "ID#1234", "1".repeat(31)]) {
+  it("reads a link written without https://", () => {
+    expect(readIdQr("www.registry.example.test/verify?id=TEST-0001", "PWD"))
+      .toEqual({ kind: "link", url: "https://www.registry.example.test/verify?id=TEST-0001" });
+    expect(readIdQr("registry.example.gov.ph/v/TEST-0001", "Senior"))
+      .toEqual({ kind: "link", url: "https://registry.example.gov.ph/v/TEST-0001" });
+  });
+
+  it("reads the one link among other text", () => {
+    expect(readIdQr(`Verify this ID at\n${LINK}`, "PWD")).toEqual({ kind: "link", url: LINK });
+    expect(readIdQr(`${LINK} ${OTHER_LINK}`, "PWD").kind).toBe("none");
+  });
+
+  it("reads a labelled ID number", () => {
+    expect(readIdQr("PWD ID NO: 13-7600-000-0000123", "PWD")).toEqual({ kind: "id", idNumber: "13-7600-000-0000123" });
+    expect(readIdQr("ID:1376000000000123", "PWD")).toEqual({ kind: "id", idNumber: "13-7600-000-0000123" });
+    expect(readIdQr("Name: Testa Persona\nOSCA ID No. OSCA-2024-0001\nBrgy: Uno", "Senior"))
+      .toEqual({ kind: "id", idNumber: "OSCA-2024-0001" });
+    expect(readIdQr("ID #: 2024-0001", "Senior")).toEqual({ kind: "id", idNumber: "2024-0001" });
+    expect(readIdQr("IDNO 2024-0001", "Senior")).toEqual({ kind: "id", idNumber: "2024-0001" });
+    expect(readIdQr("Idaho 123\nZip 4000", "Senior").kind).toBe("none");
+    expect(readIdQr("ID-12345", "Senior")).toEqual({ kind: "id", idNumber: "ID-12345" });
+    expect(readIdQr("OSCA 2024 0001", "Senior")).toEqual({ kind: "id", idNumber: "OSCA 2024 0001" });
+    expect(readIdQr("Juan Dela Cruz 123", "Senior").kind).toBe("none");
+  });
+
+  it("reads the one PWD number among other text", () => {
+    expect(readIdQr("PERSONA, TESTA S. 13-7600-000-0000123 SAMPLE CITY", "PWD"))
+      .toEqual({ kind: "id", idNumber: "13-7600-000-0000123" });
+    expect(readIdQr("13-7600-000-0000123 / 13-7600-000-0000999", "PWD").kind).toBe("none");
+  });
+
+  it("refuses anything else, showing what the code says", () => {
+    for (const raw of ["", "Juan", "Dela Cruz Juan", "123", "javascript:alert(1)", '{"id":"OSCA-1"}', "ID#", "1".repeat(31)]) {
       expect(readIdQr(raw, "Senior").kind, raw).toBe("none");
     }
+    expect(readIdQr("Dela Cruz\nJuan", "PWD")).toMatchObject({ kind: "none", text: "Dela Cruz Juan" });
+    const long = readIdQr("x ".repeat(300), "PWD");
+    expect(long.kind === "none" && long.text!.length).toBeLessThanOrEqual(201);
   });
 });
 
@@ -258,7 +292,7 @@ describe("Senior/PWD Details form", () => {
     decoder.file.mockResolvedValue("Juan Dela Cruz");
     await renderForm({ link: LINK, last: "Persona", idNumber: "13-7600-000-0000123" });
     await upload();
-    expect(screen.getByText(/doesn't hold an id number or a verification link/i)).toBeTruthy();
+    expect(screen.getByText(/doesn't hold an id number or a verification link/i).textContent).toContain("“Juan Dela Cruz”");
     expect(latest).toMatchObject({ link: LINK, last: "Persona", idNumber: "13-7600-000-0000123" });
   });
 

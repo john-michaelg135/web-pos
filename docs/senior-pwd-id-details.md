@@ -18,11 +18,22 @@ The QR codes on Senior Citizen and PWD IDs differ by issuer. Some hold a **verif
 only the **ID number**. **Scan with camera** or **Upload QR image** (JPG, PNG or WebP, up to 10 MB), for either ID
 type, fills whichever the code holds:
 
-- **A link** goes to the verification link field (see below).
-- **An ID number**, meaning 4–30 letters, digits, hyphens or spaces with at least one digit, goes to the ID number
-  field. A 16-digit PWD number is dashed as RR-PPMM-BBB-NNNNNNN. A Senior ID number is kept exactly as scanned.
-  The cashier still checks it against the physical ID.
-- **Anything else** (names, JSON, `javascript:` and other schemes) is refused with a message, and nothing changes.
+- **A link** goes to the verification link field (see below). It is recognized when it is:
+  - the whole code, with `https://` or `http://`
+  - written without it (`www.…` or `site.gov.ph/…`), and saved with `https://`
+  - the only link among other text
+- **An ID number** goes to the ID number field. It is recognized when it is:
+  - the value of a single line labelled as an ID (`PWD ID NO: …`, `OSCA ID No. …`, `ID #: …`, `IDNO …`)
+  - the whole code, on one line, where every part is a number or a short code in capitals (`13-7600-000-0000123`,
+    `OSCA 2024 0001`)
+  - for a PWD ID, the only national PWD number anywhere in the text
+
+  The value must still pass the ID-number rule: 4–30 letters, digits, hyphens or spaces, with at least one digit.
+  A 16-digit PWD number is dashed as RR-PPMM-BBB-NNNNNNN, and a Senior ID number is kept exactly as scanned. Names
+  and sentences are never taken for an ID number. The cashier still checks it against the physical ID.
+- **Anything else** (names, JSON, `javascript:` and other schemes, or two different links or numbers) is refused,
+  and nothing changes. The message shows what the code says, shortened to one line, so the cashier can type the
+  details. It is shown on screen only, never logged or sent.
 
 If the field already holds a different value, the form asks first: **Replace** or **Keep current**. The same ID
 number written differently (spaces, hyphens, case) needs no review. Nothing else in the form changes.
