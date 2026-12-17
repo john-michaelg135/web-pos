@@ -51,6 +51,7 @@ import {
   type SeniorPwdIdType,
   type SeniorPwdQuote,
 } from "@/components/module-pos/seniorPwdDiscount";
+import { formatIdName, middleInitialProblem, nameProblem, verificationUrlProblem } from "@/components/module-pos/seniorPwdIdDetails";
 import StartingCashGate from "@/components/module-pos/StartingCashGate";
 import { GcashWalletCheckFields, useGcashWalletCheck } from "@/components/module-pos/GcashWalletCheck";
 import { gcashRefusalOf, type GcashEvidence, type GcashRefusal } from "@/components/module-pos/gcashReference";
@@ -327,16 +328,12 @@ export default function ViewSalesProcessing() {
     attemptId: checkoutAttempt ?? undefined,
   });
   const [idNumber, setIdNumber] = useState("");
+  // Issue #168: the name as printed on the ID (Last Name, First Name, Middle Initial) and the optional
+  // verification link read from the ID's QR code.
   const [pwdFirstName, setPwdFirstName] = useState("");
-  const [pwdMiddleName, setPwdMiddleName] = useState("");
+  const [pwdMiddleInitial, setPwdMiddleInitial] = useState("");
   const [pwdLastName, setPwdLastName] = useState("");
-  const [pwdSuffix, setPwdSuffix] = useState("");
-  const [pwdCustomerName, setPwdCustomerName] = useState("");
-  const [pwdStreet, setPwdStreet] = useState("");
-  const [pwdBarangay, setPwdBarangay] = useState("");
-  const [pwdCity, setPwdCity] = useState("");
-  const [pwdProvince, setPwdProvince] = useState("");
-  const [pwdZipCode, setPwdZipCode] = useState("");
+  const [pwdVerificationUrl, setPwdVerificationUrl] = useState("");
   // api-pos#98: the last sale the server confirmed, for its provisional transaction summary (not a BIR invoice).
   const [lastSale, setLastSale] = useState<{ orderId: number; orderNumber: string } | null>(null);
   const [showSummary, setShowSummary] = useState(false);
@@ -497,15 +494,9 @@ export default function ViewSalesProcessing() {
     setIsSeniorPWD(false);
     setIdNumber("");
     setPwdFirstName("");
-    setPwdMiddleName("");
+    setPwdMiddleInitial("");
     setPwdLastName("");
-    setPwdSuffix("");
-    setPwdCustomerName("");
-    setPwdStreet("");
-    setPwdBarangay("");
-    setPwdCity("");
-    setPwdProvince("");
-    setPwdZipCode("");
+    setPwdVerificationUrl("");
     setPwdVariationId(null);
     setPwdQuote(null);
   };
@@ -602,14 +593,14 @@ export default function ViewSalesProcessing() {
     if (isSeniorPWD) {
       const idError = idNumberError(pwdIdType, idNumber);
       if (idError) newErrors.idNumber = idError;
-      if (!pwdFirstName.trim()) newErrors.pwdFirstName = "Required";
-      if (!pwdLastName.trim()) newErrors.pwdLastName = "Required";
-      if (!pwdStreet.trim()) newErrors.pwdStreet = "Please input Street";
-      if (!pwdBarangay.trim()) newErrors.pwdBarangay = "Please input Barangay";
-      if (!pwdCity.trim()) newErrors.pwdCity = "Please input City";
-      if (!pwdProvince.trim()) newErrors.pwdProvince = "Please input Province";
-      if (!pwdZipCode.trim()) newErrors.pwdZipCode = "Please input Zip Code";
-      else if (!/^\d{4}$/.test(pwdZipCode.trim())) newErrors.pwdZipCode = "Zip Code must be 4 digits";
+      const lastError = nameProblem(pwdLastName);
+      if (lastError) newErrors.pwdLastName = lastError;
+      const firstError = nameProblem(pwdFirstName);
+      if (firstError) newErrors.pwdFirstName = firstError;
+      const middleError = middleInitialProblem(pwdMiddleInitial);
+      if (middleError) newErrors.pwdMiddleInitial = middleError;
+      const linkError = verificationUrlProblem(pwdVerificationUrl);
+      if (linkError) newErrors.verificationUrl = linkError;
     }
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -777,12 +768,9 @@ export default function ViewSalesProcessing() {
             changeAmount: !isInstitutional && paymentMethod === "cash" && amountPaid.trim() !== "" ? (isKeepingChange ? 0 : Math.max(0, parseFloat(amountPaid) - total)) : null,
             keepChange: isKeepingChange,
             seniorPwdId: isSeniorPWD ? idNumber : null,
-            seniorPwdName: isSeniorPWD ? [pwdFirstName, pwdMiddleName, pwdLastName, pwdSuffix].filter(Boolean).join(" ") : null,
-            seniorPwdStreet: isSeniorPWD ? pwdStreet : null,
-            seniorPwdBarangay: isSeniorPWD ? pwdBarangay : null,
-            seniorPwdCity: isSeniorPWD ? pwdCity : null,
-            seniorPwdProvince: isSeniorPWD ? pwdProvince : null,
-            seniorPwdZipCode: isSeniorPWD ? pwdZipCode : null
+            // "Dela Cruz, Juan R.": the name as printed on the ID.
+            seniorPwdName: isSeniorPWD ? formatIdName(pwdLastName, pwdFirstName, pwdMiddleInitial) : null,
+            seniorPwdVerificationUrl: isSeniorPWD && pwdVerificationUrl.trim() ? pwdVerificationUrl.trim() : null,
           });
           if (response && response.orderNumber) orderId = response.orderNumber;
           if (response && Number.isInteger(Number(response.orderId))) confirmedOrderId = Number(response.orderId);
@@ -1081,7 +1069,7 @@ export default function ViewSalesProcessing() {
                 onClick={() => {
                   clearSeniorPwd();
                   setErrors(prev => {
-                    const { idNumber, pwdFirstName, pwdLastName, pwdStreet, pwdBarangay, pwdCity, pwdProvince, pwdZipCode, ...rest } = prev;
+                    const { idNumber, pwdFirstName, pwdLastName, pwdMiddleInitial, verificationUrl, ...rest } = prev;
                     return rest;
                   });
                 }}
@@ -2009,24 +1997,14 @@ export default function ViewSalesProcessing() {
         setIdType={setPwdIdType}
         idNumber={idNumber}
         setIdNumber={setIdNumber}
-        pwdFirstName={pwdFirstName}
-        setPwdFirstName={setPwdFirstName}
-        pwdMiddleName={pwdMiddleName}
-        setPwdMiddleName={setPwdMiddleName}
         pwdLastName={pwdLastName}
         setPwdLastName={setPwdLastName}
-        pwdSuffix={pwdSuffix}
-        setPwdSuffix={setPwdSuffix}
-        pwdStreet={pwdStreet}
-        setPwdStreet={setPwdStreet}
-        pwdBarangay={pwdBarangay}
-        setPwdBarangay={setPwdBarangay}
-        pwdCity={pwdCity}
-        setPwdCity={setPwdCity}
-        pwdProvince={pwdProvince}
-        setPwdProvince={setPwdProvince}
-        pwdZipCode={pwdZipCode}
-        setPwdZipCode={setPwdZipCode}
+        pwdFirstName={pwdFirstName}
+        setPwdFirstName={setPwdFirstName}
+        pwdMiddleInitial={pwdMiddleInitial}
+        setPwdMiddleInitial={setPwdMiddleInitial}
+        verificationUrl={pwdVerificationUrl}
+        setVerificationUrl={setPwdVerificationUrl}
         errors={errors}
         setErrors={setErrors}
       />

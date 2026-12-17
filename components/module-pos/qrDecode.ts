@@ -35,11 +35,11 @@ export class ScanError extends Error {
 
 export const SCAN_FAILURE_MESSAGES: Record<ScanFailure, string> = {
   denied: "Camera access was blocked. Allow the camera for this site in the browser's settings, or upload a photo of the QR code instead.",
-  "no-camera": "No camera was found on this device. Upload a photo of the QR code, or type the details.",
+  "no-camera": "No camera was found on this device. Upload a photo of the QR code, or continue without the verification link.",
   "camera-busy": "The camera couldn't start. It may be in use by another app: close it and try again, or upload a photo instead.",
-  unsupported: "This browser can't use the camera here. Upload a photo of the QR code, or type the details.",
-  insecure: "The camera only works on a secure (https) page. Upload a photo of the QR code, or type the details.",
-  decoder: "The QR reader couldn't load. Check the connection and try again, or type the details.",
+  unsupported: "This browser can't use the camera here. Upload a photo of the QR code, or continue without the verification link.",
+  insecure: "The camera only works on a secure (https) page. Upload a photo of the QR code, or continue without the verification link.",
+  decoder: "The QR reader couldn't load. Check the connection and try again, or continue without the verification link.",
   "file-type": `That file type isn't supported. Choose a ${ACCEPTED_IMAGE_LABEL} image.`,
   "file-size": `That image is larger than ${MAX_IMAGE_LABEL}. Choose a smaller photo or crop it to the QR code.`,
   "unreadable-image": "That image couldn't be opened. Try another photo.",

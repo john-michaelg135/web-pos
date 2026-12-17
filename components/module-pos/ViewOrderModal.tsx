@@ -16,6 +16,7 @@ import { toast } from "@/lib/toast";
 import { useAuth } from "@/context/AuthContext";
 import { POS_MODULES } from "@/lib/permissions";
 import { idTypeLabel, maskId, peso2 } from "./seniorPwdDiscount";
+import { verificationUrlProblem } from "./seniorPwdIdDetails";
 import { GcashWalletCheckFields, useGcashWalletCheck } from "./GcashWalletCheck";
 import type { GcashEvidence, GcashRefusal } from "./gcashReference";
 
@@ -328,6 +329,16 @@ onRejectVoid,
                   <p className="text-xs font-semibold break-words [overflow-wrap:anywhere]" style={{ color: muted }}>
                     {idTypeLabel(order.seniorPwdType)} ID: <span style={{ color: text }}>{maskId(order.seniorPwdId)}</span>
                   </p>
+                  {order.seniorPwdVerificationUrl && !verificationUrlProblem(order.seniorPwdVerificationUrl) && (
+                    <p className="text-xs font-semibold break-all" style={{ color: muted }}>
+                      {/* Issue #168: opened only when someone clicks it, in a new tab with no referrer. */}
+                      Verification link:{" "}
+                      <a href={order.seniorPwdVerificationUrl} target="_blank" rel="noopener noreferrer nofollow" referrerPolicy="no-referrer"
+                        className="underline" style={{ color: text }}>
+                        {order.seniorPwdVerificationUrl}
+                      </a>
+                    </p>
+                  )}
                 </>
               ) : (
                 <>

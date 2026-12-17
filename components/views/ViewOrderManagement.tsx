@@ -266,6 +266,7 @@ export default function ViewOrderManagement() {
     seniorPwdCity: (dto as any).seniorPwdCity || "",
     seniorPwdProvince: (dto as any).seniorPwdProvince || "",
     seniorPwdZipCode: (dto as any).seniorPwdZipCode || "",
+    seniorPwdVerificationUrl: (dto as any).seniorPwdVerificationUrl || "",
     seniorPwdType: (dto as any).seniorPwdType ?? null,
     seniorPwdDiscount: (dto as any).seniorPwdDiscount ?? null,
     gcashPayments: ((dto as { gcashPayments?: GcashPaymentDto[] }).gcashPayments ?? []).map((p) => ({

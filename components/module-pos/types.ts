@@ -88,6 +88,8 @@ export type Order = {
   seniorPwdCity?: string;
   seniorPwdProvince?: string;
   seniorPwdZipCode?: string;
+  /** Issue #168: the link read from the ID's QR code at checkout, if any. */
+  seniorPwdVerificationUrl?: string;
   /** Issue #17: "Senior" or "PWD", and the discount saved with the sale. Absent on older (20%) orders. */
   seniorPwdType?: string | null;
   seniorPwdDiscount?: SeniorPwdOrderDiscount | null;

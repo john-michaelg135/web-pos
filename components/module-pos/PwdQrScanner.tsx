@@ -1,12 +1,13 @@
 "use client";
 
-// Issue #168: "Scan with camera" and "Upload QR image" for the PWD or Senior Citizen ID. Decoding happens in the browser; the frames,
-// the image and the QR's text are held in memory only until they are read, and never sent, stored or logged.
+// Issue #168: "Scan with camera" and "Upload QR image" read the verification link from a Senior Citizen or PWD ID's
+// QR code. Decoding happens in the browser; frames and images are held in memory only until they are read, and are
+// never sent, stored or logged. Only a valid web link leaves this component, and it is never opened.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Camera, ImageUp, Loader2, RefreshCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { parsePwdQrPayload, type PwdQrParse } from "./pwdQr";
+import { verificationLinkFromQr } from "./seniorPwdIdDetails";
 import type { SeniorPwdIdType } from "./seniorPwdDiscount";
 import {
   ACCEPTED_IMAGE_LABEL,
@@ -28,31 +29,17 @@ type Status = { tone: "info" | "error"; text: string } | null;
 
 const TYPE_LABEL: Record<SeniorPwdIdType, string> = { PWD: "PWD ID", Senior: "Senior Citizen ID" };
 
-/** Why a decoded QR can't fill the form, or null when it can. */
-export function parseProblem(result: PwdQrParse, idType: SeniorPwdIdType = "PWD"): string | null {
-  switch (result.kind) {
-    case "fields":
-      return Object.keys(result.fields).length ? null : "The QR code has no details this form can use. Type the details from the ID.";
-    case "url":
-      return "This QR code only holds a web link, so there are no details to fill in. The link was not opened. Type the details from the ID.";
-    case "malformed":
-      return `${result.reason} Try again, or type the details from the ID.`;
-    default:
-      return `This QR code isn't in a ${TYPE_LABEL[idType]} format this POS can read. Type the details from the ID.`;
-    case "wrong-type":
-      return `This QR code is from a ${TYPE_LABEL[result.type]}, but ${TYPE_LABEL[idType]} is selected. Choose ${TYPE_LABEL[result.type]} and scan again, or type the details. Nothing was changed.`;
-  }
-}
-
 interface PwdQrScannerProps {
-  /** A decoded QR with details to fill. Anything else is explained here and never reaches the form. */
-  onDetails: (result: Extract<PwdQrParse, { kind: "fields" }>) => void;
-  /** The selected ID type: its QR labels are the ones read. Give the scanner key={idType} so a change restarts it. */
+  /** The web link a QR code holds. Anything else is explained here and never reaches the form. */
+  onLink: (url: string) => void;
+  /** The selected ID type, for wording. Give the scanner key={idType} so a change restarts it. */
   idType: SeniorPwdIdType;
+  /** Describes the scanner's purpose to assistive technology (the field it fills). */
+  describedBy?: string;
   disabled?: boolean;
 }
 
-export function PwdQrScanner({ onDetails, idType, disabled }: PwdQrScannerProps) {
+export function PwdQrScanner({ onLink, idType, describedBy, disabled }: PwdQrScannerProps) {
   const idLabel = TYPE_LABEL[idType];
   const [cameraOn, setCameraOn] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -68,10 +55,10 @@ export function PwdQrScanner({ onDetails, idType, disabled }: PwdQrScannerProps)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Each camera session has its own number: a stream or frame from an older session is dropped.
   const sessionRef = useRef(0);
-  const onDetailsRef = useRef(onDetails);
+  const onLinkRef = useRef(onLink);
   useEffect(() => {
-    onDetailsRef.current = onDetails;
-  }, [onDetails]);
+    onLinkRef.current = onLink;
+  }, [onLink]);
 
   const helpId = useId();
   const previewId = useId();
@@ -92,15 +79,17 @@ export function PwdQrScanner({ onDetails, idType, disabled }: PwdQrScannerProps)
   useEffect(() => stopCamera, [stopCamera]);
 
   const handleText = useCallback((text: string) => {
-    const result = parsePwdQrPayload(text, idType);
-    const problem = parseProblem(result, idType);
-    if (problem || result.kind !== "fields") {
-      setStatus({ tone: "error", text: problem ?? "" });
+    const result = verificationLinkFromQr(text);
+    if (!result.ok) {
+      setStatus({
+        tone: "error",
+        text: `${result.reason} Scan the QR code on the ${idLabel} again, or continue without a verification link.`,
+      });
       return;
     }
-    setStatus(null);
-    onDetailsRef.current(result);
-  }, [idType]);
+    setStatus({ tone: "info", text: "Verification link read from the QR code. It was not opened." });
+    onLinkRef.current(result.url);
+  }, [idLabel]);
 
   const startCamera = useCallback(async (deviceId?: string) => {
     stopCamera();
@@ -224,20 +213,20 @@ export function PwdQrScanner({ onDetails, idType, disabled }: PwdQrScannerProps)
   const busy = starting || readingFile;
 
   return (
-    <div className="sm:col-span-2 rounded-lg border border-dashed border-border p-3" aria-label={`Fill from the ${idLabel}'s QR code`} role="group">
+    <div className="rounded-lg border border-dashed border-border p-3" aria-label={`Read the verification link from the ${idLabel}'s QR code`} role="group">
       <p id={helpId} className="text-xs text-muted-foreground">
-        Fill the details from the {idLabel}&apos;s QR code, or type them below. Upload a {ACCEPTED_IMAGE_LABEL} image up to {MAX_IMAGE_LABEL}.
-        Reading the QR code does not verify the ID.
+        Optional: scan the {idLabel}&apos;s QR code, or upload a {ACCEPTED_IMAGE_LABEL} photo of it up to {MAX_IMAGE_LABEL}, to save its
+        verification link with the sale. Reading the QR code does not verify the ID.
       </p>
       <div className="mt-2 flex flex-wrap gap-2">
         {!cameraOn && (
-          <Button type="button" variant="outline" size="sm" disabled={disabled || busy} aria-describedby={helpId}
+          <Button type="button" variant="outline" size="sm" disabled={disabled || busy} aria-describedby={describedBy ? `${helpId} ${describedBy}` : helpId}
             onClick={() => void startCamera()}>
             {starting ? <Loader2 className="animate-spin" aria-hidden /> : <Camera aria-hidden />}
             Scan with camera
           </Button>
         )}
-        <Button type="button" variant="outline" size="sm" disabled={disabled || busy} aria-describedby={helpId}
+        <Button type="button" variant="outline" size="sm" disabled={disabled || busy} aria-describedby={describedBy ? `${helpId} ${describedBy}` : helpId}
           onClick={() => fileRef.current?.click()}>
           {readingFile ? <Loader2 className="animate-spin" aria-hidden /> : <ImageUp aria-hidden />}
           Upload QR image
