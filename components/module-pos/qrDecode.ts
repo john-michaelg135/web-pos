@@ -44,7 +44,7 @@ export const SCAN_FAILURE_MESSAGES: Record<ScanFailure, string> = {
   "file-size": `That image is larger than ${MAX_IMAGE_LABEL}. Choose a smaller photo or crop it to the QR code.`,
   "unreadable-image": "That image couldn't be opened. Try another photo.",
   "no-qr": "No QR code was found in that image. Take a sharper, closer photo of the QR code and try again.",
-  "several-qr": "More than one QR code was found. Crop the photo to the PWD ID's QR code and try again.",
+  "several-qr": "More than one QR code was found. Crop the photo to the ID's QR code and try again.",
 };
 
 type Reader = typeof import("zxing-wasm/reader");
