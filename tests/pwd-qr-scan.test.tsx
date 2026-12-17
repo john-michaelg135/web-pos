@@ -116,6 +116,33 @@ describe("parsePwdQrPayload", () => {
   });
 });
 
+describe("Senior Citizen IDs", () => {
+  const SENIOR = JSON.stringify({ oscaIdNo: "OSCA-0000-0001", firstName: "Testa", lastName: "Persona", zipCode: "9999" });
+
+  it("reads OSCA / senior ID labels and the generic ID label", () => {
+    expect(parsePwdQrPayload(SENIOR, "Senior")).toEqual({
+      kind: "fields",
+      notes: [],
+      fields: { idNumber: "OSCA-0000-0001", pwdFirstName: "Testa", pwdLastName: "Persona", pwdZipCode: "9999" },
+    });
+    expect(parsePwdQrPayload("Senior Citizen ID No: SC 0002\nLast Name: Persona", "Senior"))
+      .toMatchObject({ kind: "fields", fields: { idNumber: "SC 0002", pwdLastName: "Persona" } });
+    expect(parsePwdQrPayload("ID No: 0000000000000099", "Senior"))
+      .toMatchObject({ kind: "fields", fields: { idNumber: "0000000000000099" } });
+  });
+
+  it("refuses a QR code labelled for the other ID type, filling nothing", () => {
+    expect(parsePwdQrPayload(SAMPLE, "Senior")).toEqual({ kind: "wrong-type", type: "PWD" });
+    expect(parsePwdQrPayload(SENIOR, "PWD")).toEqual({ kind: "wrong-type", type: "Senior" });
+    expect(parsePwdQrPayload("00-0000-000-0000003", "Senior")).toEqual({ kind: "wrong-type", type: "PWD" });
+  });
+
+  it("never dashes a Senior ID number as a PWD number", () => {
+    const plan = planScan(empty, { fields: { idNumber: "0000000000000099" }, notes: [] }, "Senior");
+    expect(plan.fill.idNumber).toBe("0000000000000099");
+  });
+});
+
 describe("planScan", () => {
   it("fills empty fields and never touches fields the QR lacks", () => {
     const plan = planScan({ ...empty, pwdStreet: "Kept St." }, { fields: { pwdFirstName: "Testa", idNumber: "0000000000000001" }, notes: [] });
@@ -278,12 +305,29 @@ afterEach(() => {
 });
 
 describe("PwdFormModal QR scanning", () => {
-  it("offers camera and upload only for a PWD ID", async () => {
+  it("offers camera and upload for both Senior Citizen and PWD IDs", async () => {
     await renderForm({}, "Senior");
-    expect(screen.queryByRole("button", { name: /scan with camera/i })).toBeNull();
-    fireEvent.click(screen.getByRole("radio", { name: "PWD ID" }));
     expect(screen.getByRole("button", { name: /scan with camera/i })).toBeTruthy();
     expect(screen.getByRole("button", { name: /upload qr image/i })).toBeTruthy();
+    expect(screen.getByRole("group", { name: /senior citizen id's qr code/i })).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "PWD ID" }));
+    expect(screen.getByRole("group", { name: /pwd id's qr code/i })).toBeTruthy();
+  });
+
+  it("fills a Senior Citizen form from its QR code", async () => {
+    decoder.file.mockResolvedValue(JSON.stringify({ oscaIdNo: "OSCA-0000-0001", firstName: "Testa", lastName: "Persona" }));
+    await renderForm({}, "Senior");
+    await upload();
+    expect(latest).toMatchObject({ idType: "Senior", idNumber: "OSCA-0000-0001", pwdFirstName: "Testa", pwdLastName: "Persona" });
+    expect(onProceed).not.toHaveBeenCalled();
+  });
+
+  it("refuses a PWD ID's QR code while Senior Citizen is selected, changing nothing", async () => {
+    decoder.file.mockResolvedValue(SAMPLE);
+    await renderForm({ pwdFirstName: "Existing" }, "Senior");
+    await upload();
+    expect(screen.getByText(/from a pwd id, but senior citizen id is selected/i)).toBeTruthy();
+    expect(latest).toMatchObject({ idType: "Senior", idNumber: "", pwdFirstName: "Existing", pwdLastName: "" });
   });
 
   it("fills an empty form from an uploaded image, selects matching places, and never proceeds by itself", async () => {
@@ -374,7 +418,7 @@ describe("PwdFormModal QR scanning", () => {
     expect(screen.queryByLabelText("Camera preview")).toBeNull();
   });
 
-  it("turns the camera off when cancelled, on closing the modal, and on switching to Senior", async () => {
+  it("turns the camera off when cancelled, on closing the modal, and on switching ID type", async () => {
     decoder.frame.mockResolvedValue(null);
     await renderForm();
     const start = async () => {
@@ -391,7 +435,10 @@ describe("PwdFormModal QR scanning", () => {
     track = await start();
     fireEvent.click(screen.getByRole("radio", { name: "Senior Citizen ID" }));
     expect(track.stop).toHaveBeenCalled();
+    // The Senior Citizen scanner is a fresh session, and switching back turns its camera off too.
+    track = await start();
     fireEvent.click(screen.getByRole("radio", { name: "PWD ID" }));
+    expect(track.stop).toHaveBeenCalled();
 
     track = await start();
     fireEvent.click(screen.getByText("toggle modal"));

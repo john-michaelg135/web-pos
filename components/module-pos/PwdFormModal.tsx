@@ -102,14 +102,12 @@ export default function PwdFormModal({
   }, []);
 
   // A closed modal or another ID type starts the next scan from scratch.
-  const scanning = show && idType === "PWD";
-  const [wasScanning, setWasScanning] = useState(scanning);
-  if (scanning !== wasScanning) {
-    setWasScanning(scanning);
-    if (!scanning) {
-      setReview(null);
-      setScanNotice(null);
-    }
+  const scanContext = show ? idType : null;
+  const [lastScanContext, setLastScanContext] = useState(scanContext);
+  if (scanContext !== lastScanContext) {
+    setLastScanContext(scanContext);
+    setReview(null);
+    setScanNotice(null);
   }
 
   useEffect(() => {
@@ -160,7 +158,7 @@ export default function PwdFormModal({
   };
 
   const onScanned = (result: Extract<PwdQrParse, { kind: "fields" }>) => {
-    const plan = planScan(values, result);
+    const plan = planScan(values, result, idType);
     const resets = locationResets(values, plan.location);
     if (plan.replacements.length || resets.length) setReview({ plan, resets });
     else applyScan(plan);
@@ -312,7 +310,8 @@ export default function PwdFormModal({
               <p className="text-xs text-muted-foreground mt-1">Check the customer&apos;s physical ID before applying the discount.</p>
             </div>
 
-            {idType === "PWD" && !review && <PwdQrScanner onDetails={onScanned} />}
+            {/* Keyed by type: switching ID type turns the camera off and starts a fresh scanner. */}
+            {!review && <PwdQrScanner key={idType} idType={idType} onDetails={onScanned} />}
 
             {review && (
               <div role="region" aria-labelledby="pwd-scan-review" className="sm:col-span-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">

@@ -1,7 +1,8 @@
-// Issue #168: read the details a PWD ID's QR code holds and check them against the Senior/PWD form's own rules.
+// Issue #168: read the details a PWD or Senior Citizen ID's QR code holds and check them against the Senior/PWD
+// form's own rules.
 // The payload formats recognized here are documented in docs/pwd-id-qr.md. Everything in a QR code is untrusted:
 // nothing is guessed, split, stripped or truncated, and a URL is never opened.
-import { idNumberError } from "./seniorPwdDiscount";
+import { idNumberError, type SeniorPwdIdType } from "./seniorPwdDiscount";
 
 export type PwdField =
   | "idNumber"
@@ -39,13 +40,14 @@ export const MAX_PAYLOAD_LENGTH = 2048;
 export type PwdQrParse =
   | { kind: "fields"; fields: PwdFields; notes: string[] }
   | { kind: "url" }
+  /** The QR's ID number is labelled as the other ID type: nothing is filled. */
+  | { kind: "wrong-type"; type: SeniorPwdIdType }
   | { kind: "unsupported" }
   | { kind: "malformed"; reason: string };
 
 // Field names are compared without case, spaces, dots, dashes or underscores ("First Name", "first_name", "FIRSTNAME").
 const KEY_ALIASES: Record<string, PwdField> = {
-  idnumber: "idNumber", idno: "idNumber", pwdid: "idNumber", pwdidno: "idNumber", pwdidnumber: "idNumber",
-  pwdnumber: "idNumber", pwdno: "idNumber",
+  idnumber: "idNumber", idno: "idNumber",
   firstname: "pwdFirstName", givenname: "pwdFirstName", fname: "pwdFirstName",
   middlename: "pwdMiddleName", mname: "pwdMiddleName",
   lastname: "pwdLastName", surname: "pwdLastName", familyname: "pwdLastName", lname: "pwdLastName",
@@ -65,6 +67,17 @@ const UNSPLIT_KEYS: Record<string, string> = {
   fulladdress: "The full address was not split into street, barangay and city: enter them as printed on the ID.",
 };
 
+// ID-number labels that name the ID type: a PWD number never fills a Senior Citizen form, or the other way round.
+const TYPED_ID_KEYS: Record<SeniorPwdIdType, readonly string[]> = {
+  PWD: ["pwdid", "pwdidno", "pwdidnumber", "pwdnumber", "pwdno"],
+  Senior: [
+    "oscaid", "oscaidno", "oscaidnumber", "oscanumber", "oscano",
+    "seniorid", "senioridno", "senioridnumber", "seniorcitizenid", "seniorcitizenidno", "seniorcitizenidnumber",
+    "scid", "scidno", "scidnumber",
+  ],
+};
+const otherType = (t: SeniorPwdIdType): SeniorPwdIdType => (t === "PWD" ? "Senior" : "PWD");
+
 const normalizeKey = (key: string) => key.toLowerCase().replace(/[\s._-]+/g, "");
 
 /** The national PWD number, RR-PPMM-BBB-NNNNNNN, with or without its dashes. */
@@ -75,10 +88,13 @@ const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
 
 const collapse = (value: string) => value.replace(/\s+/g, " ").trim();
 
-/** Reads a decoded QR payload. Returns only fields that were explicitly labelled in a recognized format. */
-export function parsePwdQrPayload(raw: string): PwdQrParse {
+/**
+ * Reads a decoded QR payload for the selected ID type. Returns only fields that were explicitly labelled in a
+ * recognized format.
+ */
+export function parsePwdQrPayload(raw: string, idType: SeniorPwdIdType = "PWD"): PwdQrParse {
   if (typeof raw !== "string") return { kind: "unsupported" };
-  if (raw.length > MAX_PAYLOAD_LENGTH) return { kind: "malformed", reason: "The QR code holds more data than a PWD ID does." };
+  if (raw.length > MAX_PAYLOAD_LENGTH) return { kind: "malformed", reason: "The QR code holds more data than an ID does." };
   const text = raw.replace(/^\uFEFF/, "").trim();
   if (!text) return { kind: "malformed", reason: "The QR code is empty." };
   if (CONTROL_CHARS.test(text)) return { kind: "malformed", reason: "The QR code does not hold readable text." };
@@ -86,7 +102,10 @@ export function parsePwdQrPayload(raw: string): PwdQrParse {
   // A link (e.g. to an online registry): reference only, never opened or looked up.
   if (/^[a-z][a-z0-9+.-]*:\/\/\S+$/i.test(text) || /^www\.\S+$/i.test(text)) return { kind: "url" };
 
-  if (PWD_NUMBER.test(text)) return { kind: "fields", fields: { idNumber: text }, notes: [] };
+  // Only the PWD number has a national format; a bare number is never taken for an OSCA number.
+  if (PWD_NUMBER.test(text)) {
+    return idType === "PWD" ? { kind: "fields", fields: { idNumber: text }, notes: [] } : { kind: "wrong-type", type: "PWD" };
+  }
 
   if (text.startsWith("{")) {
     let parsed: unknown;
@@ -96,7 +115,7 @@ export function parsePwdQrPayload(raw: string): PwdQrParse {
       return { kind: "malformed", reason: "The QR code's data is incomplete or damaged." };
     }
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { kind: "unsupported" };
-    return fromPairs(Object.entries(parsed as Record<string, unknown>));
+    return fromPairs(Object.entries(parsed as Record<string, unknown>), idType);
   }
 
   const lines = text.split(/\r\n|\r|\n/).map((l) => l.trim()).filter(Boolean);
@@ -106,10 +125,13 @@ export function parsePwdQrPayload(raw: string): PwdQrParse {
     if (!m) return { kind: "unsupported" };
     pairs.push([m[1].replace(/\//g, ""), m[2]]);
   }
-  return fromPairs(pairs);
+  return fromPairs(pairs, idType);
 }
 
-function fromPairs(pairs: [string, unknown][]): PwdQrParse {
+function fromPairs(pairs: [string, unknown][], idType: SeniorPwdIdType): PwdQrParse {
+  const other = otherType(idType);
+  if (pairs.some(([key]) => TYPED_ID_KEYS[other].includes(normalizeKey(key)))) return { kind: "wrong-type", type: other };
+
   const fields: PwdFields = {};
   const conflicting = new Set<PwdField>();
   const notes: string[] = [];
@@ -117,7 +139,7 @@ function fromPairs(pairs: [string, unknown][]): PwdQrParse {
 
   for (const [key, value] of pairs) {
     const norm = normalizeKey(key);
-    const field = KEY_ALIASES[norm];
+    const field = TYPED_ID_KEYS[idType].includes(norm) ? "idNumber" : KEY_ALIASES[norm];
     if (!field) {
       const note = UNSPLIT_KEYS[norm];
       if (note && !notes.includes(note)) notes.push(note);
@@ -154,12 +176,12 @@ const MAX_LENGTH: Partial<Record<PwdField, number>> = {
  * Why a value cannot go into the field as it is, or null. Covers characters and length, never "Required":
  * scanned values are checked before they reach the form, so nothing is stripped or cut to fit.
  */
-export function pwdFieldProblem(field: PwdField, value: string): string | null {
+export function pwdFieldProblem(field: PwdField, value: string, idType: SeniorPwdIdType = "PWD"): string | null {
   const max = MAX_LENGTH[field];
   if (max && value.length > max) return `Longer than the ${max} characters this field holds.`;
   switch (field) {
     case "idNumber":
-      return idNumberError("PWD", value);
+      return idNumberError(idType, value);
     case "pwdFirstName":
     case "pwdMiddleName":
     case "pwdLastName":
@@ -203,15 +225,19 @@ export interface ScanPlan {
 const same = (a: string, b: string) => collapse(a).toLowerCase() === collapse(b).toLowerCase();
 
 /** What a scan would do to the form. Fields absent from the QR are never touched. */
-export function planScan(current: Record<PwdField, string>, parsed: { fields: PwdFields; notes: string[] }): ScanPlan {
+export function planScan(
+  current: Record<PwdField, string>,
+  parsed: { fields: PwdFields; notes: string[] },
+  idType: SeniorPwdIdType = "PWD",
+): ScanPlan {
   const plan: ScanPlan = { fill: {}, location: {}, replacements: [], flagged: [], notes: [...parsed.notes] };
 
   for (const field of PWD_FIELDS) {
     let scanned = parsed.fields[field];
     if (scanned === undefined) continue;
-    if (field === "idNumber") scanned = formatPwdNumber(scanned);
+    if (field === "idNumber" && idType === "PWD") scanned = formatPwdNumber(scanned);
 
-    const problem = pwdFieldProblem(field, scanned);
+    const problem = pwdFieldProblem(field, scanned, idType);
     if (problem) {
       plan.flagged.push({ field, problem });
       continue;

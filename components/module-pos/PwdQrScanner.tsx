@@ -1,12 +1,13 @@
 "use client";
 
-// Issue #168: "Scan with camera" and "Upload QR image" for the PWD ID. Decoding happens in the browser; the frames,
+// Issue #168: "Scan with camera" and "Upload QR image" for the PWD or Senior Citizen ID. Decoding happens in the browser; the frames,
 // the image and the QR's text are held in memory only until they are read, and never sent, stored or logged.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Camera, ImageUp, Loader2, RefreshCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { parsePwdQrPayload, type PwdQrParse } from "./pwdQr";
+import type { SeniorPwdIdType } from "./seniorPwdDiscount";
 import {
   ACCEPTED_IMAGE_LABEL,
   ACCEPTED_IMAGE_TYPES,
@@ -25,8 +26,10 @@ const FRAME_INTERVAL_MS = 250;
 
 type Status = { tone: "info" | "error"; text: string } | null;
 
+const TYPE_LABEL: Record<SeniorPwdIdType, string> = { PWD: "PWD ID", Senior: "Senior Citizen ID" };
+
 /** Why a decoded QR can't fill the form, or null when it can. */
-export function parseProblem(result: PwdQrParse): string | null {
+export function parseProblem(result: PwdQrParse, idType: SeniorPwdIdType = "PWD"): string | null {
   switch (result.kind) {
     case "fields":
       return Object.keys(result.fields).length ? null : "The QR code has no details this form can use. Type the details from the ID.";
@@ -35,17 +38,22 @@ export function parseProblem(result: PwdQrParse): string | null {
     case "malformed":
       return `${result.reason} Try again, or type the details from the ID.`;
     default:
-      return "This QR code isn't in a PWD ID format this POS can read. Type the details from the ID.";
+      return `This QR code isn't in a ${TYPE_LABEL[idType]} format this POS can read. Type the details from the ID.`;
+    case "wrong-type":
+      return `This QR code is from a ${TYPE_LABEL[result.type]}, but ${TYPE_LABEL[idType]} is selected. Choose ${TYPE_LABEL[result.type]} and scan again, or type the details. Nothing was changed.`;
   }
 }
 
 interface PwdQrScannerProps {
   /** A decoded QR with details to fill. Anything else is explained here and never reaches the form. */
   onDetails: (result: Extract<PwdQrParse, { kind: "fields" }>) => void;
+  /** The selected ID type: its QR labels are the ones read. Give the scanner key={idType} so a change restarts it. */
+  idType: SeniorPwdIdType;
   disabled?: boolean;
 }
 
-export function PwdQrScanner({ onDetails, disabled }: PwdQrScannerProps) {
+export function PwdQrScanner({ onDetails, idType, disabled }: PwdQrScannerProps) {
+  const idLabel = TYPE_LABEL[idType];
   const [cameraOn, setCameraOn] = useState(false);
   const [starting, setStarting] = useState(false);
   const [readingFile, setReadingFile] = useState(false);
@@ -84,15 +92,15 @@ export function PwdQrScanner({ onDetails, disabled }: PwdQrScannerProps) {
   useEffect(() => stopCamera, [stopCamera]);
 
   const handleText = useCallback((text: string) => {
-    const result = parsePwdQrPayload(text);
-    const problem = parseProblem(result);
+    const result = parsePwdQrPayload(text, idType);
+    const problem = parseProblem(result, idType);
     if (problem || result.kind !== "fields") {
       setStatus({ tone: "error", text: problem ?? "" });
       return;
     }
     setStatus(null);
     onDetailsRef.current(result);
-  }, []);
+  }, [idType]);
 
   const startCamera = useCallback(async (deviceId?: string) => {
     stopCamera();
@@ -124,7 +132,7 @@ export function PwdQrScanner({ onDetails, disabled }: PwdQrScannerProps) {
     streamRef.current = stream;
     setCameraOn(true);
     setStarting(false);
-    setStatus({ tone: "info", text: "Scanning… Hold the PWD ID's QR code inside the frame." });
+    setStatus({ tone: "info", text: "Scanning… Hold the ID's QR code inside the frame." });
 
     // Camera names are only listed once permission is granted.
     try {
@@ -175,7 +183,7 @@ export function PwdQrScanner({ onDetails, disabled }: PwdQrScannerProps) {
           setStatus({ tone: "error", text: SCAN_FAILURE_MESSAGES[failure] });
           return;
         }
-        setStatus({ tone: "info", text: "More than one QR code is in view. Show only the PWD ID's QR code." });
+        setStatus({ tone: "info", text: "More than one QR code is in view. Show only the ID's QR code." });
       }
       next();
     }
@@ -216,9 +224,9 @@ export function PwdQrScanner({ onDetails, disabled }: PwdQrScannerProps) {
   const busy = starting || readingFile;
 
   return (
-    <div className="sm:col-span-2 rounded-lg border border-dashed border-border p-3" aria-label="Fill from the PWD ID's QR code" role="group">
+    <div className="sm:col-span-2 rounded-lg border border-dashed border-border p-3" aria-label={`Fill from the ${idLabel}'s QR code`} role="group">
       <p id={helpId} className="text-xs text-muted-foreground">
-        Fill the details from the PWD ID&apos;s QR code, or type them below. Upload a {ACCEPTED_IMAGE_LABEL} image up to {MAX_IMAGE_LABEL}.
+        Fill the details from the {idLabel}&apos;s QR code, or type them below. Upload a {ACCEPTED_IMAGE_LABEL} image up to {MAX_IMAGE_LABEL}.
         Reading the QR code does not verify the ID.
       </p>
       <div className="mt-2 flex flex-wrap gap-2">
