@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { toast } from "@/lib/toast";
 import { PwdQrScanner } from "./PwdQrScanner";
+import type { IdQr } from "./seniorPwdIdDetails";
 import {
   MAX_NAME_LENGTH,
   middleInitialProblem,
@@ -16,11 +17,11 @@ import {
   normalizeMiddleInitial,
   verificationUrlProblem,
 } from "./seniorPwdIdDetails";
-import { idNumberError, type SeniorPwdIdType } from "./seniorPwdDiscount";
+import { idNumberError, normalizeIdNumber, type SeniorPwdIdType } from "./seniorPwdDiscount";
 
 // Issue #168: the ID details logged for a Senior/PWD sale are the full name as printed on the ID (Last Name,
-// First Name, Middle Initial) and the OSCA / PWD ID number. The ID's QR code is read only for its optional
-// verification link, which is saved with the sale.
+// First Name, Middle Initial) and the OSCA / PWD ID number. The ID's QR code holds either a verification link
+// (saved with the sale, optional) or just the ID number; scanning fills whichever it holds.
 interface PwdFormModalProps {
   show: boolean;
   onClose: () => void;
@@ -78,8 +79,8 @@ export default function PwdFormModal({
   setErrors,
 }: PwdFormModalProps) {
   const [mounted, setMounted] = useState(false);
-  // A scanned link waiting for the cashier to agree to replace the one already saved.
-  const [pendingLink, setPendingLink] = useState<string | null>(null);
+  // A scanned link or ID number waiting for the cashier to agree to replace the one already entered.
+  const [pending, setPending] = useState<Exclude<IdQr, { kind: "none" }> | null>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -91,12 +92,12 @@ export default function PwdFormModal({
   const [lastScanContext, setLastScanContext] = useState(scanContext);
   if (scanContext !== lastScanContext) {
     setLastScanContext(scanContext);
-    setPendingLink(null);
+    setPending(null);
   }
 
   useEffect(() => {
-    if (pendingLink) reviewHeading.current?.focus();
-  }, [pendingLink]);
+    if (pending) reviewHeading.current?.focus();
+  }, [pending]);
 
   if (!show || !mounted) return null;
 
@@ -108,15 +109,24 @@ export default function PwdFormModal({
       return rest;
     });
 
-  const acceptLink = (url: string) => {
-    setVerificationUrl(url);
-    setPendingLink(null);
-    clearError("verificationUrl");
+  const accept = (read: Exclude<IdQr, { kind: "none" }>) => {
+    setPending(null);
+    if (read.kind === "link") {
+      setVerificationUrl(read.url);
+      clearError("verificationUrl");
+    } else {
+      setIdNumber(read.idNumber);
+      clearError("idNumber");
+    }
   };
 
-  const onScannedLink = (url: string) => {
-    if (verificationUrl.trim() && verificationUrl.trim() !== url) setPendingLink(url);
-    else acceptLink(url);
+  // Only a different value replaces what's there, and only after the cashier agrees.
+  const onScanned = (read: Exclude<IdQr, { kind: "none" }>) => {
+    const differs = read.kind === "link"
+      ? verificationUrl.trim() !== "" && verificationUrl.trim() !== read.url
+      : idNumber.trim() !== "" && normalizeIdNumber(idNumber) !== normalizeIdNumber(read.idNumber);
+    if (differs) setPending(read);
+    else accept(read);
   };
 
   const handleProceed = () => {
@@ -238,6 +248,34 @@ export default function PwdFormModal({
             </div>
 
             <div className="sm:col-span-6">
+              {pending ? (
+                <div role="region" aria-labelledby="senior-pwd-scan-review" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
+                  <h3 id="senior-pwd-scan-review" ref={reviewHeading} tabIndex={-1} className="font-semibold text-foreground outline-none">
+                    {pending.kind === "link" ? "Replace the verification link?" : "Replace the ID number?"}
+                  </h3>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    The QR code has a different {pending.kind === "link" ? "link from the one already saved" : "ID number from the one already entered"}.
+                  </p>
+                  <p className="mt-2 break-all font-mono text-xs">
+                    <span className="line-through text-muted-foreground">{pending.kind === "link" ? verificationUrl : idNumber}</span>
+                    {" → "}
+                    {pending.kind === "link" ? pending.url : pending.idNumber}
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button type="button" size="sm" onClick={() => accept(pending)}>
+                      {pending.kind === "link" ? "Replace link" : "Replace ID number"}
+                    </Button>
+                    <Button type="button" size="sm" variant="outline" onClick={() => setPending(null)}>
+                      {pending.kind === "link" ? "Keep current link" : "Keep current ID number"}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <PwdQrScanner key={idType} idType={idType} onRead={onScanned} />
+              )}
+            </div>
+
+            <div className="sm:col-span-6">
               <Label htmlFor="senior-pwd-id-number">{label.number} <span className="text-destructive">*</span></Label>
               <Input
                 id="senior-pwd-id-number"
@@ -321,25 +359,10 @@ export default function PwdFormModal({
                   </Button>
                 </div>
               ) : (
-                <p className="text-xs text-muted-foreground">No verification link. Scan the ID&apos;s QR code to add one.</p>
+                <p className="text-xs text-muted-foreground">No verification link. Scanning a QR code that holds one adds it.</p>
               )}
               {errors.verificationUrl && <p className="text-xs text-destructive">{errors.verificationUrl}</p>}
 
-              {pendingLink ? (
-                <div role="region" aria-labelledby="senior-pwd-link-review" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
-                  <h3 id="senior-pwd-link-review" ref={reviewHeading} tabIndex={-1} className="font-semibold text-foreground outline-none">
-                    Replace the verification link?
-                  </h3>
-                  <p className="mt-1 text-xs text-muted-foreground">The QR code has a different link from the one already saved.</p>
-                  <p className="mt-2 break-all font-mono text-xs">{pendingLink}</p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <Button type="button" size="sm" onClick={() => acceptLink(pendingLink)}>Replace link</Button>
-                    <Button type="button" size="sm" variant="outline" onClick={() => setPendingLink(null)}>Keep current link</Button>
-                  </div>
-                </div>
-              ) : (
-                <PwdQrScanner key={idType} idType={idType} onLink={onScannedLink} describedBy="senior-pwd-verification-label" />
-              )}
             </div>
           </div>
         </div>
@@ -359,7 +382,7 @@ export default function PwdFormModal({
           <Button variant="outline" onClick={onClose}>
             Close
           </Button>
-          <Button onClick={handleProceed} disabled={!!pendingLink}>
+          <Button onClick={handleProceed} disabled={!!pending}>
             Proceed
           </Button>
         </div>

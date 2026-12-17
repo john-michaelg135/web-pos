@@ -12,18 +12,29 @@ A Senior/PWD sale records these details from the customer's ID, entered in the S
 
 The form no longer asks for an address. Older orders still show the address they were saved with.
 
+## Scanning the ID's QR code
+
+The QR codes on Senior Citizen and PWD IDs differ by issuer. Some hold a **verification link** and others hold
+only the **ID number**. **Scan with camera** or **Upload QR image** (JPG, PNG or WebP, up to 10 MB), for either ID
+type, fills whichever the code holds:
+
+- **A link** goes to the verification link field (see below).
+- **An ID number**, meaning 4–30 letters, digits, hyphens or spaces with at least one digit, goes to the ID number
+  field. A 16-digit PWD number is dashed as RR-PPMM-BBB-NNNNNNN. A Senior ID number is kept exactly as scanned.
+  The cashier still checks it against the physical ID.
+- **Anything else** (names, JSON, `javascript:` and other schemes) is refused with a message, and nothing changes.
+
+If the field already holds a different value, the form asks first: **Replace** or **Keep current**. The same ID
+number written differently (spaces, hyphens, case) needs no review. Nothing else in the form changes.
+
 ## The verification link
 
 Reading a person's details from an ID's QR code would need integration with the issuing government systems, so
-the POS doesn't autofill details. On the sample cards we have, the QR code holds a web link to the issuer's
-verification page. The form reads that link and saves it with the sale in the optional
-`Orders.SeniorPwdVerificationUrl` field in api-pos.
+the POS doesn't autofill names. When an ID's QR code holds a web link to the issuer's verification page, the form
+saves it with the sale in the optional `Orders.SeniorPwdVerificationUrl` field in api-pos.
 
-- **Scan with camera** or **Upload QR image** (JPG, PNG or WebP, up to 10 MB). Both work for Senior Citizen and
-  PWD IDs.
 - Only an absolute `https://` or `http://` link with a host is accepted, with no user name, password or spaces and
-  at most 2,048 characters. api-pos checks the same rules again. Any other QR content (names, numbers, JSON, or
-  `javascript:` and other schemes) is refused. The form says so and nothing changes.
+  at most 2,048 characters. api-pos checks the same rules again. Other schemes, such as `javascript:`, are refused.
 - The form shows the link as plain text and never opens or fetches it. In Order Management the link can be opened by
   clicking it. It opens in a new tab with no referrer.
 - If a link is already saved, scanning a different one asks whether to replace it. Changing the ID type clears the

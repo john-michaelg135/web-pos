@@ -1,7 +1,10 @@
 // Issue #168: what the cashier logs from a Senior Citizen or PWD ID, which is the name as printed (Last Name,
 // First Name, Middle Initial) and the OSCA / PWD ID number, plus the optional verification link read from the
 // ID's QR code. Reading the full details from a QR code would need the issuing government systems, so the QR
-// code is only used for its link. The link is saved with the sale and never opened or fetched by the POS.
+// code is only used for what it holds on its own: a verification link, or just the ID number. The link is saved
+// with the sale and never opened or fetched by the POS.
+
+import { idNumberError, type SeniorPwdIdType } from "./seniorPwdDiscount";
 
 /** Letters, spaces, dots, hyphens and apostrophes, as on the ID ("Dela Cruz", "O'Neil", "Ma. Luisa"). */
 const NAME = /^[A-Za-z][A-Za-z .'-]*$/;
@@ -52,7 +55,6 @@ export function verificationUrlProblem(value: string): string | null {
   const text = value.trim();
   if (!text) return null;
   if (text.length > MAX_VERIFICATION_URL_LENGTH) return "The link is too long to save.";
-  // eslint-disable-next-line no-control-regex
   if (/[\s\u0000-\u001F\u007F]/.test(text)) return "The link has spaces or hidden characters.";
   let url: URL;
   try {
@@ -81,4 +83,41 @@ export function verificationLinkFromQr(raw: string): VerificationQr {
     };
   }
   return { ok: true, url: text };
+}
+
+/** A 16-digit PWD number is shown dashed as RR-PPMM-BBB-NNNNNNN, as the form does for typed digits. */
+export function formatPwdNumber(id: string): string {
+  const digits = id.replace(/-/g, "");
+  return /^\d{16}$/.test(digits)
+    ? [digits.slice(0, 2), digits.slice(2, 6), digits.slice(6, 9), digits.slice(9)].join("-")
+    : id;
+}
+
+// ── What an ID's QR code holds ──────────────────────────────────────────────────────────────────
+
+export type IdQr =
+  | { kind: "link"; url: string }
+  | { kind: "id"; idNumber: string }
+  | { kind: "none"; reason: string };
+
+/**
+ * Some IDs' QR codes hold a verification link and others hold only the ID number. A link goes to the
+ * verification link field. Text that passes the ID-number rule and has at least one digit goes to the ID number
+ * field, so a word or a name is never taken for a number. Anything else is refused, and the text is never shown or kept.
+ */
+export function readIdQr(raw: string, idType: SeniorPwdIdType): IdQr {
+  const text = typeof raw === "string" ? raw.replace(/^\uFEFF/, "").trim() : "";
+  if (!text) return { kind: "none", reason: "The QR code is empty." };
+
+  // An ID number never holds a colon; anything with a scheme is read as a link (and refused unless it's http(s)).
+  if (text.includes(":")) {
+    const link = verificationLinkFromQr(text);
+    return link.ok ? { kind: "link", url: link.url } : { kind: "none", reason: link.reason };
+  }
+
+  const id = text.replace(/\s+/g, " ");
+  if (/\d/.test(id) && !idNumberError(idType, id)) {
+    return { kind: "id", idNumber: idType === "PWD" ? formatPwdNumber(id) : id };
+  }
+  return { kind: "none", reason: "This QR code doesn't hold an ID number or a verification link." };
 }
